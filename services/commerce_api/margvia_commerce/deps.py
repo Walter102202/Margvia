@@ -1,0 +1,40 @@
+"""Typed accessors for application state shared across routes.
+
+``create_app`` wires one :class:`margvia_platform.Platform`, one
+:class:`margvia_tools.ToolGateway` and the domain services onto
+``app.state``; routes reach them through these dependencies so tests can
+inject an in-memory platform (build plan, Task 3.1).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from fastapi import Request
+from margvia_platform.ports import Platform
+from margvia_tools.executor import ToolGateway
+
+if TYPE_CHECKING:
+    from .domain.event_service import EventService
+    from .domain.goal_service import GoalService
+    from .domain.scenario_engine import ScenarioEngine
+
+
+def get_platform(request: Request) -> Platform:
+    return request.app.state.platform
+
+
+def get_gateway(request: Request) -> ToolGateway:
+    return request.app.state.gateway
+
+
+def get_event_service(request: Request) -> EventService:
+    return request.app.state.event_service
+
+
+def get_goal_service(request: Request) -> GoalService:
+    return request.app.state.goal_service
+
+
+def get_scenario_engine(request: Request) -> ScenarioEngine:
+    return request.app.state.scenario_engine

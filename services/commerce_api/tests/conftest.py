@@ -1,0 +1,254 @@
+"""Fixtures for commerce API tests: in-memory platform, ASGI client, stub agent runtime."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from httpx import ASGITransport
+from margvia_commerce.app import create_app
+from margvia_platform.local.clock import SystemClock
+from margvia_platform.local.store import InMemoryDocumentStore
+from margvia_platform.ports import Platform
+from margvia_platform.settings import Settings
+
+STORE_ID = "demo_store"
+INTERNAL_TOKEN = "test-internal-token"
+
+
+class RecordingBus:
+    """EventBus fake that records every publish instead of delivering it."""
+
+    def __init__(self) -> None:
+        self.published: list[tuple[str, dict, dict[str, str]]] = []
+
+    async def publish(self, topic: str, payload: dict, attributes: dict[str, str]) -> None:
+        self.published.append((topic, payload, dict(attributes)))
+
+
+class RecordingTaskQueue:
+    """TaskQueue fake; the commerce API never enqueues tasks itself."""
+
+    def __init__(self) -> None:
+        self.enqueued: list[dict[str, Any]] = []
+
+    async def enqueue(
+        self,
+        queue: str,
+        target_url: str,
+        payload: dict,
+        delay_seconds: float,
+        headers: dict[str, str],
+    ) -> str:
+        self.enqueued.append(
+            {"queue": queue, "target_url": target_url, "payload": payload}
+        )
+        return f"task_{len(self.enqueued)}"
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return Settings(
+        mode="local",
+        store="memory",
+        bus="local",
+        tasks="local",
+        model_backend="fake",
+        telemetry="off",
+        store_id=STORE_ID,
+        internal_token=INTERNAL_TOKEN,
+    )
+
+
+@pytest.fixture
+def platform(settings: Settings) -> Platform:
+    return Platform(
+        settings=settings,
+        store=InMemoryDocumentStore(),
+        bus=RecordingBus(),
+        tasks=RecordingTaskQueue(),
+        clock=SystemClock(),
+    )
+
+
+@pytest.fixture
+def agent_stub_app() -> FastAPI:
+    """Stub agent runtime exposing POST /internal/compile (WF3 addendum item 5)."""
+    stub = FastAPI()
+
+    @stub.post("/internal/compile")
+    async def compile_endpoint(request: Request) -> JSONResponse:
+        if request.headers.get("X-Margvia-Internal") != INTERNAL_TOKEN:
+            return JSONResponse(status_code=401, content={"error": "UNAUTHENTICATED"})
+        body = await request.json()
+        source_text = str(body.get("source_text", ""))
+        if "unsupported" in source_text.lower():
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "error": "UNSUPPORTED_GOAL",
+                    "explanation": "Only net_revenue maximization goals are supported.",
+                },
+            )
+        contract = make_contract(source_text=source_text, store_id=body.get("store_id"))
+        return JSONResponse(status_code=200, content=contract)
+
+    return stub
+
+
+@pytest.fixture
+def app(platform: Platform, agent_stub_app: FastAPI, tmp_path) -> FastAPI:
+    def client_factory() -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            transport=ASGITransport(app=agent_stub_app), base_url="http://agent-runtime"
+        )
+
+    return create_app(
+        platform,
+        http_client_factory=client_factory,
+        scenarios_dir=tmp_path / "scenarios",
+    )
+
+
+@pytest.fixture
+async def client(app: FastAPI):
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://commerce") as c:
+        yield c
+
+
+@pytest.fixture
+def internal_headers() -> dict[str, str]:
+    return {"X-Margvia-Internal": INTERNAL_TOKEN}
+
+
+# --- shared builders ------------------------------------------------------------------------------
+
+
+def make_contract(**overrides: Any) -> dict[str, Any]:
+    """Valid PRD 10.2 contract with a dynamic ~7-day horizon starting today."""
+    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    end = start + timedelta(days=7)
+    contract: dict[str, Any] = {
+        "store_id": STORE_ID,
+        "source_text": (
+            "Maximize revenue this week while maintaining gross margin above 30%, "
+            "spending no more than $300 on marketing, and avoiding stockouts."
+        ),
+        "objective": {
+            "metric": "net_revenue",
+            "direction": "maximize",
+            "target_value": None,
+            "comparison_baseline": "forecast_no_action",
+        },
+        "horizon": {
+            "start_at": start.isoformat(),
+            "end_at": end.isoformat(),
+            "timezone": "UTC",
+        },
+        "hard_constraints": {
+            "minimum_gross_margin_pct": 0.30,
+            "maximum_marketing_spend": 300.0,
+        },
+        "risk_constraints": {
+            "maximum_price_change_pct_per_action": 0.08,
+            "maximum_discount_pct": 0.15,
+            "maximum_stockout_probability_after_action": 0.10,
+            "maximum_expected_downside": 200.0,
+            "minimum_plan_confidence": 0.70,
+        },
+        "allowed_actions": ["update_product_price", "update_product_discount"],
+        "autonomy_mode": "autonomous_within_policy",
+        "status": "draft",
+        "version": 1,
+    }
+    contract.update(overrides)
+    return contract
+
+
+async def seed_commerce(store: InMemoryDocumentStore) -> None:
+    """Two products, their inventory and one campaign (shapes per margvia_tools common)."""
+    await store.put(
+        "products",
+        "p_shampoo",
+        {
+            "product_id": "p_shampoo",
+            "store_id": STORE_ID,
+            "sku": "SKU-1",
+            "name": "Herbal Shampoo",
+            "category": "hair",
+            "unit_cost": 8.0,
+            "price": 20.0,
+            "discount_pct": 0.0,
+            "elasticity": -1.4,
+            "active": True,
+            "schema_version": 1,
+        },
+    )
+    await store.put(
+        "products",
+        "p_soap",
+        {
+            "product_id": "p_soap",
+            "store_id": STORE_ID,
+            "sku": "SKU-2",
+            "name": "Charcoal Soap",
+            "category": "body",
+            "unit_cost": 2.0,
+            "price": 6.0,
+            "discount_pct": 0.1,
+            "elasticity": -1.8,
+            "active": True,
+            "schema_version": 1,
+        },
+    )
+    await store.put(
+        "inventory",
+        "SKU-1",
+        {
+            "sku": "SKU-1",
+            "store_id": STORE_ID,
+            "on_hand": 50,
+            "reserved": 5,
+            "safety_stock": 10,
+            "inbound": [],
+            "stocked_at": None,
+            "schema_version": 1,
+        },
+    )
+    await store.put(
+        "inventory",
+        "SKU-2",
+        {
+            "sku": "SKU-2",
+            "store_id": STORE_ID,
+            "on_hand": 80,
+            "reserved": 0,
+            "safety_stock": 15,
+            "inbound": [],
+            "stocked_at": None,
+            "schema_version": 1,
+        },
+    )
+    await store.put(
+        "campaigns",
+        "cmp_1",
+        {
+            "campaign_id": "cmp_1",
+            "store_id": STORE_ID,
+            "name": "Hair Care Push",
+            "segment_id": "seg_loyal",
+            "status": "active",
+            "budget": 50.0,
+            "spend": 10.0,
+            "attributable_revenue": 40.0,
+            "recipients": 200,
+            "conversions": 4,
+            "started_at": "2026-08-18T00:00:00+00:00",
+            "paused_at": None,
+            "offer": {},
+            "schema_version": 1,
+        },
+    )

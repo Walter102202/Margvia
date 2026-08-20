@@ -1,0 +1,774 @@
+"""Bounded agent workflow run (PRD 9.2, 15.1).
+
+One trigger (signal, daily review, goal activation or verification replan)
+becomes one bounded run: a fresh ``workflow_run_id`` mapped to a native ADK
+session, an OpenTelemetry trace, and the fixed stage sequence
+
+``LoadContext -> CommerceDirector -> ActionPlanner -> DeterministicSimulation
+-> PolicyGate -> RiskAuditor -> PlanSelector -> ActionExecutor ->
+ScheduleVerification``
+
+where every deterministic stage is plain Python wrapped in ``business_span``
+and every LLM stage is a real ADK ``LlmAgent`` invocation. Structural
+guarantees:
+
+- The RiskAuditor receives ONLY policy-passing plans, so it can never resurrect
+  a gate failure (PRD 15.2, 16.3).
+- A schema violation performs one repair retry, then marks the run
+  ``FAILED_SCHEMA`` with zero tool calls (PRD 15.3) — execution code is only
+  reachable after every stage validated.
+- The AgentRunSummary is finalized in a ``finally`` block, so no run completes
+  without its summary (PRD 15.5).
+
+Plan execution is delegated over HTTP to the commerce API
+(``POST /internal/plans/execute``, WF3 addendum item 2): agent-runtime never
+writes commerce collections (WF3 addendum item 7).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+from google.adk.models.base_llm import BaseLlm
+from google.adk.sessions import InMemorySessionService
+from margvia_domain import (
+    TOOL_NAMES,
+    CandidatePlan,
+    GoalContract,
+    Incident,
+    IncidentStatus,
+    PlanStep,
+    PolicyResult,
+    SimulationResult,
+    VerificationPolicy,
+    VerificationRun,
+    validate_contract,
+)
+from margvia_domain.ids import new_id
+from margvia_obs import bind_log_context, business_span, current_trace_ids, inject_headers
+from margvia_platform.ports import Platform
+from margvia_policy import Ranking, evaluate_plan, rank_plans
+from margvia_pricing import PricingCatalog
+from margvia_sim import simulate_plan
+
+from .agents import action_planner, commerce_director, objective_compiler, risk_auditor
+from .agents.schemas import CandidatePlanSet, CompiledGoal, Diagnosis, RiskAudit
+from .context import (
+    INCIDENTS,
+    MissingContextError,
+    RunContext,
+    auditor_context,
+    director_context,
+    load_run_context,
+    planner_context,
+)
+from .graph import SchemaViolationError, StageError, StageInvoker
+from .recorder import RunRecorder
+from .verifier import read_metric, window_seconds
+
+logger = logging.getLogger(__name__)
+
+PLANS = "plans"
+VERIFICATIONS = "verifications"
+
+PRODUCER_VERSION = "0.1.0"
+
+#: Step-parameter keys that exist for the deterministic policy gate only and are
+#: stripped before execution (the gateway's typed params forbid unknown keys).
+POLICY_ONLY_PRICE_KEYS = ("old_price", "price_pct_change")
+
+
+@dataclass
+class TriggerPayload:
+    """WF3 addendum item 1 trigger payload (plus the internal ``ref_id``)."""
+
+    trigger_type: str
+    store_id: str
+    goal_id: str | None = None
+    signal_id: str | None = None
+    incident_id: str | None = None
+    correlation_id: str | None = None
+    root_trigger_id: str | None = None
+    occurred_at: str | None = None
+    ref_id: str | None = None
+
+    @classmethod
+    def from_payload(cls, data: dict[str, Any], *, default_store_id: str) -> TriggerPayload:
+        return cls(
+            trigger_type=str(data.get("trigger_type", "signal")),
+            store_id=str(data.get("store_id") or default_store_id),
+            goal_id=data.get("goal_id"),
+            signal_id=data.get("signal_id"),
+            incident_id=data.get("incident_id"),
+            correlation_id=data.get("correlation_id"),
+            root_trigger_id=data.get("root_trigger_id"),
+            occurred_at=data.get("occurred_at"),
+            ref_id=data.get("ref_id"),
+        )
+
+
+class BoundedRunEngine:
+    """Executes bounded agent workflow runs against a Platform + model backend."""
+
+    def __init__(
+        self,
+        platform: Platform,
+        model: BaseLlm | str,
+        *,
+        http_client_factory: Callable[[], httpx.AsyncClient] | None = None,
+        session_service: InMemorySessionService | None = None,
+        pricing_catalog: PricingCatalog | None = None,
+    ) -> None:
+        self._platform = platform
+        self._store = platform.store
+        self._clock = platform.clock
+        self._settings = platform.settings
+        self._client_factory = http_client_factory or (lambda: httpx.AsyncClient())
+        self._session_service = session_service or InMemorySessionService()
+        self.stage_invoker = StageInvoker(model, self._session_service)
+        self.pricing_catalog = pricing_catalog or PricingCatalog.load_default()
+        self.model_name = model if isinstance(model, str) else model.model
+
+    # ------------------------------------------------------------------ utils
+
+    @staticmethod
+    def new_run_id() -> str:
+        return new_id("run")
+
+    @staticmethod
+    def derive_seed(workflow_run_id: str) -> int:
+        """Deterministic simulation seed derived from the workflow run id."""
+        return int(hashlib.sha256(workflow_run_id.encode("utf-8")).hexdigest()[:8], 16)
+
+    # -------------------------------------------------------------------- run
+
+    async def run(
+        self, trigger: TriggerPayload, *, workflow_run_id: str | None = None
+    ) -> dict[str, Any]:
+        """Execute one bounded workflow run; returns the finalized run summary."""
+        workflow_run_id = workflow_run_id or self.new_run_id()
+        bind_log_context(
+            store_id=trigger.store_id,
+            goal_id=trigger.goal_id,
+            signal_id=trigger.signal_id,
+            incident_id=trigger.incident_id,
+            correlation_id=trigger.correlation_id,
+            root_trigger_id=trigger.root_trigger_id,
+            workflow_run_id=workflow_run_id,
+        )
+        recorder = RunRecorder(
+            self._platform,
+            workflow_run_id=workflow_run_id,
+            trigger_type=trigger.trigger_type,
+            trigger_ref=trigger.ref_id
+            or trigger.signal_id
+            or trigger.incident_id
+            or trigger.goal_id
+            or trigger.store_id,
+            store_id=trigger.store_id,
+            model_name=self.model_name,
+            goal_id=trigger.goal_id,
+            incident_id=trigger.incident_id,
+            correlation_id=trigger.correlation_id,
+            root_trigger_id=trigger.root_trigger_id,
+            adk_session_id=workflow_run_id,  # workflow_run_id maps to the ADK session
+            catalog=self.pricing_catalog,
+        )
+        status = "FAILED"
+        try:
+            with business_span(
+                "agent_run",
+                {
+                    "workflow_run_id": workflow_run_id,
+                    "trigger_type": trigger.trigger_type,
+                    "store_id": trigger.store_id,
+                    "goal_id": trigger.goal_id or "",
+                    "signal_id": trigger.signal_id or "",
+                    "incident_id": trigger.incident_id or "",
+                    "correlation_id": trigger.correlation_id or "",
+                    "root_trigger_id": trigger.root_trigger_id or "",
+                },
+            ):
+                logger.info("agent_run.started")
+                await recorder.start()
+                status = await self._run_stages(trigger, recorder)
+        except SchemaViolationError as exc:
+            recorder.record_error(f"{exc.stage}: {exc.detail}"[:500])
+            status = "FAILED_SCHEMA"
+        except MissingContextError as exc:
+            recorder.record_error(str(exc))
+            status = "FAILED_PRECONDITION"
+        except StageError as exc:
+            recorder.record_error(str(exc))
+            status = "FAILED"
+        except Exception as exc:
+            recorder.record_error(f"{type(exc).__name__}: {exc}"[:500])
+            status = "FAILED"
+            raise
+        finally:
+            # Structural PRD 15.5 guarantee: the run cannot be considered
+            # complete until the AgentRunSummary is finalized.
+            if not recorder.finalized:
+                await recorder.finalize(status)
+            logger.info("agent_run.completed")
+        return recorder.summary.model_dump(mode="json")
+
+    async def _run_stages(self, trigger: TriggerPayload, recorder: RunRecorder) -> str:
+        session_id = await self.stage_invoker.ensure_session(recorder.workflow_run_id)
+
+        # LoadContext (deterministic).
+        with business_span("context.load", {"workflow_run_id": recorder.workflow_run_id}):
+            ctx = await load_run_context(
+                self._platform,
+                store_id=trigger.store_id,
+                goal_id=trigger.goal_id,
+                signal_id=trigger.signal_id,
+                incident_id=trigger.incident_id,
+            )
+        recorder.record_stage("LoadContext")
+        recorder.summary.goal_id = ctx.goal.goal_id
+        if ctx.incident is not None:
+            recorder.summary.incident_id = ctx.incident.incident_id
+        if trigger.correlation_id is None and ctx.signal is not None:
+            recorder.summary.correlation_id = ctx.signal.correlation_id
+            recorder.summary.root_trigger_id = ctx.signal.root_trigger_id
+        logger.info("context.loaded")
+
+        incident = ctx.incident
+        if incident is not None:
+            if incident.status is IncidentStatus.OPEN:
+                incident.transition(IncidentStatus.PLANNING)
+            incident.workflow_run_ids.append(recorder.workflow_run_id)
+            await self._patch_incident(incident)
+
+        # CommerceDirector (LLM).
+        diagnosis = await self.stage_invoker.invoke(
+            commerce_director.spec(),
+            session_id,
+            director_context(ctx, trigger.trigger_type),
+            recorder,
+        )
+        assert isinstance(diagnosis, Diagnosis)
+
+        # ActionPlanner (LLM) -> typed candidates; the deterministic layer mints ids.
+        plan_set = await self.stage_invoker.invoke(
+            action_planner.spec(),
+            session_id,
+            planner_context(ctx, trigger.trigger_type, diagnosis.model_dump()),
+            recorder,
+        )
+        assert isinstance(plan_set, CandidatePlanSet)
+        candidates = self._materialize_candidates(plan_set, ctx)
+        logger.info("candidate_plan.generated")
+
+        # DeterministicSimulation, per candidate, seeded from the run id.
+        seed = self.derive_seed(recorder.workflow_run_id)
+        simulations: dict[str, SimulationResult] = {}
+        with business_span(
+            "simulation", {"workflow_run_id": recorder.workflow_run_id, "seed": seed}
+        ):
+            for plan in candidates:
+                simulations[plan.plan_id] = simulate_plan(
+                    plan, ctx.snapshot, ctx.goal, ctx.sim_config, seed=seed
+                )
+        recorder.record_stage("DeterministicSimulation")
+        logger.info("simulation.completed")
+
+        # PolicyGate (deterministic; runs BEFORE the auditor — PRD 16.3).
+        policies: dict[str, PolicyResult] = {}
+        with business_span("policy.gate", {"workflow_run_id": recorder.workflow_run_id}):
+            for plan in candidates:
+                policies[plan.plan_id] = evaluate_plan(
+                    plan,
+                    simulations[plan.plan_id],
+                    ctx.goal,
+                    remaining_budget=ctx.remaining_budget,
+                    locked_entity_ids=set(ctx.locked_entity_ids),
+                    registered_tools=set(TOOL_NAMES),
+                    rollback_available=True,
+                )
+        recorder.record_stage("PolicyGate")
+        for plan in candidates:
+            if not policies[plan.plan_id].allowed:
+                logger.info("policy.rejected")
+
+        # RiskAuditor (LLM) over PASSING plans only — it cannot resurrect failures
+        # because rejected plans never enter its input set (structural).
+        passing = [plan for plan in candidates if policies[plan.plan_id].allowed]
+        audit: RiskAudit | None = None
+        audit_blocked: set[str] = set()
+        if passing:
+            audit_output = await self.stage_invoker.invoke(
+                risk_auditor.spec(),
+                session_id,
+                auditor_context(
+                    ctx,
+                    [
+                        {
+                            "plan_id": plan.plan_id,
+                            "hypothesis": plan.hypothesis,
+                            "steps": [step.model_dump() for step in plan.steps],
+                        }
+                        for plan in passing
+                    ],
+                ),
+                recorder,
+            )
+            assert isinstance(audit_output, RiskAudit)
+            audit = audit_output
+            audit_blocked = {
+                flag.plan_id for flag in audit.flags if flag.severity == "block"
+            }
+
+        # PlanSelector (deterministic ranking, PRD 16.4). Audit-blocked plans are
+        # excluded from the ranking input (the auditor can only remove).
+        with business_span("plan.select", {"workflow_run_id": recorder.workflow_run_id}):
+            ranking = rank_plans(
+                [
+                    (plan, simulations[plan.plan_id], policies[plan.plan_id])
+                    for plan in candidates
+                    if plan.plan_id not in audit_blocked
+                ]
+            )
+        recorder.record_stage("PlanSelector")
+        selected = ranking.selected
+        recorder.set_selected_plan(selected.plan_id if selected else None)
+        logger.info("plan.selected")
+
+        await self._persist_plans(
+            recorder, ctx, candidates, simulations, policies, audit, audit_blocked, ranking
+        )
+
+        if selected is None:
+            # Explicit NO_ACTION (PRD 9.2 step 9 / 16.4).
+            if incident is not None and incident.status in (
+                IncidentStatus.PLANNING,
+                IncidentStatus.REPLANNING,
+            ):
+                incident.transition(IncidentStatus.POLICY_BLOCKED)
+                await self._patch_incident(incident)
+            return "NO_ACTION"
+
+        # ActionExecutor: HTTP to the commerce API (WF3 addendum item 2).
+        if incident is not None and incident.status in (
+            IncidentStatus.PLANNING,
+            IncidentStatus.REPLANNING,
+        ):
+            incident.transition(IncidentStatus.EXECUTING)
+            await self._patch_incident(incident)
+        with business_span(
+            "plan.execute",
+            {"workflow_run_id": recorder.workflow_run_id, "plan_id": selected.plan_id},
+        ):
+            execution = await self._execute_plan(
+                selected, ctx, recorder, trigger, simulations[selected.plan_id]
+            )
+        recorder.record_stage("ActionExecutor")
+        tool_calls = len(execution.get("step_results") or []) + len(
+            execution.get("compensation_results") or []
+        )
+        recorder.record_tool_calls(tool_calls)
+        await self._store.patch(
+            PLANS,
+            selected.plan_id,
+            {"execution": execution, "status": "EXECUTED"},
+        )
+
+        if execution.get("status") != "SUCCESS":
+            recorder.record_error(
+                f"plan execution {execution.get('status')} at step {execution.get('failed_step')}"
+            )
+            if incident is not None and incident.status is IncidentStatus.EXECUTING:
+                incident.transition(IncidentStatus.MONITORING)
+                incident.transition(IncidentStatus.FAILED)
+                await self._patch_incident(incident)
+            return "FAILED_EXECUTION"
+
+        if incident is not None and incident.status is IncidentStatus.EXECUTING:
+            incident.transition(IncidentStatus.MONITORING)
+            await self._patch_incident(incident)
+
+        # ScheduleVerification (deterministic; WF3 addendum item 6).
+        with business_span(
+            "verification.schedule",
+            {"workflow_run_id": recorder.workflow_run_id, "plan_id": selected.plan_id},
+        ):
+            await self._schedule_verification(selected, ctx, execution, recorder, trigger)
+        recorder.record_stage("ScheduleVerification")
+        logger.info("verification.scheduled")
+        return "SUCCESS"
+
+    # -------------------------------------------------------------- materialize
+
+    def _materialize_candidates(
+        self, plan_set: CandidatePlanSet, ctx: RunContext
+    ) -> list[CandidatePlan]:
+        """Mint plan ids and build strict CandidatePlans from planner proposals."""
+        incident_id = ctx.incident.incident_id if ctx.incident is not None else ""
+        candidates: list[CandidatePlan] = []
+        for proposal in plan_set.plans:
+            steps = [
+                PlanStep(
+                    step=index + 1,
+                    tool=step.tool,  # type: ignore[arg-type]
+                    parameters=dict(step.parameters),
+                )
+                for index, step in enumerate(
+                    sorted(proposal.steps, key=lambda item: item.step)
+                )
+            ]
+            candidates.append(
+                CandidatePlan(
+                    plan_id=new_id("plan"),
+                    incident_id=incident_id,
+                    hypothesis=proposal.hypothesis,
+                    steps=steps,
+                    verification=VerificationPolicy(
+                        primary_metric=proposal.verification.primary_metric,
+                        expected_direction=proposal.verification.expected_direction,
+                        success_threshold=proposal.verification.success_threshold,
+                        window_type=proposal.verification.window_type,
+                        window_value=proposal.verification.window_value,
+                    ),
+                )
+            )
+        return candidates
+
+    async def _persist_plans(
+        self,
+        recorder: RunRecorder,
+        ctx: RunContext,
+        candidates: list[CandidatePlan],
+        simulations: dict[str, SimulationResult],
+        policies: dict[str, PolicyResult],
+        audit: RiskAudit | None,
+        audit_blocked: set[str],
+        ranking: Ranking,
+    ) -> None:
+        """Persist every candidate with its simulation, policy verdict, audit and rank."""
+        ranked_scores = {
+            entry.plan.plan_id: (rank, entry.risk_adjusted_score)
+            for rank, entry in enumerate(ranking.ordered, start=1)
+        }
+        selected_id = ranking.selected.plan_id if ranking.selected else None
+        for plan in candidates:
+            policy = policies[plan.plan_id]
+            rank, score = ranked_scores.get(plan.plan_id, (None, None))
+            if plan.plan_id == selected_id:
+                plan_status = "SELECTED"
+            elif not policy.allowed:
+                plan_status = "REJECTED_POLICY"
+            elif plan.plan_id in audit_blocked:
+                plan_status = "REJECTED_AUDIT"
+            else:
+                plan_status = "NOT_SELECTED"
+            flags = (
+                [flag.model_dump() for flag in audit.flags if flag.plan_id == plan.plan_id]
+                if audit is not None
+                else []
+            )
+            trace_id, span_id = current_trace_ids()
+            await self._store.put(
+                PLANS,
+                plan.plan_id,
+                {
+                    **plan.model_dump(mode="json"),
+                    "store_id": ctx.goal.store_id,
+                    "goal_id": ctx.goal.goal_id,
+                    "signal_id": ctx.signal.signal_id if ctx.signal else None,
+                    "workflow_run_id": recorder.workflow_run_id,
+                    "correlation_id": recorder.summary.correlation_id,
+                    "root_trigger_id": recorder.summary.root_trigger_id,
+                    "simulation": simulations[plan.plan_id].model_dump(mode="json"),
+                    "policy": policy.model_dump(mode="json"),
+                    "audit_flags": flags,
+                    "risk_adjusted_score": score,
+                    "rank": rank,
+                    "status": plan_status,
+                    "selected": plan.plan_id == selected_id,
+                    "trace_id": trace_id,
+                    "span_id": span_id,
+                    "schema_version": 1,
+                },
+            )
+
+    # ---------------------------------------------------------------- execute
+
+    @staticmethod
+    def executable_plan(plan: CandidatePlan) -> CandidatePlan:
+        """Strip policy-only parameter keys so steps match the typed tool params."""
+        steps = []
+        for step in plan.steps:
+            parameters = dict(step.parameters)
+            if step.tool == "update_product_price":
+                for key in POLICY_ONLY_PRICE_KEYS:
+                    parameters.pop(key, None)
+            steps.append(PlanStep(step=step.step, tool=step.tool, parameters=parameters))
+        return plan.model_copy(update={"steps": steps})
+
+    def _internal_headers(self) -> dict[str, str]:
+        return inject_headers({"X-Margvia-Internal": self._settings.internal_token})
+
+    async def _execute_plan(
+        self,
+        plan: CandidatePlan,
+        ctx: RunContext,
+        recorder: RunRecorder,
+        trigger: TriggerPayload,
+        simulation: SimulationResult,
+    ) -> dict[str, Any]:
+        """POST the selected plan to the commerce API for gated execution."""
+        expected_effect = {
+            "expected_incremental_revenue": simulation.expected_incremental_revenue,
+            "expected_gross_margin_pct": simulation.expected_gross_margin_pct,
+            "expected_marketing_spend": simulation.expected_marketing_spend,
+            "stockout_probability": simulation.stockout_probability,
+            "expected_downside": simulation.expected_downside,
+            "confidence": simulation.confidence,
+        }
+        body = {
+            "plan": self.executable_plan(plan).model_dump(mode="json"),
+            "context": {
+                "goal_id": ctx.goal.goal_id,
+                "workflow_run_id": recorder.workflow_run_id,
+                "correlation_id": recorder.summary.correlation_id
+                or trigger.correlation_id
+                or new_id("corr"),
+                "root_trigger_id": recorder.summary.root_trigger_id
+                or trigger.root_trigger_id
+                or recorder.workflow_run_id,
+                "signal_id": ctx.signal.signal_id if ctx.signal else None,
+                "actor": "agent",
+                "model_version": self.model_name,
+                "expected_effect": expected_effect,
+            },
+        }
+        url = f"{self._settings.commerce_api_url.rstrip('/')}/internal/plans/execute"
+        logger.info("tool.started")
+        async with self._client_factory() as client:
+            response = await client.post(
+                url, json=body, headers=self._internal_headers(), timeout=30.0
+            )
+        if response.status_code >= 400:
+            raise StageError(
+                f"commerce API plan execution failed: HTTP {response.status_code}"
+            )
+        result: dict[str, Any] = response.json()
+        logger.info("tool.completed" if result.get("status") == "SUCCESS" else "tool.failed")
+        return result
+
+    async def post_rollback(self, action_id: str, requested_by: str) -> dict[str, Any]:
+        """POST one rollback request to the commerce API (WF3 addendum item 2)."""
+        url = f"{self._settings.commerce_api_url.rstrip('/')}/internal/actions/rollback"
+        async with self._client_factory() as client:
+            response = await client.post(
+                url,
+                json={"action_id": action_id, "requested_by": requested_by},
+                headers=self._internal_headers(),
+                timeout=30.0,
+            )
+        if response.status_code >= 400:
+            return {"status": "FAILED", "error_code": f"HTTP_{response.status_code}"}
+        return response.json()
+
+    # ---------------------------------------------------------- verification
+
+    async def _schedule_verification(
+        self,
+        plan: CandidatePlan,
+        ctx: RunContext,
+        execution: dict[str, Any],
+        recorder: RunRecorder,
+        trigger: TriggerPayload,
+    ) -> None:
+        """Create the verifications doc and enqueue its deferred run (addendum item 6)."""
+        policy = plan.verification
+        now = self._clock.now()
+        entity_ids = list(ctx.signal.entity_ids) if ctx.signal else []
+        if not entity_ids and ctx.incident is not None:
+            entity_ids = list(ctx.incident.entity_ids)
+        seed = self.derive_seed(recorder.workflow_run_id)
+        baseline = read_metric(
+            policy.primary_metric,
+            snapshot=ctx.snapshot,
+            sim_config=ctx.sim_config,
+            entity_ids=entity_ids,
+            horizon_days=ctx.horizon_days_remaining,
+            seed=seed,
+        )
+        delay = window_seconds(policy.window_type, policy.window_value)
+        action_ids = list(execution.get("action_ids") or [])
+        verification_id = new_id("ver")
+        trace_id, span_id = current_trace_ids()
+        verification = VerificationRun(
+            verification_run_id=verification_id,
+            store_id=ctx.goal.store_id,
+            goal_id=ctx.goal.goal_id,
+            incident_id=ctx.incident.incident_id if ctx.incident else "",
+            plan_id=plan.plan_id,
+            action_id=action_ids[0] if action_ids else None,
+            workflow_run_id=recorder.workflow_run_id,
+            correlation_id=recorder.summary.correlation_id
+            or trigger.correlation_id
+            or new_id("corr"),
+            root_trigger_id=recorder.summary.root_trigger_id
+            or trigger.root_trigger_id
+            or recorder.workflow_run_id,
+            primary_metric=policy.primary_metric,
+            expected_direction=policy.expected_direction,
+            success_threshold=policy.success_threshold,
+            baseline_value=baseline,
+            window_type=policy.window_type,
+            window_value=policy.window_value,
+            scheduled_for=now,
+            trace_id=trace_id,
+            span_id=span_id,
+        )
+        await self._store.put(
+            VERIFICATIONS,
+            verification_id,
+            {
+                **verification.model_dump(mode="json"),
+                "entity_ids": entity_ids,
+                "action_ids": action_ids,
+            },
+        )
+        await self.enqueue_verification_task(
+            verification_id,
+            delay_seconds=delay,
+            goal_id=ctx.goal.goal_id,
+            incident_id=verification.incident_id,
+            correlation_id=verification.correlation_id,
+            root_trigger_id=verification.root_trigger_id,
+        )
+
+    async def enqueue_verification_task(
+        self,
+        verification_id: str,
+        *,
+        delay_seconds: float,
+        goal_id: str | None,
+        incident_id: str | None,
+        correlation_id: str | None,
+        root_trigger_id: str | None,
+    ) -> str:
+        """Enqueue the deferred verification callback (local queue scales the delay)."""
+        target_url = (
+            f"{self._settings.agent_runtime_url.rstrip('/')}"
+            f"/internal/verifications/{verification_id}/run"
+        )
+        return await self._platform.tasks.enqueue(
+            self._settings.queue_verification,
+            target_url,
+            {
+                "verification_id": verification_id,
+                "goal_id": goal_id,
+                "incident_id": incident_id,
+                "correlation_id": correlation_id,
+                "root_trigger_id": root_trigger_id,
+            },
+            delay_seconds,
+            inject_headers({}),
+        )
+
+    # ------------------------------------------------------------------ misc
+
+    async def _patch_incident(self, incident: Incident) -> None:
+        fields: dict[str, Any] = {
+            "status": incident.status.value,
+            "replan_count": incident.replan_count,
+            "workflow_run_ids": list(incident.workflow_run_ids),
+        }
+        if incident.resolved_at is not None:
+            fields["resolved_at"] = incident.resolved_at.isoformat()
+        await self._store.patch(INCIDENTS, incident.incident_id, fields)
+
+    # --------------------------------------------------------------- compile
+
+    async def compile_goal(self, source_text: str, store_id: str) -> dict[str, Any]:
+        """Objective Compiler: LLM draft + deterministic validator (PRD 10.3).
+
+        Returns a draft GoalContract dict (``status="draft"``) or
+        ``{"error": "UNSUPPORTED_GOAL", "explanation": ...}``.
+        """
+        workflow_run_id = self.new_run_id()
+        recorder = RunRecorder(
+            self._platform,
+            workflow_run_id=workflow_run_id,
+            trigger_type="goal_activated",
+            trigger_ref=f"compile:{store_id}",
+            store_id=store_id,
+            model_name=self.model_name,
+            adk_session_id=workflow_run_id,
+            catalog=self.pricing_catalog,
+        )
+        result: dict[str, Any]
+        status = "FAILED"
+        try:
+            with business_span(
+                "goal.compile", {"workflow_run_id": workflow_run_id, "store_id": store_id}
+            ):
+                await recorder.start()
+                session_id = await self.stage_invoker.ensure_session(workflow_run_id)
+                output = await self.stage_invoker.invoke(
+                    objective_compiler.spec(),
+                    session_id,
+                    {"source_text": source_text, "store_id": store_id},
+                    recorder,
+                )
+                assert isinstance(output, CompiledGoal)
+                result = self._validated_draft(output, source_text, store_id)
+                status = "SUCCESS" if "error" not in result else "UNSUPPORTED_GOAL"
+        except SchemaViolationError as exc:
+            recorder.record_error(f"{exc.stage}: {exc.detail}"[:500])
+            status = "FAILED_SCHEMA"
+            result = {
+                "error": "UNSUPPORTED_GOAL",
+                "explanation": "The compiler could not produce a schema-valid contract.",
+            }
+        finally:
+            if not recorder.finalized:
+                await recorder.finalize(status)
+        return result
+
+    def _validated_draft(
+        self, output: CompiledGoal, source_text: str, store_id: str
+    ) -> dict[str, Any]:
+        if not output.supported or output.contract is None:
+            return {"error": "UNSUPPORTED_GOAL", "explanation": output.explanation}
+        compiled = output.contract
+        now = self._clock.now()
+        from datetime import timedelta
+
+        draft = {
+            "goal_id": new_id("goal"),
+            "store_id": store_id,
+            "source_text": source_text,
+            "objective": compiled.objective.model_dump(),
+            "horizon": {
+                "start_at": now.isoformat(),
+                "end_at": (now + timedelta(days=compiled.horizon_days)).isoformat(),
+                "timezone": "UTC",
+            },
+            "hard_constraints": compiled.hard_constraints.model_dump(),
+            "risk_constraints": compiled.risk_constraints.model_dump(),
+            "allowed_actions": list(compiled.allowed_actions),
+            "autonomy_mode": "autonomous_within_policy",
+            "status": "draft",
+            "version": 1,
+        }
+        errors = validate_contract(draft)
+        if errors:
+            return {
+                "error": "UNSUPPORTED_GOAL",
+                "explanation": "; ".join(f"{err.code}: {err.message}" for err in errors),
+                "validation_errors": [err.model_dump() for err in errors],
+            }
+        # Round-trip through the strict model so the draft is provably valid.
+        contract = GoalContract.model_validate(draft)
+        return contract.model_dump(mode="json")

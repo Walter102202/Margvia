@@ -1,0 +1,554 @@
+"""Scenario Lab engine: reset, run, step and pause deterministic scenarios (PRD section 23).
+
+Core rule (PRD 23): scenario playback injects **raw operational events only**,
+through the same handlers the public commerce endpoints use — never final
+business signals. ``advance_day`` timeline entries emit the
+``goal.daily_review_due`` root event, exactly like Cloud Scheduler would.
+
+Scenario definitions live under the scenarios directory (env var
+``MARGVIA_SCENARIOS_DIR``, default ``<repo>/scenarios``):
+
+- ``<scenario_id>/scenario.json`` with schema
+  ``{scenario_id, title, description, goal_text,
+     timeline: [{at_offset_s?, day?, kind: "event"|"advance_day"|"expect",
+                 endpoint?, payload?, note?}],
+     time_scale, expected}`` (build plan Tasks 3.1 / 4.1);
+- ``seed_store/data/*.json`` with the deterministic seed data.
+
+``reset`` clears the in-memory store and reloads the seed; ``run`` plays the
+timeline asynchronously honoring the scenario ``time_scale``; ``step`` advances
+exactly one entry; ``pause`` stops an automatic run. The ``scenario_runs``
+document tracks ``{status, injected_events, current_index, started_at,
+virtual_day}`` plus errors and notes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, Literal
+
+from margvia_domain.ids import new_id
+from margvia_events.factory import new_root_event
+from margvia_obs import business_span
+from margvia_platform.ports import Platform
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from .event_service import (
+    PRODUCER_SERVICE,
+    CampaignMetricsIn,
+    CheckoutIn,
+    CostChangeIn,
+    EventService,
+    InventoryAdjustmentIn,
+    InventoryInboundIn,
+    OrderIn,
+    SessionIn,
+    persist_and_publish,
+)
+
+logger = logging.getLogger(__name__)
+
+SCENARIO_RUNS = "scenario_runs"
+GOALS = "goals"
+
+SCENARIOS_DIR_ENV = "MARGVIA_SCENARIOS_DIR"
+
+_COST_PATH = re.compile(r"^/v1/products/(?P<product_id>[^/]+)/cost$")
+_CAMPAIGN_PATH = re.compile(r"^/v1/campaigns/(?P<campaign_id>[^/]+)/metrics$")
+
+CHECKOUT_EVENT_TYPE_BY_FILE_STATUS = {"started", "completed", "abandoned"}
+
+
+class ScenarioError(Exception):
+    """Scenario Lab operation failed; carries the HTTP status to use."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+def default_scenarios_dir() -> Path:
+    """``MARGVIA_SCENARIOS_DIR`` or ``<repo>/scenarios`` next to the services tree."""
+    env = os.environ.get(SCENARIOS_DIR_ENV)
+    if env:
+        return Path(env)
+    # .../services/commerce_api/margvia_commerce/domain/scenario_engine.py -> repo root
+    return Path(__file__).resolve().parents[4] / "scenarios"
+
+
+class TimelineEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["event", "advance_day", "expect"]
+    at_offset_s: float = Field(default=0.0, ge=0)
+    day: int = Field(default=0, ge=0)
+    endpoint: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+    note: str | None = None
+
+    @property
+    def offset_seconds(self) -> float:
+        return self.day * 86_400.0 + self.at_offset_s
+
+
+class ScenarioDefinition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scenario_id: str
+    title: str
+    description: str = ""
+    goal_text: str = ""
+    timeline: list[TimelineEntry] = Field(default_factory=list)
+    time_scale: float = Field(default=1.0, gt=0)
+    expected: dict[str, Any] = Field(default_factory=dict)
+
+
+class SeedLoader:
+    """Loads ``scenarios/seed_store/data/*.json`` into the document store.
+
+    Historical orders, sessions and checkouts are persisted both as domain
+    documents and as root events in the immutable ``events`` log (seeding is a
+    direct store write; nothing is published on the bus).
+    """
+
+    def __init__(self, seed_dir: Path) -> None:
+        self._dir = seed_dir
+
+    def _read(self, name: str, default: Any) -> Any:
+        path = self._dir / name
+        if not path.is_file():
+            return default
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    async def load(self, platform: Platform, producer_version: str) -> dict[str, int]:
+        if not self._dir.is_dir():
+            raise ScenarioError(
+                500,
+                f"seed data directory not found: {self._dir}; generate it with "
+                "scenarios/seed_store/generate.py or set MARGVIA_SCENARIOS_DIR",
+            )
+        store = platform.store
+        store_id = platform.settings.store_id
+        counts: dict[str, int] = {}
+
+        products = self._read("products.json", [])
+        for product in products:
+            await store.put("products", str(product["product_id"]), dict(product))
+        counts["products"] = len(products)
+
+        inventory = self._read("inventory.json", [])
+        for item in inventory:
+            await store.put("inventory", str(item["sku"]), dict(item))
+        counts["inventory"] = len(inventory)
+
+        campaigns = self._read("campaigns_history.json", [])
+        for campaign in campaigns:
+            await store.put("campaigns", str(campaign["campaign_id"]), dict(campaign))
+        counts["campaigns"] = len(campaigns)
+
+        segments = self._read("segments.json", [])
+        storefront = self._read("storefront.json", None)
+        store_doc: dict[str, Any] = {
+            "store_id": store_id,
+            "segments": segments,
+            "schema_version": 1,
+        }
+        if storefront is not None:
+            store_doc["storefront"] = storefront
+        detector_config = self._read("detector_config.json", None)
+        if detector_config is not None:
+            store_doc["detector_config"] = detector_config
+        simulation_config = self._read("simulation_config.json", None)
+        if simulation_config is not None:
+            store_doc["simulation_config"] = simulation_config
+        await store.put("stores", store_id, store_doc)
+        counts["segments"] = len(segments)
+
+        counts["orders"] = await self._load_history(
+            platform,
+            producer_version,
+            "orders_60d.json",
+            collection="orders",
+            id_field="order_id",
+            event_type="order.created",
+        )
+        counts["sessions"] = await self._load_history(
+            platform,
+            producer_version,
+            "sessions_60d.json",
+            collection="sessions",
+            id_field="session_id",
+            event_type="session.completed",
+        )
+        counts["checkouts"] = await self._load_history(
+            platform,
+            producer_version,
+            "checkouts_60d.json",
+            collection="checkouts",
+            id_field="checkout_id",
+            event_type=None,  # per-record, from the checkout status
+        )
+        return counts
+
+    async def _load_history(
+        self,
+        platform: Platform,
+        producer_version: str,
+        filename: str,
+        *,
+        collection: str,
+        id_field: str,
+        event_type: str | None,
+    ) -> int:
+        records = self._read(filename, [])
+        store = platform.store
+        store_id = platform.settings.store_id
+        for record in records:
+            doc_id = str(record[id_field])
+            await store.put(collection, doc_id, dict(record))
+            occurred_at = _parse_dt(
+                record.get("occurred_at")
+                or record.get("completed_at")
+                or record.get("started_at")
+            ) or platform.clock.now()
+            record_event_type = event_type
+            if record_event_type is None:
+                status = str(record.get("status", "started"))
+                if status not in CHECKOUT_EVENT_TYPE_BY_FILE_STATUS:
+                    status = "started"
+                record_event_type = f"checkout.{status}"
+            event = new_root_event(
+                record_event_type,  # type: ignore[arg-type]
+                store_id,
+                [doc_id],
+                {id_field: doc_id, "seed": True},
+                source="seed_store",
+                producer_service=PRODUCER_SERVICE,
+                producer_version=producer_version,
+                occurred_at=occurred_at,
+            )
+            await store.put("events", event.event_id, event.model_dump(mode="json"))
+        return len(records)
+
+
+def _parse_dt(raw: Any) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        value = datetime.fromisoformat(str(raw))
+    except ValueError:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+class ScenarioEngine:
+    """Owns scenario definitions, seed reset and timeline playback."""
+
+    def __init__(
+        self,
+        platform: Platform,
+        event_service: EventService,
+        producer_version: str,
+        base_dir: Path | None = None,
+    ) -> None:
+        self._platform = platform
+        self._store = platform.store
+        self._settings = platform.settings
+        self._clock = platform.clock
+        self._events = event_service
+        self._producer_version = producer_version
+        self._base_dir = base_dir or default_scenarios_dir()
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+
+    # -- discovery -----------------------------------------------------------
+
+    def list_scenarios(self) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        if not self._base_dir.is_dir():
+            return results
+        for child in sorted(self._base_dir.iterdir()):
+            definition_path = child / "scenario.json"
+            if not definition_path.is_file():
+                continue
+            try:
+                definition = self._load_definition(definition_path)
+            except ScenarioError:
+                logger.warning("skipping invalid scenario definition at %s", definition_path)
+                continue
+            results.append(
+                {
+                    "scenario_id": definition.scenario_id,
+                    "title": definition.title,
+                    "description": definition.description,
+                    "goal_text": definition.goal_text,
+                    "time_scale": definition.time_scale,
+                    "timeline_entries": len(definition.timeline),
+                    "expected": definition.expected,
+                }
+            )
+        return results
+
+    def load_scenario(self, scenario_id: str) -> ScenarioDefinition:
+        path = self._base_dir / scenario_id / "scenario.json"
+        if not path.is_file():
+            raise ScenarioError(404, f"scenario {scenario_id!r} does not exist")
+        return self._load_definition(path)
+
+    def _load_definition(self, path: Path) -> ScenarioDefinition:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            return ScenarioDefinition.model_validate(raw)
+        except (json.JSONDecodeError, ValidationError) as exc:
+            raise ScenarioError(500, f"invalid scenario definition {path}: {exc}") from exc
+
+    # -- controls ---------------------------------------------------------------
+
+    async def reset(self, scenario_id: str) -> dict:
+        """Clear the store, reload the seed, and open a fresh scenario run doc."""
+        definition = self.load_scenario(scenario_id)
+        with business_span("scenario.reset", {"scenario_id": scenario_id}):
+            clear = getattr(self._store, "clear", None)
+            if clear is None:
+                raise ScenarioError(
+                    409, "scenario reset requires the in-memory store (local mode)"
+                )
+            for task in self._tasks.values():
+                task.cancel()
+            self._tasks.clear()
+            clear()
+            seed_dir = self._base_dir / "seed_store" / "data"
+            counts = await SeedLoader(seed_dir).load(self._platform, self._producer_version)
+            run_id = new_id("scn")
+            now = self._clock.now()
+            run_doc = {
+                "scenario_run_id": run_id,
+                "scenario_id": scenario_id,
+                "store_id": self._settings.store_id,
+                "status": "ready",
+                "current_index": 0,
+                "total_entries": len(definition.timeline),
+                "injected_events": [],
+                "notes": [],
+                "errors": [],
+                "virtual_day": 0,
+                "virtual_start": now.isoformat(),
+                "started_at": None,
+                "completed_at": None,
+                "time_scale": definition.time_scale,
+                "seed_counts": counts,
+            }
+            await self._store.put(SCENARIO_RUNS, run_id, run_doc)
+            return await self._store.get(SCENARIO_RUNS, run_id) or run_doc
+
+    async def run(self, scenario_id: str) -> dict:
+        """Start (or resume) asynchronous playback of the scenario's timeline."""
+        run = await self._latest_run(scenario_id)
+        if run is None:
+            raise ScenarioError(409, f"scenario {scenario_id!r} has no run; reset it first")
+        if run["status"] == "running":
+            return run
+        if run["status"] == "completed":
+            raise ScenarioError(409, "scenario run already completed; reset to replay")
+        await self._store.patch(
+            SCENARIO_RUNS,
+            str(run["scenario_run_id"]),
+            {"status": "running", "started_at": self._clock.now().isoformat()},
+        )
+        definition = self.load_scenario(scenario_id)
+        run_id = str(run["scenario_run_id"])
+        task = asyncio.create_task(
+            self._playback(run_id, definition), name=f"margvia-scenario-{run_id}"
+        )
+        self._tasks[run_id] = task
+        task.add_done_callback(lambda _t, rid=run_id: self._tasks.pop(rid, None))
+        return await self._store.get(SCENARIO_RUNS, run_id) or run
+
+    async def step(self, scenario_id: str) -> dict:
+        """Advance exactly one timeline entry (manual stepping, PRD 23 controls)."""
+        run = await self._latest_run(scenario_id)
+        if run is None:
+            raise ScenarioError(409, f"scenario {scenario_id!r} has no run; reset it first")
+        if run["status"] == "running":
+            raise ScenarioError(409, "scenario run is playing automatically; pause it first")
+        if run["status"] == "completed":
+            raise ScenarioError(409, "scenario run already completed; reset to replay")
+        definition = self.load_scenario(scenario_id)
+        run_id = str(run["scenario_run_id"])
+        await self._process_entry(run_id, definition)
+        return await self._store.get(SCENARIO_RUNS, run_id) or run
+
+    async def pause(self, scenario_id: str) -> dict:
+        run = await self._latest_run(scenario_id)
+        if run is None:
+            raise ScenarioError(409, f"scenario {scenario_id!r} has no run; reset it first")
+        run_id = str(run["scenario_run_id"])
+        if run["status"] in ("running", "ready"):
+            await self._store.patch(SCENARIO_RUNS, run_id, {"status": "paused"})
+        return await self._store.get(SCENARIO_RUNS, run_id) or run
+
+    async def get_run(self, run_id: str) -> dict | None:
+        return await self._store.get(SCENARIO_RUNS, run_id)
+
+    async def wait(self, run_id: str) -> None:
+        """Await background playback (test helper; no-op when nothing is running)."""
+        task = self._tasks.get(run_id)
+        if task is not None:
+            await asyncio.shield(asyncio.gather(task, return_exceptions=True))
+
+    # -- playback ---------------------------------------------------------------
+
+    async def _latest_run(self, scenario_id: str) -> dict | None:
+        docs = await self._store.query(
+            SCENARIO_RUNS,
+            [("scenario_id", "==", scenario_id)],
+            order_by="virtual_start",
+            descending=True,
+            limit=1,
+        )
+        return docs[0] if docs else None
+
+    async def _playback(self, run_id: str, definition: ScenarioDefinition) -> None:
+        try:
+            previous_offset = 0.0
+            while True:
+                run = await self._store.get(SCENARIO_RUNS, run_id)
+                if run is None or run["status"] != "running":
+                    return
+                index = int(run["current_index"])
+                if index >= len(definition.timeline):
+                    await self._store.patch(
+                        SCENARIO_RUNS,
+                        run_id,
+                        {"status": "completed", "completed_at": self._clock.now().isoformat()},
+                    )
+                    return
+                entry = definition.timeline[index]
+                delay = (entry.offset_seconds - previous_offset) / definition.time_scale
+                previous_offset = entry.offset_seconds
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                    refreshed = await self._store.get(SCENARIO_RUNS, run_id)
+                    if refreshed is None or refreshed["status"] != "running":
+                        return
+                await self._process_entry(run_id, definition)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("scenario playback for run %s failed", run_id)
+            await self._store.patch(SCENARIO_RUNS, run_id, {"status": "failed"})
+
+    async def _process_entry(self, run_id: str, definition: ScenarioDefinition) -> None:
+        run = await self._store.get(SCENARIO_RUNS, run_id)
+        if run is None:
+            return
+        index = int(run["current_index"])
+        entries = definition.timeline
+        if index >= len(entries):
+            await self._store.patch(
+                SCENARIO_RUNS,
+                run_id,
+                {"status": "completed", "completed_at": self._clock.now().isoformat()},
+            )
+            return
+        entry = entries[index]
+        virtual_start = _parse_dt(run.get("virtual_start")) or self._clock.now()
+        occurred_at = virtual_start + timedelta(seconds=entry.offset_seconds)
+
+        fields: dict[str, Any] = {"current_index": index + 1}
+        with business_span(
+            "scenario.entry",
+            {"scenario_run_id": run_id, "index": index, "kind": entry.kind},
+        ):
+            try:
+                if entry.kind == "event":
+                    result = await self._inject_event(entry, occurred_at)
+                    injected = list(run.get("injected_events", []))
+                    if result.get("event_id"):
+                        injected.append(result["event_id"])
+                    fields["injected_events"] = injected
+                elif entry.kind == "advance_day":
+                    virtual_day = int(run.get("virtual_day", 0)) + 1
+                    fields["virtual_day"] = virtual_day
+                    event = await self._emit_daily_review(occurred_at, virtual_day)
+                    injected = list(run.get("injected_events", []))
+                    injected.append(event.event_id)
+                    fields["injected_events"] = injected
+                else:  # expect
+                    notes = list(run.get("notes", []))
+                    notes.append({"index": index, "note": entry.note or "", "expect": True})
+                    fields["notes"] = notes
+            except Exception as exc:
+                logger.exception("scenario run %s entry %d failed", run_id, index)
+                errors = list(run.get("errors", []))
+                errors.append({"index": index, "error": str(exc)})
+                fields["errors"] = errors
+
+        if index + 1 >= len(entries):
+            fields["status"] = "completed"
+            fields["completed_at"] = self._clock.now().isoformat()
+        await self._store.patch(SCENARIO_RUNS, run_id, fields)
+
+    async def _inject_event(self, entry: TimelineEntry, occurred_at: datetime) -> dict:
+        """Play one raw event through the normal ingestion handlers (PRD 23 core rule)."""
+        if not entry.endpoint:
+            raise ScenarioError(500, "timeline event entry is missing 'endpoint'")
+        payload = dict(entry.payload)
+        payload.setdefault("occurred_at", occurred_at.isoformat())
+        endpoint = entry.endpoint
+
+        if endpoint == "/v1/orders":
+            return await self._events.ingest_order(OrderIn.model_validate(payload))
+        if endpoint == "/v1/inventory/adjustments":
+            return await self._events.ingest_inventory_adjustment(
+                InventoryAdjustmentIn.model_validate(payload)
+            )
+        if endpoint == "/v1/inventory/inbound":
+            return await self._events.ingest_inventory_inbound(
+                InventoryInboundIn.model_validate(payload)
+            )
+        if endpoint == "/v1/sessions":
+            return await self._events.ingest_session(SessionIn.model_validate(payload))
+        if endpoint == "/v1/checkouts":
+            return await self._events.ingest_checkout(CheckoutIn.model_validate(payload))
+        cost_match = _COST_PATH.match(endpoint)
+        if cost_match:
+            return await self._events.ingest_cost_change(
+                cost_match.group("product_id"), CostChangeIn.model_validate(payload)
+            )
+        campaign_match = _CAMPAIGN_PATH.match(endpoint)
+        if campaign_match:
+            return await self._events.ingest_campaign_metrics(
+                campaign_match.group("campaign_id"),
+                CampaignMetricsIn.model_validate(payload),
+            )
+        raise ScenarioError(500, f"unsupported scenario endpoint {endpoint!r}")
+
+    async def _emit_daily_review(self, occurred_at: datetime, virtual_day: int):
+        """Emit the ``goal.daily_review_due`` root event (scheduler-equivalent)."""
+        goals = await self._store.query(
+            GOALS,
+            [("store_id", "==", self._settings.store_id), ("status", "==", "active")],
+            limit=1,
+        )
+        goal_id = str(goals[0]["goal_id"]) if goals else None
+        event = new_root_event(
+            "goal.daily_review_due",
+            self._settings.store_id,
+            [goal_id] if goal_id else [],
+            {"goal_id": goal_id, "virtual_day": virtual_day},
+            source="scenario_lab",
+            producer_service=PRODUCER_SERVICE,
+            producer_version=self._producer_version,
+            occurred_at=occurred_at,
+        )
+        await persist_and_publish(self._platform, event)
+        return event

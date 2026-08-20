@@ -1,0 +1,62 @@
+"""Scenario Lab endpoints (PRD sections 21, 23)."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from ..deps import get_scenario_engine
+from ..domain.scenario_engine import ScenarioEngine, ScenarioError
+
+router = APIRouter(prefix="/v1/scenarios", tags=["scenario-lab"])
+
+Engine = Annotated[ScenarioEngine, Depends(get_scenario_engine)]
+
+
+def _http(exc: ScenarioError) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=exc.detail)
+
+
+@router.get("")
+async def list_scenarios(engine: Engine) -> dict:
+    scenarios = engine.list_scenarios()
+    return {"scenarios": scenarios, "count": len(scenarios)}
+
+
+@router.post("/{scenario_id}/reset")
+async def reset_scenario(scenario_id: str, engine: Engine) -> dict:
+    try:
+        return await engine.reset(scenario_id)
+    except ScenarioError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{scenario_id}/run")
+async def run_scenario(scenario_id: str, engine: Engine) -> dict:
+    try:
+        return await engine.run(scenario_id)
+    except ScenarioError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{scenario_id}/step")
+async def step_scenario(scenario_id: str, engine: Engine) -> dict:
+    try:
+        return await engine.step(scenario_id)
+    except ScenarioError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{scenario_id}/pause")
+async def pause_scenario(scenario_id: str, engine: Engine) -> dict:
+    try:
+        return await engine.pause(scenario_id)
+    except ScenarioError as exc:
+        raise _http(exc) from exc
+
+
+@router.get("/runs/{run_id}")
+async def get_scenario_run(run_id: str, engine: Engine) -> dict:
+    run = await engine.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"scenario run {run_id!r} does not exist")
+    return run

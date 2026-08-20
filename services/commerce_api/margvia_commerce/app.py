@@ -1,0 +1,108 @@
+"""FastAPI application factory for the Margvia commerce API (build plan Task 3.1).
+
+``create_app(platform)`` lets tests inject an in-memory platform and an
+ASGI-transport HTTP client factory (for the goal-compile proxy); the
+module-level ``app`` for uvicorn is built from ``build_platform(Settings())``.
+
+Observability is wired at startup (telemetry + structured JSON logging) and is
+strictly best-effort: a failure there can never affect business behavior
+(PRD section 26).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from margvia_obs import bind_log_context, setup_json_logging, setup_telemetry
+from margvia_platform import Platform, Settings, build_platform
+from margvia_tools.executor import ToolGateway
+
+from .domain.event_service import EventService
+from .domain.goal_service import GoalService
+from .domain.scenario_engine import ScenarioEngine
+from .routes import (
+    actions,
+    commerce,
+    dashboard,
+    goals,
+    incidents,
+    internal_actions,
+    scenario,
+)
+
+logger = logging.getLogger(__name__)
+
+SERVICE_NAME = "commerce-api"
+PRODUCER_VERSION = os.environ.get("MARGVIA_PRODUCER_VERSION", "local-dev")
+
+
+def create_app(
+    platform: Platform | None = None,
+    *,
+    http_client_factory: Callable[[], httpx.AsyncClient] | None = None,
+    scenarios_dir: Path | None = None,
+) -> FastAPI:
+    """Build the commerce API around ``platform`` (default: from the environment).
+
+    ``http_client_factory`` is used by the goal-compile proxy so tests can
+    inject an ``httpx.ASGITransport`` client bound to a stub agent runtime.
+    ``scenarios_dir`` overrides the Scenario Lab directory (tests use tmp
+    fixtures; production resolves ``MARGVIA_SCENARIOS_DIR``).
+    """
+    if platform is None:
+        platform = build_platform(Settings())
+    settings = platform.settings
+    client_factory = http_client_factory or (lambda: httpx.AsyncClient())
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Observability bootstrap is best-effort by contract (PRD 26): any
+        # failure is logged and must never block the service.
+        try:
+            setup_telemetry(SERVICE_NAME, mode=settings.telemetry)
+            setup_json_logging(SERVICE_NAME)
+            bind_log_context(store_id=settings.store_id)
+        except Exception:
+            logger.exception("observability bootstrap failed; continuing without it")
+        yield
+
+    app = FastAPI(title="Margvia Commerce API", version=PRODUCER_VERSION, lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=os.environ.get("MARGVIA_CORS_ORIGINS", "http://localhost:3000").split(","),
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    event_service = EventService(platform, PRODUCER_VERSION)
+    app.state.platform = platform
+    app.state.gateway = ToolGateway(platform, PRODUCER_VERSION)
+    app.state.event_service = event_service
+    app.state.goal_service = GoalService(platform, PRODUCER_VERSION, client_factory)
+    app.state.scenario_engine = ScenarioEngine(
+        platform, event_service, PRODUCER_VERSION, base_dir=scenarios_dir
+    )
+
+    app.include_router(goals.router)
+    app.include_router(dashboard.router)
+    app.include_router(incidents.router)
+    app.include_router(actions.router)
+    app.include_router(commerce.router)
+    app.include_router(scenario.router)
+    app.include_router(internal_actions.router)
+
+    @app.get("/healthz", tags=["health"])
+    async def healthz() -> dict:
+        return {"status": "ok", "service": SERVICE_NAME, "mode": settings.mode}
+
+    return app
+
+
+app = create_app()

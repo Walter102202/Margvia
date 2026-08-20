@@ -1,0 +1,247 @@
+"""Dashboard aggregation and the model-cost ledger roll-ups (PRD sections 22.2, 24.7).
+
+Cost aggregation reads the ``model_calls`` collection as the single source of
+truth for every level (``call -> run -> incident -> goal``), so totals can
+never double count: per-day, per-run and per-incident groups are partitions of
+the same call set. ``agent_runs`` contributes run status/counters only.
+
+The dashboard reads the ``business_snapshots/current_{store_id}`` pointer doc
+maintained by the signal worker (WF3 addendum item 3) plus the active goal,
+open incidents and the goal's cost aggregates.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from margvia_forecasting import days_of_supply
+from margvia_obs import business_span
+from margvia_platform.ports import DocumentStore, Platform
+
+MODEL_CALLS = "model_calls"
+AGENT_RUNS = "agent_runs"
+INCIDENTS = "incidents"
+SNAPSHOTS = "business_snapshots"
+
+USAGE_CATEGORIES = (
+    "prompt_tokens",
+    "candidate_tokens",
+    "cached_content_tokens",
+    "tool_use_prompt_tokens",
+    "thought_tokens",
+    "total_tokens",
+)
+
+#: Incident statuses shown as "active" on the dashboard (non-terminal work).
+ACTIVE_INCIDENT_STATUSES = frozenset(
+    {"OPEN", "PLANNING", "EXECUTING", "MONITORING", "REPLANNING", "ROLLING_BACK", "ROLLED_BACK"}
+)
+
+#: SKUs whose deterministic days-of-supply falls below this are flagged at risk.
+STOCKOUT_RISK_DAYS = 7.0
+
+
+def _zero_bucket() -> dict[str, Any]:
+    return {
+        "model_call_count": 0,
+        "estimated_cost_usd": Decimal("0"),
+        "tokens": dict.fromkeys(USAGE_CATEGORIES, 0),
+    }
+
+
+def _accumulate(bucket: dict[str, Any], call: dict) -> None:
+    bucket["model_call_count"] += 1
+    cost = call.get("estimated_cost_usd")
+    if cost is not None:
+        bucket["estimated_cost_usd"] += Decimal(str(cost))
+    usage = call.get("usage") or {}
+    for category in USAGE_CATEGORIES:
+        bucket["tokens"][category] += int(usage.get(category, 0) or 0)
+
+
+def _finalize(bucket: dict[str, Any]) -> dict[str, Any]:
+    out = dict(bucket)
+    out["estimated_cost_usd"] = str(bucket["estimated_cost_usd"])
+    return out
+
+
+async def aggregate_goal_costs(store: DocumentStore, goal_id: str) -> dict[str, Any]:
+    """Roll model-call usage/cost up to day, run, incident and goal level (PRD 24.7)."""
+    calls = await store.query(
+        MODEL_CALLS, [("goal_id", "==", goal_id)], order_by="started_at"
+    )
+    runs = await store.query(AGENT_RUNS, [("goal_id", "==", goal_id)])
+    runs_by_id = {str(run.get("workflow_run_id")): run for run in runs}
+
+    total = _zero_bucket()
+    by_day: dict[str, dict[str, Any]] = {}
+    by_run: dict[str, dict[str, Any]] = {}
+    by_incident: dict[str | None, dict[str, Any]] = {}
+
+    for call in calls:
+        _accumulate(total, call)
+        day = str(call.get("started_at", ""))[:10] or "unknown"
+        _accumulate(by_day.setdefault(day, _zero_bucket()), call)
+        run_id = str(call.get("workflow_run_id"))
+        _accumulate(by_run.setdefault(run_id, _zero_bucket()), call)
+        incident_id = call.get("incident_id")
+        _accumulate(by_incident.setdefault(incident_id, _zero_bucket()), call)
+
+    day_rows = [{"date": day, **_finalize(bucket)} for day, bucket in sorted(by_day.items())]
+    run_rows = []
+    for run_id, bucket in sorted(by_run.items()):
+        run = runs_by_id.get(run_id, {})
+        run_rows.append(
+            {
+                "workflow_run_id": run_id,
+                "incident_id": run.get("incident_id"),
+                "status": run.get("status"),
+                "trigger_type": run.get("trigger_type"),
+                **_finalize(bucket),
+            }
+        )
+    incident_rows = [
+        {"incident_id": incident_id, **_finalize(bucket)}
+        for incident_id, bucket in sorted(
+            by_incident.items(), key=lambda pair: str(pair[0] or "")
+        )
+    ]
+
+    return {
+        "goal_id": goal_id,
+        "total": {"agent_run_count": len(runs), **_finalize(total)},
+        "by_day": day_rows,
+        "by_run": run_rows,
+        "by_incident": incident_rows,
+    }
+
+
+def _stockout_risk(snapshot: dict) -> dict[str, Any]:
+    """Deterministic at-risk SKU summary from the snapshot's stock and velocity."""
+    at_risk: list[dict[str, Any]] = []
+    stock: dict[str, dict] = snapshot.get("stock") or {}
+    velocity: dict[str, dict] = snapshot.get("sku_velocity") or {}
+    for sku, position in sorted(stock.items()):
+        available = int(position.get("available", 0))
+        safety = int(position.get("safety_stock", 0))
+        v = velocity.get(sku) or {}
+        adjusted = v.get("adjusted_daily_forecast")
+        if adjusted is None:
+            adjusted = float(v.get("recent_daily_velocity", 0.0))
+        dos = days_of_supply(available, float(adjusted))
+        risky = available <= safety or (float(adjusted) > 0 and dos < STOCKOUT_RISK_DAYS)
+        if risky:
+            at_risk.append(
+                {
+                    "sku": sku,
+                    "available": available,
+                    "safety_stock": safety,
+                    "days_of_supply": round(dos, 2),
+                }
+            )
+    return {"at_risk_count": len(at_risk), "skus": at_risk}
+
+
+def _next_daily_review(goal: dict | None, now: datetime) -> str | None:
+    """Next UTC midnight inside the goal horizon (None without an active goal)."""
+    if not goal or goal.get("status") != "active":
+        return None
+    next_midnight = (now.astimezone(UTC) + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    end_raw = (goal.get("horizon") or {}).get("end_at")
+    if end_raw:
+        try:
+            end_at = datetime.fromisoformat(str(end_raw))
+            if end_at.tzinfo is None:
+                end_at = end_at.replace(tzinfo=UTC)
+            if next_midnight > end_at.astimezone(UTC):
+                return None
+        except ValueError:
+            pass
+    return next_midnight.isoformat()
+
+
+async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, Any]:
+    """Assemble the PRD 22.2 dashboard payload (all twelve items)."""
+    store = platform.store
+    store_id = platform.settings.store_id
+    now = platform.clock.now()
+    with business_span("dashboard.build", {"store_id": store_id}):
+        snapshot = await store.get(SNAPSHOTS, f"current_{store_id}") or {}
+        extras = snapshot.get("extras") or {}
+
+        revenue_realized = float(snapshot.get("rolling_7d_net_revenue", 0.0))
+        current_forecast = float(snapshot.get("projected_weekly_revenue", 0.0))
+        baseline_forecast = float(
+            extras.get("baseline_weekly_revenue", current_forecast)
+        )
+        margin_current = snapshot.get("rolling_7d_gross_margin_pct")
+        margin_projected = extras.get("projected_gross_margin_pct", margin_current)
+        spend = float(snapshot.get("marketing_spend_total", 0.0))
+
+        remaining_budget: float | None = None
+        if goal is not None:
+            max_spend = (goal.get("hard_constraints") or {}).get("maximum_marketing_spend")
+            if max_spend is not None:
+                remaining_budget = float(max_spend) - spend
+
+        incidents = await store.query(INCIDENTS, [("store_id", "==", store_id)])
+        active_incidents = [
+            {
+                "incident_id": doc.get("incident_id"),
+                "signal_type": doc.get("signal_type"),
+                "severity": doc.get("severity"),
+                "status": doc.get("status"),
+                "priority": doc.get("priority"),
+                "opened_at": doc.get("opened_at"),
+            }
+            for doc in incidents
+            if doc.get("status") in ACTIVE_INCIDENT_STATUSES
+        ]
+        active_incidents.sort(key=lambda item: str(item.get("opened_at") or ""))
+
+        if goal is not None:
+            costs = await aggregate_goal_costs(store, str(goal["goal_id"]))
+            model_call_count = costs["total"]["model_call_count"]
+            estimated_cost = costs["total"]["estimated_cost_usd"]
+        else:
+            model_call_count = 0
+            estimated_cost = "0"
+
+        return {
+            "store_id": store_id,
+            "as_of": snapshot.get("as_of", now.isoformat()),
+            "state_version": snapshot.get("state_version", 0),
+            "revenue_realized": revenue_realized,
+            "baseline_forecast": baseline_forecast,
+            "current_forecast": current_forecast,
+            "revenue_lift": round(current_forecast - baseline_forecast, 6),
+            "gross_margin_current": margin_current,
+            "gross_margin_projected": margin_projected,
+            "marketing_spend": spend,
+            "remaining_budget": remaining_budget,
+            "stockout_risk": _stockout_risk(snapshot),
+            "autonomy": (
+                {"mode": goal.get("autonomy_mode"), "goal_status": goal.get("status")}
+                if goal
+                else None
+            ),
+            "next_daily_review": _next_daily_review(goal, now),
+            "active_incidents": active_incidents,
+            "active_incident_count": len(active_incidents),
+            "goal": (
+                {
+                    "goal_id": goal.get("goal_id"),
+                    "source_text": goal.get("source_text"),
+                    "status": goal.get("status"),
+                    "horizon": goal.get("horizon"),
+                }
+                if goal
+                else None
+            ),
+            "model_call_count": model_call_count,
+            "estimated_model_cost_usd": estimated_cost,
+        }

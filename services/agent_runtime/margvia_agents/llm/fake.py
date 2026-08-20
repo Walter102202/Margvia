@@ -1,0 +1,834 @@
+"""FakeGeminiLlm: deterministic local model backend (locked contract, build plan).
+
+A real :class:`google.adk.models.base_llm.BaseLlm` subclass (``model="fake-gemini"``)
+so the entire ADK execution path — LlmAgent, Runner, session, events — is
+identical locally and on Vertex; only the model swaps.
+
+Behavior:
+
+- Routes on the ``MARGVIA_STAGE: <name>`` marker found in the request (system
+  instruction or contents).
+- Returns deterministic, schema-valid JSON derived ONLY from the structured
+  ``MARGVIA_CONTEXT_JSON`` block embedded in the request — evidence is echoed
+  or derived, never invented.
+- Fabricates deterministic ``usage_metadata``: ``prompt_tokens =
+  ceil(request_chars / 4)``, stage-dependent candidate and thought token counts,
+  so the whole cost pipeline runs locally (PRD 24.5-24.7).
+- Test-only failure injection: :meth:`inject_invalid_json` makes the next N
+  responses for a stage syntactically invalid, exercising the schema-repair
+  path (PRD 15.3).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections.abc import AsyncGenerator, Iterator, Mapping
+from typing import Any, Final
+
+from google.adk.models.base_llm import BaseLlm
+from google.adk.models.llm_request import LlmRequest
+from google.adk.models.llm_response import LlmResponse
+from google.genai import types
+from pydantic import Field
+
+from ..graph import CONTEXT_HEADER, REPAIR_HEADER, STAGE_MARKER_PREFIX
+
+FAKE_MODEL_NAME: Final[str] = "fake-gemini"
+FAKE_MODEL_VERSION: Final[str] = "fake-gemini-001"
+
+#: Deterministic fabricated candidate/thought token counts per stage (120-400 band).
+STAGE_CANDIDATE_TOKENS: Final[dict[str, int]] = {
+    "ObjectiveCompiler": 220,
+    "CommerceDirector": 140,
+    "ActionPlanner": 400,
+    "RiskAuditor": 180,
+    "VerifierSummary": 120,
+}
+STAGE_THOUGHT_TOKENS: Final[dict[str, int]] = {
+    "ObjectiveCompiler": 60,
+    "CommerceDirector": 40,
+    "ActionPlanner": 160,
+    "RiskAuditor": 120,
+    "VerifierSummary": 20,
+}
+
+#: Compiler defaults for values the demo sentence does not state (demo config).
+DEFAULT_MIN_MARGIN: Final[float] = 0.25
+DEFAULT_BUDGET: Final[float] = 300.0
+DEFAULT_HORIZON_DAYS: Final[int] = 7
+DEFAULT_MAX_PRICE_CHANGE: Final[float] = 0.08
+DEFAULT_MAX_DISCOUNT: Final[float] = 0.15
+DEFAULT_MAX_STOCKOUT: Final[float] = 0.10
+RELAXED_MAX_STOCKOUT: Final[float] = 0.20
+DEFAULT_MAX_DOWNSIDE: Final[float] = 200.0
+DEFAULT_MIN_CONFIDENCE: Final[float] = 0.60
+
+COMPILER_ALLOWED_ACTIONS: Final[list[str]] = [
+    "update_product_price",
+    "update_product_discount",
+    "create_bundle",
+    "pause_bundle",
+    "replace_bundle_product",
+    "reorder_storefront",
+    "set_featured_product",
+    "create_campaign",
+    "pause_campaign",
+    "update_free_shipping_threshold",
+    "update_checkout_message",
+]
+
+
+def _request_char_count(llm_request: LlmRequest) -> int:
+    total = 0
+    system = llm_request.config.system_instruction
+    if isinstance(system, str):
+        total += len(system)
+    elif system is not None:
+        total += len(str(system))
+    for content in llm_request.contents:
+        for part in content.parts or []:
+            if part.text:
+                total += len(part.text)
+    return total
+
+
+def _request_texts(llm_request: LlmRequest) -> Iterator[str]:
+    system = llm_request.config.system_instruction
+    if isinstance(system, str):
+        yield system
+    for content in llm_request.contents:
+        for part in content.parts or []:
+            if part.text:
+                yield part.text
+
+
+def _find_stage(llm_request: LlmRequest) -> str | None:
+    for text in _request_texts(llm_request):
+        for line in text.splitlines():
+            if line.startswith(STAGE_MARKER_PREFIX):
+                return line[len(STAGE_MARKER_PREFIX) :].strip()
+    return None
+
+
+def _find_context(llm_request: LlmRequest) -> dict[str, Any]:
+    for text in _request_texts(llm_request):
+        index = text.find(CONTEXT_HEADER)
+        if index >= 0:
+            block = text[index + len(CONTEXT_HEADER) :].strip()
+            try:
+                parsed = json.loads(block)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict):
+                return parsed
+    return {}
+
+
+def _is_repair(llm_request: LlmRequest) -> bool:
+    return any(REPAIR_HEADER in text for text in _request_texts(llm_request))
+
+
+def _string_values(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for item in value.values():
+            yield from _string_values(item)
+    elif isinstance(value, (list, tuple, set)):
+        for item in value:
+            yield from _string_values(item)
+
+
+class FakeGeminiLlm(BaseLlm):
+    """Deterministic Gemini stand-in routing on the ``MARGVIA_STAGE`` marker."""
+
+    model: str = FAKE_MODEL_NAME
+    #: Test-only hook: stage name -> how many upcoming responses are invalid JSON.
+    invalid_json_counts: dict[str, int] = Field(default_factory=dict)
+    #: Observability for tests: every routed request as (stage, context, repair?).
+    seen_requests: list[dict[str, Any]] = Field(default_factory=list)
+
+
+    def inject_invalid_json(self, stage: str, times: int = 1) -> None:
+        """Make the next ``times`` responses for ``stage`` syntactically invalid JSON."""
+        self.invalid_json_counts[stage] = self.invalid_json_counts.get(stage, 0) + times
+
+    async def generate_content_async(
+        self, llm_request: LlmRequest, stream: bool = False
+    ) -> AsyncGenerator[LlmResponse]:
+        stage = _find_stage(llm_request)
+        if stage is None:
+            raise ValueError("FakeGeminiLlm: no MARGVIA_STAGE marker found in the request")
+        context = _find_context(llm_request)
+        self.seen_requests.append(
+            {"stage": stage, "context": context, "repair": _is_repair(llm_request)}
+        )
+
+        if self.invalid_json_counts.get(stage, 0) > 0:
+            self.invalid_json_counts[stage] -= 1
+            text = "{ this is deliberately not valid JSON"
+        else:
+            payload = generate_stage_output(stage, context)
+            text = json.dumps(payload, sort_keys=True)
+
+        prompt_tokens = math.ceil(_request_char_count(llm_request) / 4)
+        candidate_tokens = STAGE_CANDIDATE_TOKENS.get(stage, 150)
+        thought_tokens = STAGE_THOUGHT_TOKENS.get(stage, 50)
+        yield LlmResponse(
+            content=types.Content(role="model", parts=[types.Part.from_text(text=text)]),
+            usage_metadata=types.GenerateContentResponseUsageMetadata(
+                prompt_token_count=prompt_tokens,
+                candidates_token_count=candidate_tokens,
+                thoughts_token_count=thought_tokens,
+                total_token_count=prompt_tokens + candidate_tokens + thought_tokens,
+            ),
+            model_version=FAKE_MODEL_VERSION,
+        )
+
+
+# --- stage generators (pure functions of the structured context) ------------------------------
+
+
+def generate_stage_output(stage: str, context: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic schema-valid output for ``stage`` derived only from ``context``."""
+    generator = _STAGE_GENERATORS.get(stage)
+    if generator is None:
+        raise ValueError(f"FakeGeminiLlm: unknown stage {stage!r}")
+    return generator(context)
+
+
+def _compile_goal(context: dict[str, Any]) -> dict[str, Any]:
+    """Parse the PRD section 1 demo sentence pattern into a section 10.2 contract draft."""
+    source_text = str(context.get("source_text", ""))
+    text = source_text.lower()
+
+    if not (("maximize" in text or "maximise" in text) and "revenue" in text):
+        return {
+            "supported": False,
+            "explanation": (
+                "Only 'maximize net_revenue' objectives are supported in the MVP; "
+                "the stated objective is outside that scope."
+            ),
+            "contract": None,
+        }
+
+    margin_match = re.search(
+        r"margin\s+(?:above|over|at\s+least|of\s+at\s+least)\s+(\d+(?:\.\d+)?)\s*%", text
+    )
+    minimum_margin = float(margin_match.group(1)) / 100.0 if margin_match else DEFAULT_MIN_MARGIN
+
+    budget_match = re.search(
+        r"(?:no\s+more\s+than|at\s+most|under|up\s+to|less\s+than|spending)\D{0,30}?"
+        r"\$\s*(\d+(?:\.\d+)?)",
+        text,
+    )
+    budget = float(budget_match.group(1)) if budget_match else DEFAULT_BUDGET
+
+    horizon_days = DEFAULT_HORIZON_DAYS
+    days_match = re.search(r"(\d+)\s*days?", text)
+    if "this week" in text or "one week" in text:
+        horizon_days = 7
+    elif days_match:
+        horizon_days = int(days_match.group(1))
+
+    stockout_averse = "stockout" in text
+    return {
+        "supported": True,
+        "explanation": "Parsed a supported maximize net_revenue objective.",
+        "contract": {
+            "source_text": source_text,
+            "objective": {
+                "metric": "net_revenue",
+                "direction": "maximize",
+                "target_value": None,
+                "comparison_baseline": "forecast_no_action",
+            },
+            "horizon_days": horizon_days,
+            "hard_constraints": {
+                "minimum_gross_margin_pct": minimum_margin,
+                "maximum_marketing_spend": budget,
+            },
+            "risk_constraints": {
+                "maximum_price_change_pct_per_action": DEFAULT_MAX_PRICE_CHANGE,
+                "maximum_discount_pct": min(
+                    DEFAULT_MAX_DISCOUNT, round(minimum_margin / 2, 4)
+                ),
+                "maximum_stockout_probability_after_action": (
+                    DEFAULT_MAX_STOCKOUT if stockout_averse else RELAXED_MAX_STOCKOUT
+                ),
+                "maximum_expected_downside": DEFAULT_MAX_DOWNSIDE,
+                "minimum_plan_confidence": DEFAULT_MIN_CONFIDENCE,
+            },
+            "allowed_actions": list(COMPILER_ALLOWED_ACTIONS),
+        },
+    }
+
+
+def _diagnose(context: dict[str, Any]) -> dict[str, Any]:
+    signal = context.get("signal")
+    snapshot = context.get("snapshot") or {}
+    if signal:
+        severity = str(signal.get("severity", "medium"))
+        urgency = severity if severity in ("low", "medium", "high", "critical") else "medium"
+        entities = ", ".join(signal.get("entity_ids") or []) or "the store"
+        return {
+            "summary": (
+                f"{signal.get('type')} detected on {entities}; evidence indicates the active "
+                "goal is affected and a bounded response is warranted."
+            ),
+            "urgency": urgency,
+            "signal_type": signal.get("type"),
+            "key_evidence": dict(signal.get("evidence") or {}),
+            "risks": sorted(str(key) for key in (signal.get("evidence") or {})),
+            "recommended_focus": "Mitigate the signal within goal constraints.",
+        }
+    conversion = snapshot.get("conversion_rate")
+    baseline = snapshot.get("baseline_conversion_rate")
+    off_track = (
+        isinstance(conversion, (int, float))
+        and isinstance(baseline, (int, float))
+        and baseline > 0
+        and conversion < 0.9 * baseline
+    )
+    trigger_type = context.get("trigger_type", "daily_review")
+    return {
+        "summary": (
+            f"{trigger_type} review: "
+            + (
+                "conversion is trailing its baseline; consider corrective merchandising."
+                if off_track
+                else "trajectory is on track; no material deviation observed."
+            )
+        ),
+        "urgency": "medium" if off_track else "low",
+        "signal_type": None,
+        "key_evidence": {
+            "conversion_rate": conversion,
+            "baseline_conversion_rate": baseline,
+            "rolling_7d_gross_margin_pct": snapshot.get("rolling_7d_gross_margin_pct"),
+        },
+        "risks": ["conversion_below_baseline"] if off_track else [],
+        "recommended_focus": "corrective_merchandising" if off_track else "hold",
+    }
+
+
+# --- planner helpers --------------------------------------------------------------------------
+
+
+def _catalog(context: dict[str, Any]) -> list[dict[str, Any]]:
+    return list(context.get("catalog") or [])
+
+
+def _by_sku(context: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {str(item.get("sku")): item for item in _catalog(context)}
+
+
+def _top_by(context: dict[str, Any], field: str, *, exclude_skus: set[str] | None = None) -> list[dict[str, Any]]:
+    exclude = exclude_skus or set()
+    rows = [item for item in _catalog(context) if str(item.get("sku")) not in exclude]
+    return sorted(rows, key=lambda item: (-(item.get(field) or 0.0), str(item.get("sku"))))
+
+
+def _entity_sku(context: dict[str, Any]) -> str | None:
+    signal = context.get("signal") or {}
+    catalog = _by_sku(context)
+    for entity in signal.get("entity_ids") or []:
+        if entity in catalog:
+            return str(entity)
+    for item in _catalog(context):  # entity may be a product_id
+        if item.get("product_id") in (signal.get("entity_ids") or []):
+            return str(item.get("sku"))
+    return None
+
+
+def _verification(
+    metric: str, direction: str, threshold: float, window_type: str, window_value: float
+) -> dict[str, Any]:
+    return {
+        "primary_metric": metric,
+        "expected_direction": direction,
+        "success_threshold": threshold,
+        "window_type": window_type,
+        "window_value": window_value,
+    }
+
+
+def _no_action_plan() -> dict[str, Any]:
+    return {
+        "key": "no-action",
+        "hypothesis": "No action: acting is not clearly beneficial; hold and keep observing.",
+        "steps": [],
+        "verification": _verification("net_revenue", "increase", 0.0, "days", 1),
+        "expected_effect": {},
+    }
+
+
+def _hold_plan() -> dict[str, Any]:
+    return {
+        "key": "hold-and-observe",
+        "hypothesis": "Hold the current strategy and observe the next review window.",
+        "steps": [],
+        "verification": _verification("net_revenue", "increase", 0.0, "days", 1),
+        "expected_effect": {},
+    }
+
+
+def _plan(key: str, hypothesis: str, steps: list[dict[str, Any]], verification: dict[str, Any],
+          expected_effect: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "key": key,
+        "hypothesis": hypothesis,
+        "steps": [
+            {"step": index + 1, "tool": step["tool"], "parameters": step["parameters"]}
+            for index, step in enumerate(steps)
+        ],
+        "verification": verification,
+        "expected_effect": expected_effect or {},
+    }
+
+
+def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B006
+    signal = context.get("signal") or {}
+    signal_type = signal.get("type")
+    eligible = set(context.get("eligible_actions") or [])
+    constraints = context.get("constraints") or {}
+    max_price_pct = float(constraints.get("maximum_price_change_pct_per_action") or 0.05)
+    max_discount = float(constraints.get("maximum_discount_pct") or 0.10)
+    catalog_by_sku = _by_sku(context)
+    plans: list[dict[str, Any]] = []
+
+    def price_step(sku: str, pct: float) -> dict[str, Any] | None:
+        item = catalog_by_sku.get(sku)
+        if item is None or not item.get("price"):
+            return None
+        old_price = float(item["price"])
+        return {
+            "tool": "update_product_price",
+            "parameters": {
+                "sku": sku,
+                "old_price": old_price,
+                "new_price": round(old_price * (1 + pct), 2),
+            },
+        }
+
+    if signal_type == "inventory_plan_at_risk":
+        sku = _entity_sku(context)
+        threshold = float((signal.get("evidence") or {}).get("resolve_threshold") or 0.40)
+        verification = _verification("stockout_probability", "decrease", threshold, "hours", 6)
+        if sku and "update_product_price" in eligible:
+            step = price_step(sku, min(0.05, max_price_pct))
+            if step:
+                plans.append(
+                    _plan(
+                        "raise-price",
+                        f"Raising the price of {sku} within the allowed limit slows demand "
+                        "and removes the stockout risk.",
+                        [step],
+                        verification,
+                        {"stockout_probability": threshold},
+                    )
+                )
+        bundle = next(
+            (
+                b
+                for b in sorted(
+                    context.get("bundles") or [], key=lambda b: str(b.get("bundle_id"))
+                )
+                if b.get("active") and sku in (b.get("product_skus") or [])
+            ),
+            None,
+        )
+        if bundle and "pause_bundle" in eligible:
+            plans.append(
+                _plan(
+                    "pause-bundle",
+                    f"Pausing bundle {bundle['bundle_id']} removes the extra inventory draw "
+                    f"on {sku} while preserving standalone demand.",
+                    [{"tool": "pause_bundle", "parameters": {"bundle_id": bundle["bundle_id"]}}],
+                    verification,
+                    {"stockout_probability": threshold},
+                )
+            )
+        elif "set_featured_product" in eligible:
+            substitute = next(
+                (item for item in _top_by(context, "available", exclude_skus={sku} if sku else set())
+                 if item.get("product_id")),
+                None,
+            )
+            if substitute:
+                plans.append(
+                    _plan(
+                        "promote-substitute",
+                        f"Featuring {substitute['sku']} shifts demand toward a well-stocked "
+                        "substitute.",
+                        [
+                            {
+                                "tool": "set_featured_product",
+                                "parameters": {"product_id": substitute["product_id"]},
+                            }
+                        ],
+                        verification,
+                    )
+                )
+
+    elif signal_type == "conversion_drop_detected":
+        conversion = context.get("conversion") or {}
+        current = conversion.get("rate")
+        threshold = (
+            round(float(current) * 1.10, 4)
+            if isinstance(current, (int, float)) and current
+            else 0.05
+        )
+        verification = _verification("conversion_rate", "increase", threshold, "sessions", 100)
+        top = [item for item in _top_by(context, "available") if item.get("product_id")]
+        if "reorder_storefront" in eligible and top:
+            plans.append(
+                _plan(
+                    "reorder-storefront",
+                    "Reordering the storefront around well-stocked movers restores "
+                    "conversion after the drop.",
+                    [
+                        {
+                            "tool": "reorder_storefront",
+                            "parameters": {
+                                "featured_ids": [item["product_id"] for item in top[:3]]
+                            },
+                        }
+                    ],
+                    verification,
+                )
+            )
+        if "set_featured_product" in eligible and top:
+            plans.append(
+                _plan(
+                    "swap-featured",
+                    f"Featuring {top[0]['sku']} replaces an underperforming hero placement.",
+                    [
+                        {
+                            "tool": "set_featured_product",
+                            "parameters": {"product_id": top[0]["product_id"]},
+                        }
+                    ],
+                    verification,
+                )
+            )
+
+    elif signal_type == "margin_floor_at_risk":
+        minimum_margin = float(constraints.get("minimum_gross_margin_pct") or 0.30)
+        verification = _verification(
+            "gross_margin_pct", "increase", minimum_margin, "hours", 6
+        )
+        discounted = sorted(
+            (item for item in _catalog(context) if (item.get("discount_pct") or 0) > 0),
+            key=lambda item: (-(item.get("discount_pct") or 0.0), str(item.get("sku"))),
+        )
+        if "update_product_discount" in eligible and discounted:
+            sku = str(discounted[0]["sku"])
+            plans.append(
+                _plan(
+                    "cut-discount",
+                    f"Removing the discount on {sku} restores the projected margin above "
+                    "the floor.",
+                    [
+                        {
+                            "tool": "update_product_discount",
+                            "parameters": {"sku": sku, "discount_pct": 0.0},
+                        }
+                    ],
+                    verification,
+                )
+            )
+        if "update_product_price" in eligible:
+            top = _top_by(context, "velocity")
+            if top:
+                step = price_step(str(top[0]["sku"]), min(0.03, max_price_pct))
+                if step:
+                    plans.append(
+                        _plan(
+                            "raise-mover-price",
+                            f"A small price increase on {top[0]['sku']} lifts blended margin "
+                            "with limited demand impact.",
+                            [step],
+                            verification,
+                        )
+                    )
+
+    elif signal_type == "campaign_underperforming":
+        campaign_ids = [
+            entity
+            for entity in (signal.get("entity_ids") or [])
+            if any(str(c.get("campaign_id")) == entity for c in context.get("campaigns") or [])
+        ]
+        campaign_id = campaign_ids[0] if campaign_ids else None
+        if campaign_id is None:
+            active = sorted(
+                (c for c in context.get("campaigns") or [] if c.get("status") == "active"),
+                key=lambda c: str(c.get("campaign_id")),
+            )
+            campaign_id = str(active[0]["campaign_id"]) if active else None
+        verification = _verification(
+            "campaign_incremental_profit", "increase", 0.0, "hours", 4
+        )
+        if campaign_id and "pause_campaign" in eligible:
+            plans.append(
+                _plan(
+                    "pause-campaign",
+                    f"Pausing campaign {campaign_id} stops spend that is not creating "
+                    "commercial value.",
+                    [{"tool": "pause_campaign", "parameters": {"campaign_id": campaign_id}}],
+                    verification,
+                )
+            )
+
+    elif signal_type == "bundle_opportunity_detected":
+        evidence = signal.get("evidence") or {}
+        sku_a = evidence.get("sku_a")
+        sku_b = evidence.get("sku_b")
+        if not (sku_a in catalog_by_sku and sku_b in catalog_by_sku):
+            movers = _top_by(context, "velocity")
+            if len(movers) >= 2:
+                sku_a, sku_b = str(movers[0]["sku"]), str(movers[1]["sku"])
+        verification = _verification("net_revenue", "increase", 0.0, "days", 2)
+        if sku_a and sku_b and sku_a != sku_b and "create_bundle" in eligible:
+            price_a = float(catalog_by_sku[sku_a].get("price") or 0)
+            price_b = float(catalog_by_sku[sku_b].get("price") or 0)
+            plans.append(
+                _plan(
+                    "create-bundle",
+                    f"Bundling {sku_a} with {sku_b} captures observed purchase affinity.",
+                    [
+                        {
+                            "tool": "create_bundle",
+                            "parameters": {
+                                "product_skus": [sku_a, sku_b],
+                                "bundle_price": round(0.9 * (price_a + price_b), 2),
+                                "title": f"Better Together: {sku_a} + {sku_b}",
+                            },
+                        }
+                    ],
+                    verification,
+                )
+            )
+        if sku_a and "set_featured_product" in eligible:
+            product_id = catalog_by_sku.get(sku_a, {}).get("product_id")
+            if product_id:
+                plans.append(
+                    _plan(
+                        "feature-anchor",
+                        f"Featuring {sku_a} raises exposure of the affinity anchor product.",
+                        [
+                            {
+                                "tool": "set_featured_product",
+                                "parameters": {"product_id": product_id},
+                            }
+                        ],
+                        verification,
+                    )
+                )
+
+    elif signal_type == "overstock_risk_detected":
+        sku = _entity_sku(context)
+        verification = _verification("days_of_supply", "decrease", 45.0, "days", 2)
+        if sku and "update_product_discount" in eligible:
+            plans.append(
+                _plan(
+                    "bounded-discount",
+                    f"A bounded discount on {sku} accelerates sell-through of excess stock.",
+                    [
+                        {
+                            "tool": "update_product_discount",
+                            "parameters": {"sku": sku, "discount_pct": min(0.10, max_discount)},
+                        }
+                    ],
+                    verification,
+                )
+            )
+        if sku and "set_featured_product" in eligible:
+            product_id = catalog_by_sku.get(sku, {}).get("product_id")
+            if product_id:
+                plans.append(
+                    _plan(
+                        "feature-overstock",
+                        f"Featuring {sku} improves sell-through without a margin hit.",
+                        [
+                            {
+                                "tool": "set_featured_product",
+                                "parameters": {"product_id": product_id},
+                            }
+                        ],
+                        verification,
+                    )
+                )
+
+    elif signal_type == "checkout_friction_detected":
+        checkout = context.get("checkout") or {}
+        current = checkout.get("rate")
+        threshold = (
+            round(min(0.99, float(current) + 0.05), 4)
+            if isinstance(current, (int, float))
+            else 0.60
+        )
+        verification = _verification(
+            "checkout_completion_rate", "increase", threshold, "orders", 50
+        )
+        storefront = context.get("storefront") or {}
+        current_threshold = storefront.get("free_shipping_threshold")
+        if "update_free_shipping_threshold" in eligible and isinstance(
+            current_threshold, (int, float)
+        ):
+            new_threshold = max(0.0, float(current_threshold) - 10.0)
+            plans.append(
+                _plan(
+                    "lower-shipping-threshold",
+                    f"Lowering the free-shipping threshold to {new_threshold} removes the "
+                    "dominant abandonment reason.",
+                    [
+                        {
+                            "tool": "update_free_shipping_threshold",
+                            "parameters": {"threshold": new_threshold},
+                        }
+                    ],
+                    verification,
+                )
+            )
+        if "update_checkout_message" in eligible:
+            plans.append(
+                _plan(
+                    "checkout-nudge",
+                    "A free-shipping nudge in checkout reduces cost-driven abandonment.",
+                    [
+                        {
+                            "tool": "update_checkout_message",
+                            "parameters": {
+                                "template_id": "free_shipping_nudge",
+                                "message": "You are close to free shipping — add one more item.",
+                            },
+                        }
+                    ],
+                    verification,
+                )
+            )
+
+    return plans
+
+
+def _review_plans(context: dict[str, Any]) -> list[dict[str, Any]]:
+    """Daily-review / goal-activation proposals: act only on observed underperformance."""
+    eligible = set(context.get("eligible_actions") or [])
+    conversion = context.get("conversion") or {}
+    rate = conversion.get("rate")
+    baseline = conversion.get("baseline")
+    off_track = (
+        isinstance(rate, (int, float))
+        and isinstance(baseline, (int, float))
+        and baseline > 0
+        and rate < 0.9 * baseline
+    )
+    plans: list[dict[str, Any]] = []
+    if off_track and "reorder_storefront" in eligible:
+        top = [item for item in _top_by(context, "available") if item.get("product_id")]
+        if top:
+            plans.append(
+                _plan(
+                    "review-reorder",
+                    "Conversion trails baseline; reordering the storefront around stocked "
+                    "movers is the lowest-risk corrective.",
+                    [
+                        {
+                            "tool": "reorder_storefront",
+                            "parameters": {
+                                "featured_ids": [item["product_id"] for item in top[:3]]
+                            },
+                        }
+                    ],
+                    _verification(
+                        "conversion_rate",
+                        "increase",
+                        round(float(rate) * 1.10, 4) if rate else 0.05,
+                        "sessions",
+                        100,
+                    ),
+                )
+            )
+    return plans
+
+
+def _plan_candidates(context: dict[str, Any]) -> dict[str, Any]:
+    if context.get("signal"):
+        plans = _signal_plans(context)
+    else:
+        plans = _review_plans(context)
+    plans = plans[:3]
+    include_no_action = bool(context.get("include_no_action", True))
+    if include_no_action:
+        plans.append(_no_action_plan())
+    if len(plans) < 2:
+        plans.append(_hold_plan() if include_no_action else _no_action_plan())
+    return {
+        "plans": plans[:4],
+        "rationale": "Candidates derived from eligible actions and observed evidence.",
+    }
+
+
+def _audit(context: dict[str, Any]) -> dict[str, Any]:
+    locked = set(context.get("locked_entity_ids") or [])
+    flags: list[dict[str, Any]] = []
+    approved: list[str] = []
+    for plan in context.get("plans") or []:
+        plan_id = str(plan.get("plan_id"))
+        blocked = False
+        seen_steps: set[str] = set()
+        for step in plan.get("steps") or []:
+            touched = [
+                value for value in _string_values(step.get("parameters")) if value in locked
+            ]
+            if touched:
+                flags.append(
+                    {
+                        "plan_id": plan_id,
+                        "concern": f"step touches locked entities: {sorted(set(touched))}",
+                        "severity": "block",
+                    }
+                )
+                blocked = True
+            fingerprint = f"{step.get('tool')}:{json.dumps(step.get('parameters'), sort_keys=True)}"
+            if fingerprint in seen_steps:
+                flags.append(
+                    {
+                        "plan_id": plan_id,
+                        "concern": "duplicate step: identical tool call repeated in one plan",
+                        "severity": "block",
+                    }
+                )
+                blocked = True
+            seen_steps.add(fingerprint)
+        if not blocked:
+            approved.append(plan_id)
+    return {"flags": flags, "approved_plan_ids": approved, "notes": ""}
+
+
+def _summarize_verification(context: dict[str, Any]) -> dict[str, Any]:
+    outcome = str(context.get("outcome", "INCONCLUSIVE"))
+    metric = context.get("primary_metric", "metric")
+    observed = context.get("observed_value")
+    baseline = context.get("baseline_value")
+    threshold = context.get("success_threshold")
+    return {
+        "outcome": outcome,
+        "summary": (
+            f"Verification of {metric} observed {observed} against baseline {baseline} "
+            f"(threshold {threshold}), so the outcome is {outcome}."
+        ),
+        "recommend_replan": outcome in ("UNDERPERFORMING", "HARMFUL"),
+    }
+
+
+_STAGE_GENERATORS = {
+    "ObjectiveCompiler": _compile_goal,
+    "CommerceDirector": _diagnose,
+    "ActionPlanner": _plan_candidates,
+    "RiskAuditor": _audit,
+    "VerifierSummary": _summarize_verification,
+}

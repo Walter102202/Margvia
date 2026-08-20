@@ -1,0 +1,386 @@
+"""Scenario Lab engine: reset/run/step/pause, seed loading and virtual time (PRD 23)."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from margvia_commerce.domain.scenario_engine import (
+    SCENARIOS_DIR_ENV,
+    ScenarioEngine,
+    ScenarioError,
+    default_scenarios_dir,
+)
+
+from .conftest import STORE_ID, make_contract
+
+SCENARIO_ID = "demo_flow"
+
+
+def _write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+@pytest.fixture
+def scenario_files(tmp_path: Path) -> Path:
+    """Fixture scenarios dir matching the app fixture's ``tmp_path / 'scenarios'``."""
+    base = tmp_path / "scenarios"
+    data = base / "seed_store" / "data"
+    _write_json(
+        data / "products.json",
+        [
+            {
+                "product_id": "p_s1",
+                "store_id": STORE_ID,
+                "sku": "SKU-1",
+                "name": "Seed Shampoo",
+                "category": "hair",
+                "unit_cost": 8.0,
+                "price": 20.0,
+                "discount_pct": 0.0,
+                "elasticity": -1.4,
+                "active": True,
+                "schema_version": 1,
+            }
+        ],
+    )
+    _write_json(
+        data / "inventory.json",
+        [
+            {
+                "sku": "SKU-1",
+                "store_id": STORE_ID,
+                "on_hand": 40,
+                "reserved": 0,
+                "safety_stock": 10,
+                "inbound": [],
+                "stocked_at": None,
+                "schema_version": 1,
+            }
+        ],
+    )
+    _write_json(
+        data / "segments.json",
+        [{"segment_id": "seg_loyal", "name": "Loyal", "allowlisted": True, "size": 300}],
+    )
+    _write_json(
+        data / "storefront.json",
+        {
+            "featured_ids": ["p_s1"],
+            "product_order": ["p_s1"],
+            "featured_product_id": "p_s1",
+            "free_shipping_threshold": 50.0,
+            "checkout_message": "Welcome",
+            "checkout_message_template_id": "default",
+        },
+    )
+    _write_json(data / "detector_config.json", {"average_order_value": 42.0})
+    _write_json(data / "simulation_config.json", {"seed": 20260819})
+    _write_json(
+        data / "orders_60d.json",
+        [
+            {
+                "order_id": "ord_hist_1",
+                "store_id": STORE_ID,
+                "status": "created",
+                "occurred_at": "2026-07-01T10:00:00+00:00",
+                "items": [
+                    {
+                        "sku": "SKU-1",
+                        "quantity": 1,
+                        "unit_price": 20.0,
+                        "unit_cost": 8.0,
+                        "item_discount": 0.0,
+                    }
+                ],
+            }
+        ],
+    )
+    _write_json(
+        data / "sessions_60d.json",
+        [
+            {
+                "session_id": "ses_hist_1",
+                "store_id": STORE_ID,
+                "started_at": "2026-07-01T09:55:00+00:00",
+                "completed_at": "2026-07-01T10:00:00+00:00",
+                "converted": True,
+            }
+        ],
+    )
+    _write_json(
+        data / "checkouts_60d.json",
+        [
+            {
+                "checkout_id": "chk_hist_1",
+                "store_id": STORE_ID,
+                "status": "completed",
+                "started_at": "2026-07-01T09:58:00+00:00",
+                "cart_value": 20.0,
+            }
+        ],
+    )
+    _write_json(
+        base / SCENARIO_ID / "scenario.json",
+        {
+            "scenario_id": SCENARIO_ID,
+            "title": "Demo Flow",
+            "description": "Order burst followed by shrinkage.",
+            "goal_text": "Maximize revenue this week.",
+            "time_scale": 100000,
+            "timeline": [
+                {
+                    "kind": "event",
+                    "at_offset_s": 0,
+                    "endpoint": "/v1/orders",
+                    "payload": {
+                        "order_id": "ord_s1",
+                        "items": [{"sku": "SKU-1", "quantity": 2}],
+                    },
+                },
+                {
+                    "kind": "event",
+                    "at_offset_s": 5,
+                    "endpoint": "/v1/inventory/adjustments",
+                    "payload": {"sku": "SKU-1", "delta": -10, "reason": "shrinkage"},
+                },
+                {"kind": "advance_day", "day": 1},
+                {"kind": "expect", "day": 1, "note": "inventory signal expected"},
+            ],
+            "expected": {"signal_type": "inventory_plan_at_risk"},
+        },
+    )
+    return base
+
+
+async def _reset(client) -> dict:
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/reset")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# --- discovery ---------------------------------------------------------------------------------
+
+
+async def test_list_scenarios(client, scenario_files):
+    response = await client.get("/v1/scenarios")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 1
+    scenario = body["scenarios"][0]
+    assert scenario["scenario_id"] == SCENARIO_ID
+    assert scenario["title"] == "Demo Flow"
+    assert scenario["timeline_entries"] == 4
+    assert scenario["time_scale"] == 100000
+
+
+async def test_reset_unknown_scenario_404(client, scenario_files):
+    response = await client.post("/v1/scenarios/nope/reset")
+    assert response.status_code == 404
+
+
+def test_default_scenarios_dir_env_override(monkeypatch, tmp_path):
+    monkeypatch.setenv(SCENARIOS_DIR_ENV, str(tmp_path / "custom"))
+    assert default_scenarios_dir() == tmp_path / "custom"
+    monkeypatch.delenv(SCENARIOS_DIR_ENV)
+    assert default_scenarios_dir().name == "scenarios"
+
+
+# --- reset / seed -------------------------------------------------------------------------------
+
+
+async def test_reset_clears_and_seeds_store(client, platform, scenario_files):
+    # Pre-existing junk must be wiped by reset.
+    await platform.store.put("orders", "ord_junk", {"order_id": "ord_junk"})
+
+    run = await _reset(client)
+    assert run["status"] == "ready"
+    assert run["current_index"] == 0
+    assert run["total_entries"] == 4
+    assert run["scenario_run_id"].startswith("scn_")
+
+    assert await platform.store.get("orders", "ord_junk") is None
+    product = await platform.store.get("products", "p_s1")
+    assert product["sku"] == "SKU-1"
+    inventory = await platform.store.get("inventory", "SKU-1")
+    assert inventory["on_hand"] == 40
+
+    store_doc = await platform.store.get("stores", STORE_ID)
+    assert store_doc["detector_config"] == {"average_order_value": 42.0}
+    assert store_doc["simulation_config"] == {"seed": 20260819}
+    assert store_doc["storefront"]["featured_product_id"] == "p_s1"
+    assert store_doc["segments"][0]["segment_id"] == "seg_loyal"
+
+    # History loads as documents AND immutable log events (not published).
+    assert await platform.store.get("orders", "ord_hist_1") is not None
+    assert await platform.store.get("sessions", "ses_hist_1") is not None
+    assert await platform.store.get("checkouts", "chk_hist_1") is not None
+    seed_events = await platform.store.query("events", [("source", "==", "seed_store")])
+    assert {event["event_type"] for event in seed_events} == {
+        "order.created",
+        "session.completed",
+        "checkout.completed",
+    }
+    assert platform.bus.published == []  # seeding never publishes
+
+    assert run["seed_counts"] == {
+        "products": 1,
+        "inventory": 1,
+        "campaigns": 0,
+        "segments": 1,
+        "orders": 1,
+        "sessions": 1,
+        "checkouts": 1,
+    }
+
+
+async def test_reset_with_missing_seed_dir_gives_clear_error(app, platform, tmp_path):
+    engine = ScenarioEngine(
+        platform,
+        app.state.event_service,
+        "test",
+        base_dir=tmp_path / "scenarios",  # scenario exists via app fixture? no seed here
+    )
+    # Write only the scenario definition, without seed_store/data.
+    _write_json(
+        tmp_path / "scenarios" / "lonely" / "scenario.json",
+        {"scenario_id": "lonely", "title": "Lonely", "timeline": [], "time_scale": 1},
+    )
+    with pytest.raises(ScenarioError) as excinfo:
+        await engine.reset("lonely")
+    assert excinfo.value.status_code == 500
+    assert "seed data directory not found" in excinfo.value.detail
+
+
+# --- step ---------------------------------------------------------------------------------------
+
+
+async def test_step_injects_event_through_normal_path(client, platform, scenario_files):
+    run = await _reset(client)
+    virtual_start = datetime.fromisoformat(run["virtual_start"])
+
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
+    assert response.status_code == 200
+    stepped = response.json()
+    assert stepped["current_index"] == 1
+    assert len(stepped["injected_events"]) == 1
+    assert stepped["errors"] == []
+
+    # Normal ingestion path: order doc + inventory mutation + published event.
+    order = await platform.store.get("orders", "ord_s1")
+    assert order is not None
+    inventory = await platform.store.get("inventory", "SKU-1")
+    assert inventory["on_hand"] == 38
+    event = await platform.store.get("events", stepped["injected_events"][0])
+    assert event["event_type"] == "order.created"
+    published_types = [attrs["event_type"] for _, _, attrs in platform.bus.published]
+    assert "order.created" in published_types
+
+    # The entry is stamped with the virtual occurred_at (offset 0 from start).
+    occurred = datetime.fromisoformat(event["occurred_at"])
+    assert abs((occurred - virtual_start.astimezone(UTC)).total_seconds()) < 1
+
+
+async def test_step_stamps_virtual_offset(client, platform, scenario_files):
+    run = await _reset(client)
+    virtual_start = datetime.fromisoformat(run["virtual_start"]).astimezone(UTC)
+
+    await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
+    stepped = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")).json()
+    event = await platform.store.get("events", stepped["injected_events"][1])
+    assert event["event_type"] == "inventory.adjusted"
+    occurred = datetime.fromisoformat(event["occurred_at"])
+    assert occurred == virtual_start + timedelta(seconds=5)
+
+
+async def test_advance_day_emits_daily_review_root_event(client, platform, scenario_files):
+    await _reset(client)
+    # Activate a goal after the reset so the review references it.
+    goal = (await client.post("/v1/goals", json=make_contract())).json()
+    await client.post(f"/v1/goals/{goal['goal_id']}/activate")
+
+    await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")  # order
+    await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")  # adjustment
+    stepped = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")).json()  # advance_day
+
+    assert stepped["virtual_day"] == 1
+    reviews = await platform.store.query(
+        "events", [("event_type", "==", "goal.daily_review_due")]
+    )
+    assert len(reviews) == 1
+    review = reviews[0]
+    assert review["root_trigger_id"] == review["event_id"]  # root event
+    assert review["entity_ids"] == [goal["goal_id"]]
+    assert review["payload"]["virtual_day"] == 1
+    published_types = [attrs["event_type"] for _, _, attrs in platform.bus.published]
+    assert "goal.daily_review_due" in published_types
+
+
+async def test_step_completes_and_refuses_past_the_end(client, scenario_files):
+    await _reset(client)
+    for _ in range(4):
+        response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
+        assert response.status_code == 200
+    final = response.json()
+    assert final["status"] == "completed"
+    assert final["notes"][0]["note"] == "inventory signal expected"
+
+    past_end = await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
+    assert past_end.status_code == 409
+
+
+# --- run / pause -----------------------------------------------------------------------------
+
+
+async def test_run_plays_full_timeline(app, client, platform, scenario_files):
+    run = await _reset(client)
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
+    assert response.status_code == 200
+
+    engine = app.state.scenario_engine
+    await engine.wait(run["scenario_run_id"])
+
+    final = (await client.get(f"/v1/scenarios/runs/{run['scenario_run_id']}")).json()
+    assert final["status"] == "completed"
+    assert final["current_index"] == 4
+    # 2 raw events + 1 daily-review event were injected.
+    assert len(final["injected_events"]) == 3
+    assert final["errors"] == []
+
+
+async def test_run_without_reset_409(client, scenario_files):
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
+    assert response.status_code == 409
+
+
+async def test_pause_then_resume_run(client, app, scenario_files):
+    run = await _reset(client)
+    paused = await client.post(f"/v1/scenarios/{SCENARIO_ID}/pause")
+    assert paused.status_code == 200
+    assert paused.json()["status"] == "paused"
+
+    # A paused run can still be stepped manually...
+    stepped = await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
+    assert stepped.status_code == 200
+    assert stepped.json()["current_index"] == 1
+
+    # ...and resumed automatically to completion.
+    resumed = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
+    assert resumed.status_code == 200
+    await app.state.scenario_engine.wait(run["scenario_run_id"])
+    final = (await client.get(f"/v1/scenarios/runs/{run['scenario_run_id']}")).json()
+    assert final["status"] == "completed"
+
+
+async def test_get_unknown_run_404(client, scenario_files):
+    response = await client.get("/v1/scenarios/runs/scn_missing")
+    assert response.status_code == 404
+
+
+async def test_run_after_completion_409(client, app, scenario_files):
+    run = await _reset(client)
+    await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
+    await app.state.scenario_engine.wait(run["scenario_run_id"])
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
+    assert response.status_code == 409

@@ -1,0 +1,112 @@
+"""Internal tool-execution endpoints (PRD section 21 "Internal"; WF3 addendum item 2).
+
+All routes require the ``X-Margvia-Internal`` token (local mode) — GCP mode
+will use OIDC service-to-service identity. These endpoints are how the agent
+runtime mutates commerce state: exclusively through the typed ToolGateway.
+"""
+
+from dataclasses import asdict
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from margvia_domain.plan import CandidatePlan
+from margvia_tools.executor import (
+    PlanExecutionContext,
+    ToolCallRequest,
+    ToolGateway,
+)
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from ..deps import get_gateway
+from ..security import require_internal
+
+router = APIRouter(
+    prefix="/internal", tags=["internal"], dependencies=[Depends(require_internal)]
+)
+
+Gateway = Annotated[ToolGateway, Depends(get_gateway)]
+
+
+class ToolCallRequestIn(BaseModel):
+    """Wire shape of :class:`margvia_tools.ToolCallRequest` (PRD section 17 fields)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tool: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    action_id: str
+    plan_id: str
+    goal_id: str
+    incident_id: str
+    signal_id: str | None = None
+    workflow_run_id: str
+    tool_call_id: str
+    correlation_id: str
+    root_trigger_id: str
+    idempotency_key: str
+    expected_resource_version: int | None = None
+
+
+class PlanContextIn(BaseModel):
+    """Wire shape of :class:`margvia_tools.PlanExecutionContext`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    goal_id: str
+    workflow_run_id: str
+    correlation_id: str
+    root_trigger_id: str
+    signal_id: str | None = None
+    actor: str = "agent"
+    model_version: str | None = None
+    expected_effect: dict[str, Any] = Field(default_factory=dict)
+
+
+class PlanExecuteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan: dict[str, Any]
+    context: PlanContextIn
+
+
+class RollbackIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action_id: str = Field(min_length=1)
+    requested_by: str = Field(min_length=1)
+
+
+# NOTE: declared before "/actions/{tool_name}" so "rollback" is not captured
+# as a tool name (FastAPI matches routes in declaration order).
+@router.post("/actions/rollback")
+async def internal_rollback(body: RollbackIn, gateway: Gateway) -> dict:
+    result = await gateway.rollback_action(body.action_id, requested_by=body.requested_by)
+    return asdict(result)
+
+
+@router.post("/actions/{tool_name}")
+async def internal_execute_tool(
+    tool_name: str, body: ToolCallRequestIn, gateway: Gateway
+) -> dict:
+    if body.tool != tool_name:
+        raise HTTPException(
+            status_code=400,
+            detail=f"path tool {tool_name!r} does not match body tool {body.tool!r}",
+        )
+    request = ToolCallRequest(**body.model_dump())
+    result = await gateway.execute(request)
+    return asdict(result)
+
+
+@router.post("/plans/execute")
+async def internal_execute_plan(body: PlanExecuteIn, gateway: Gateway) -> dict:
+    try:
+        plan = CandidatePlan.model_validate(body.plan)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=exc.errors(include_url=False, include_context=False, include_input=False),
+        ) from exc
+    context = PlanExecutionContext(**body.context.model_dump())
+    result = await gateway.execute_plan(plan, context)
+    return asdict(result)

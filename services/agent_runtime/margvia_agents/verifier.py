@@ -1,0 +1,553 @@
+"""Deferred verification: deterministic metric evaluation and outcome handling (PRD 9.5).
+
+The metric calculation is pure deterministic code reusing the Phase-2 packages
+(:mod:`margvia_forecasting` Monte Carlo for stockout probability,
+:mod:`margvia_sim` state building, the PRD 11 formulas). The
+``VerifierSummary`` LLM stage only summarizes the already-decided outcome and
+never computes a metric (PRD 15.2).
+
+Outcome handling (PRD 9.5):
+
+- ``SUCCESS``          -> keep the plan, incident ``MONITORING -> RESOLVED``.
+- ``UNDERPERFORMING``  -> replan bounded run, respecting the incident's replan
+                          cap of 2 (PRD section 8); at the cap the incident fails.
+- ``HARMFUL``          -> immediate rollback via the commerce API, then replan.
+- ``INCONCLUSIVE``     -> extend the observation window exactly once (flagged
+                          on the verification doc); a second inconclusive read
+                          fails the incident (documented demo decision).
+- ``POLICY_BREACH``    -> immediate rollback, incident ``FAILED`` + critical flag.
+
+Every verification run is a NEW bounded technical trace (PRD 24.3): the run
+does not join the originating trace; it links back through ``goal_id``,
+``incident_id``, ``action_id``, ``verification_run_id``, ``correlation_id`` and
+``root_trigger_id``.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING, Any, Final
+
+from margvia_domain import (
+    BusinessSnapshot,
+    GoalContract,
+    Incident,
+    IncidentStatus,
+    ReplanLimitExceededError,
+    VerificationOutcome,
+    VerificationRun,
+    default_next_decision,
+)
+from margvia_forecasting import (
+    campaign_incremental_profit,
+    days_of_supply,
+    stockout_probability,
+)
+from margvia_obs import bind_log_context, business_span
+from margvia_platform.ports import Platform
+from margvia_sim import SimulationConfig, build_state
+
+from .agents import verifier_summary
+from .context import (
+    INCIDENTS,
+    SNAPSHOTS,
+    MissingContextError,
+    parse_model,
+    strip_meta,
+)
+from .graph import SchemaViolationError, StageError, StageInvoker
+from .recorder import RunRecorder
+
+if TYPE_CHECKING:
+    from .runner import BoundedRunEngine
+
+logger = logging.getLogger(__name__)
+
+VERIFICATIONS = "verifications"
+GOALS = "goals"
+STORES = "stores"
+
+#: Demo mapping from sample-based observation windows to schedulable seconds.
+SECONDS_PER_HOUR: Final[float] = 3600.0
+SECONDS_PER_DAY: Final[float] = 86400.0
+SECONDS_PER_SESSION: Final[float] = 60.0
+SECONDS_PER_ORDER: Final[float] = 300.0
+
+#: HARMFUL tolerance: worse than baseline by >5% relative (floor 0.01 absolute).
+HARM_RELATIVE_TOLERANCE: Final[float] = 0.05
+HARM_ABSOLUTE_FLOOR: Final[float] = 0.01
+
+
+def window_seconds(window_type: str, window_value: float) -> float:
+    """Convert a verification window into schedulable seconds (demo mapping)."""
+    scale = {
+        "hours": SECONDS_PER_HOUR,
+        "days": SECONDS_PER_DAY,
+        "sessions": SECONDS_PER_SESSION,
+        "orders": SECONDS_PER_ORDER,
+    }.get(window_type, SECONDS_PER_HOUR)
+    return max(0.0, float(window_value)) * scale
+
+
+def read_metric(
+    metric: str,
+    *,
+    snapshot: BusinessSnapshot,
+    sim_config: SimulationConfig,
+    entity_ids: list[str],
+    horizon_days: int,
+    seed: int,
+) -> float | None:
+    """Deterministically read one verification metric from the current state.
+
+    Returns ``None`` when the metric cannot be observed (undefined rate, no
+    matching entity) — the verification outcome is then ``INCONCLUSIVE``.
+    """
+    if metric == "conversion_rate":
+        return snapshot.conversion.conversion_rate
+    if metric == "checkout_completion_rate":
+        return snapshot.checkout.completion_rate
+    if metric == "gross_margin_pct":
+        return snapshot.rolling_7d_gross_margin_pct
+    if metric == "net_revenue":
+        return snapshot.rolling_7d_net_revenue
+
+    if metric == "campaign_incremental_profit":
+        campaign = next(
+            (
+                snapshot.campaigns[cid]
+                for cid in sorted(snapshot.campaigns)
+                if cid in set(entity_ids)
+            ),
+            None,
+        )
+        if campaign is None and len(snapshot.campaigns) == 1:
+            campaign = next(iter(snapshot.campaigns.values()))
+        if campaign is None:
+            return None
+        margin = (
+            snapshot.rolling_7d_gross_margin_pct
+            if snapshot.rolling_7d_gross_margin_pct is not None
+            else sim_config.default_blended_margin_pct
+        )
+        return float(
+            campaign_incremental_profit(campaign.attributable_revenue, margin, campaign.spend)
+        )
+
+    if metric in ("stockout_probability", "days_of_supply"):
+        state = build_state(snapshot.model_copy(deep=True), max(1, horizon_days), sim_config)
+        skus = [sku for sku in entity_ids if sku in state.skus]
+        if not skus:
+            skus = sorted(
+                sku for sku, item in state.skus.items() if item.available is not None
+            )
+        values: list[float] = []
+        for index, sku in enumerate(sorted(skus)):
+            sku_state = state.skus[sku]
+            if sku_state.available is None:
+                continue
+            demand = state.inventory_demand_per_day(sku)
+            if metric == "stockout_probability":
+                values.append(
+                    stockout_probability(
+                        [demand] * max(1, horizon_days),
+                        sku_state.available,
+                        sku_state.safety_stock,
+                        seed=seed + index,
+                        draws=sim_config.mc_draws,
+                    )
+                )
+            else:
+                values.append(days_of_supply(sku_state.available, demand))
+        if not values:
+            return None
+        return max(values)
+
+    return None
+
+
+def decide_outcome(
+    *,
+    expected_direction: str,
+    success_threshold: float | None,
+    baseline_value: float | None,
+    observed_value: float | None,
+    hard_constraint_breached: bool,
+) -> VerificationOutcome:
+    """Pure PRD 9.5 outcome decision from the deterministic reads."""
+    if hard_constraint_breached:
+        return VerificationOutcome.POLICY_BREACH
+    if observed_value is None:
+        return VerificationOutcome.INCONCLUSIVE
+    if success_threshold is not None:
+        if expected_direction == "decrease" and observed_value <= success_threshold:
+            return VerificationOutcome.SUCCESS
+        if expected_direction == "increase" and observed_value >= success_threshold:
+            return VerificationOutcome.SUCCESS
+    if baseline_value is not None:
+        tolerance = max(abs(baseline_value) * HARM_RELATIVE_TOLERANCE, HARM_ABSOLUTE_FLOOR)
+        if expected_direction == "decrease" and observed_value > baseline_value + tolerance:
+            return VerificationOutcome.HARMFUL
+        if expected_direction == "increase" and observed_value < baseline_value - tolerance:
+            return VerificationOutcome.HARMFUL
+    return VerificationOutcome.UNDERPERFORMING
+
+
+class VerificationEngine:
+    """Runs one deferred verification as its own bounded workflow run."""
+
+    def __init__(self, platform: Platform, run_engine: BoundedRunEngine) -> None:
+        self._platform = platform
+        self._store = platform.store
+        self._clock = platform.clock
+        self._settings = platform.settings
+        self._run_engine = run_engine
+
+    async def run(self, verification_id: str) -> dict[str, Any]:
+        """Evaluate one verification and apply the PRD 9.5 next decision."""
+        doc = await self._store.get(VERIFICATIONS, verification_id)
+        if doc is None:
+            raise MissingContextError(f"verification {verification_id!r} not found")
+        known = set(VerificationRun.model_fields)
+        verification = VerificationRun.model_validate(
+            {key: value for key, value in strip_meta(doc).items() if key in known}
+        )
+        entity_ids = [str(item) for item in doc.get("entity_ids") or []]
+        action_ids = [str(item) for item in doc.get("action_ids") or []]
+        store_id = verification.store_id
+
+        goal_doc = await self._store.get(GOALS, verification.goal_id)
+        goal = parse_model(GoalContract, goal_doc) if goal_doc else None
+        snapshot_doc = await self._store.get(SNAPSHOTS, f"current_{store_id}")
+        snapshot = (
+            parse_model(BusinessSnapshot, snapshot_doc)
+            if snapshot_doc
+            else BusinessSnapshot(
+                snapshot_id="snap_bootstrap00",
+                store_id=store_id,
+                state_version=0,
+                as_of=self._clock.now(),
+            )
+        )
+        store_doc = await self._store.get(STORES, store_id) or {}
+        try:
+            sim_config = SimulationConfig.model_validate(
+                store_doc.get("simulation_config") or {}
+            )
+        except Exception:
+            sim_config = SimulationConfig()
+
+        bind_log_context(
+            store_id=store_id,
+            goal_id=verification.goal_id,
+            incident_id=verification.incident_id,
+            plan_id=verification.plan_id,
+            correlation_id=verification.correlation_id,
+            root_trigger_id=verification.root_trigger_id,
+        )
+
+        # Each verification is a NEW bounded run with its own trace (PRD 24.3),
+        # linked to the originating artifacts purely through ids.
+        recorder = RunRecorder(
+            self._platform,
+            workflow_run_id=self._run_engine.new_run_id(),
+            trigger_type="verification",
+            trigger_ref=verification_id,
+            store_id=store_id,
+            model_name=self._run_engine.model_name,
+            goal_id=verification.goal_id,
+            incident_id=verification.incident_id,
+            correlation_id=verification.correlation_id,
+            root_trigger_id=verification.root_trigger_id,
+            adk_session_id=None,
+            catalog=self._run_engine.pricing_catalog,
+        )
+        outcome = VerificationOutcome.INCONCLUSIVE
+        status = "FAILED"
+        try:
+            with business_span(
+                "verification.run",
+                {
+                    "verification_run_id": verification_id,
+                    "workflow_run_id": recorder.workflow_run_id,
+                    "goal_id": verification.goal_id,
+                    "incident_id": verification.incident_id,
+                    "correlation_id": verification.correlation_id or "",
+                    "root_trigger_id": verification.root_trigger_id or "",
+                },
+            ):
+                await recorder.start()
+                recorder.record_stage("VerificationMetricRead")
+                seed = self._run_engine.derive_seed(recorder.workflow_run_id)
+                horizon_days = 7
+                if goal is not None:
+                    horizon_days = max(
+                        1,
+                        round(
+                            (goal.horizon.end_at - goal.horizon.start_at).total_seconds()
+                            / 86_400
+                        ),
+                    )
+                with business_span(
+                    "verification.metric", {"metric": verification.primary_metric}
+                ):
+                    observed = read_metric(
+                        verification.primary_metric,
+                        snapshot=snapshot,
+                        sim_config=sim_config,
+                        entity_ids=entity_ids,
+                        horizon_days=horizon_days,
+                        seed=seed,
+                    )
+                breached = self._hard_constraint_breached(goal, snapshot)
+                outcome = decide_outcome(
+                    expected_direction=verification.expected_direction,
+                    success_threshold=verification.success_threshold,
+                    baseline_value=verification.baseline_value,
+                    observed_value=observed,
+                    hard_constraint_breached=breached,
+                )
+                next_decision = default_next_decision(outcome)
+
+                summary_text = await self._summarize(
+                    recorder, verification, outcome.value, observed, next_decision
+                )
+
+                trace_id, span_id = self._current_trace_ids()
+                await self._store.patch(
+                    VERIFICATIONS,
+                    verification_id,
+                    {
+                        "observed_value": observed,
+                        "evaluated_at": self._clock.now().isoformat(),
+                        "outcome": outcome.value,
+                        "next_decision": next_decision,
+                        "workflow_run_id": recorder.workflow_run_id,
+                        "trace_id": trace_id,
+                        "span_id": span_id,
+                        "summary": summary_text,
+                    },
+                )
+                await self._apply_next_decision(
+                    verification_id=verification_id,
+                    verification=verification,
+                    outcome=outcome,
+                    observed=observed,
+                    action_ids=action_ids,
+                    entity_ids=entity_ids,
+                    already_extended=verification.extension_count >= 1,
+                    recorder=recorder,
+                )
+                status = outcome.value
+                logger.info("verification.completed")
+        except (SchemaViolationError, StageError) as exc:
+            recorder.record_error(str(exc))
+            status = "FAILED_SCHEMA" if isinstance(exc, SchemaViolationError) else "FAILED"
+        except Exception as exc:  # audit trail first; the endpoint reports the failure
+            recorder.record_error(f"{type(exc).__name__}: {exc}")
+            status = "FAILED"
+            raise
+        finally:
+            if not recorder.finalized:
+                await recorder.finalize(status)
+        return {
+            "verification_id": verification_id,
+            "outcome": outcome.value,
+            "workflow_run_id": recorder.workflow_run_id,
+            "status": status,
+        }
+
+    # ------------------------------------------------------------- internals
+
+    def _current_trace_ids(self) -> tuple[str | None, str | None]:
+        from margvia_obs import current_trace_ids
+
+        return current_trace_ids()
+
+    def _hard_constraint_breached(
+        self, goal: GoalContract | None, snapshot: BusinessSnapshot
+    ) -> bool:
+        """PRD 9.5 POLICY_BREACH read: a hard constraint is currently violated."""
+        if goal is None:
+            return False
+        margin = snapshot.rolling_7d_gross_margin_pct
+        if margin is not None and margin < goal.hard_constraints.minimum_gross_margin_pct:
+            return True
+        return (
+            snapshot.marketing_spend_total > goal.hard_constraints.maximum_marketing_spend
+        )
+
+    async def _summarize(
+        self,
+        recorder: RunRecorder,
+        verification: VerificationRun,
+        outcome: str,
+        observed: float | None,
+        next_decision: str,
+    ) -> str:
+        """VerifierSummary LLM stage: summarize only, never compute (PRD 15.2)."""
+        invoker: StageInvoker = self._run_engine.stage_invoker
+        session_id = await invoker.ensure_session(recorder.workflow_run_id)
+        recorder.summary.adk_session_id = session_id
+        context = {
+            "outcome": outcome,
+            "primary_metric": verification.primary_metric,
+            "expected_direction": verification.expected_direction,
+            "baseline_value": verification.baseline_value,
+            "observed_value": observed,
+            "success_threshold": verification.success_threshold,
+            "incident_id": verification.incident_id,
+            "next_decision": next_decision,
+        }
+        output = await invoker.invoke(verifier_summary.spec(), session_id, context, recorder)
+        return str(getattr(output, "summary", ""))
+
+    async def _apply_next_decision(
+        self,
+        *,
+        verification_id: str,
+        verification: VerificationRun,
+        outcome: VerificationOutcome,
+        observed: float | None,
+        action_ids: list[str],
+        entity_ids: list[str],
+        already_extended: bool,
+        recorder: RunRecorder,
+    ) -> None:
+        incident_doc = await self._store.get(INCIDENTS, verification.incident_id)
+        incident = parse_model(Incident, incident_doc) if incident_doc else None
+
+        if outcome is VerificationOutcome.SUCCESS:
+            if incident is not None and incident.status is IncidentStatus.MONITORING:
+                incident.transition(IncidentStatus.RESOLVED)
+                incident.resolved_at = self._clock.now()
+                await self._patch_incident(incident)
+            return
+
+        if outcome is VerificationOutcome.INCONCLUSIVE:
+            if not already_extended:
+                delay = window_seconds(verification.window_type, verification.window_value)
+                # Keep the INCONCLUSIVE outcome on record; the extension flag
+                # documents the single allowed window extension (PRD 9.5).
+                await self._store.patch(
+                    VERIFICATIONS, verification_id, {"extension_count": 1, "extended": True}
+                )
+                await self._run_engine.enqueue_verification_task(
+                    verification_id,
+                    delay_seconds=delay,
+                    goal_id=verification.goal_id,
+                    incident_id=verification.incident_id,
+                    correlation_id=verification.correlation_id,
+                    root_trigger_id=verification.root_trigger_id,
+                )
+                recorder.record_stage("VerificationExtended")
+                return
+            # Second inconclusive read: terminal failure (documented demo decision).
+            recorder.record_error("verification inconclusive after one extension")
+            if incident is not None and incident.status is IncidentStatus.MONITORING:
+                incident.transition(IncidentStatus.FAILED)
+                await self._patch_incident(incident)
+            return
+
+        if outcome is VerificationOutcome.UNDERPERFORMING:
+            await self._replan(incident, verification, recorder, from_status="MONITORING")
+            return
+
+        if outcome is VerificationOutcome.HARMFUL:
+            rollback_ok = await self._rollback(incident, action_ids, recorder)
+            if incident is None:
+                return
+            if not rollback_ok:
+                incident.transition(IncidentStatus.FAILED)
+                await self._patch_incident(incident)
+                return
+            if incident.replan_count >= 2:
+                recorder.record_error("replan cap reached after rollback; incident failed")
+                incident.transition(IncidentStatus.FAILED)
+                await self._patch_incident(incident)
+                return
+            incident.transition(IncidentStatus.ROLLED_BACK)
+            await self._patch_incident(incident)
+            await self._replan(incident, verification, recorder, from_status="ROLLED_BACK")
+            return
+
+        if outcome is VerificationOutcome.POLICY_BREACH:
+            await self._rollback(incident, action_ids, recorder)
+            if incident is not None:
+                incident.severity = incident.severity.__class__("critical")
+                incident.transition(IncidentStatus.FAILED)
+                await self._patch_incident(incident, extra={"critical": True})
+            return
+
+    async def _replan(
+        self,
+        incident: Incident | None,
+        verification: VerificationRun,
+        recorder: RunRecorder,
+        *,
+        from_status: str,
+    ) -> None:
+        """Bounded replan run, respecting the max-2-replans cap (PRD section 8)."""
+        if incident is not None:
+            try:
+                if incident.status is not IncidentStatus.REPLANNING:
+                    incident.transition(IncidentStatus.REPLANNING)
+            except ReplanLimitExceededError:
+                recorder.record_error("replan cap (2) reached; incident failed")
+                if incident.status is IncidentStatus.MONITORING:
+                    incident.transition(IncidentStatus.FAILED)
+                await self._patch_incident(incident)
+                return
+            await self._patch_incident(incident)
+
+        from .runner import TriggerPayload
+
+        trigger = TriggerPayload(
+            trigger_type="verification",
+            store_id=verification.store_id,
+            goal_id=verification.goal_id,
+            signal_id=None,
+            incident_id=verification.incident_id,
+            correlation_id=verification.correlation_id,
+            root_trigger_id=verification.root_trigger_id,
+            occurred_at=self._clock.now().isoformat(),
+            ref_id=verification.verification_run_id,
+        )
+        recorder.record_stage("ReplanTriggered")
+        await self._run_engine.run(trigger)
+
+    async def _rollback(
+        self, incident: Incident | None, action_ids: list[str], recorder: RunRecorder
+    ) -> bool:
+        """Roll back the verified plan's actions (reverse order) via the commerce API."""
+        if incident is not None and incident.status is IncidentStatus.MONITORING:
+            incident.transition(IncidentStatus.ROLLING_BACK)
+            await self._patch_incident(incident)
+        recorder.record_stage("Rollback")
+        logger.info("rollback.started")
+        ok = True
+        with business_span(
+            "rollback.execute", {"incident_id": incident.incident_id if incident else ""}
+        ):
+            for action_id in reversed(action_ids):
+                result = await self._run_engine.post_rollback(action_id, "verifier")
+                recorder.record_tool_calls(1)
+                if result.get("status") == "FAILED":
+                    recorder.record_error(f"rollback of {action_id} failed")
+                    ok = False
+        logger.info("rollback.completed" if ok else "rollback.failed")
+        return ok
+
+    async def _patch_incident(
+        self, incident: Incident, extra: dict[str, Any] | None = None
+    ) -> None:
+        fields: dict[str, Any] = {
+            "status": incident.status.value,
+            "replan_count": incident.replan_count,
+            "severity": incident.severity.value,
+        }
+        if incident.resolved_at is not None:
+            fields["resolved_at"] = incident.resolved_at.isoformat()
+        if extra:
+            fields.update(extra)
+        await self._store.patch(INCIDENTS, incident.incident_id, fields)

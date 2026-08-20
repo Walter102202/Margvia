@@ -1,0 +1,92 @@
+"""Objective Compiler endpoint (PRD 10, WF3 addendum item 5)."""
+
+import httpx
+from margvia_domain import GoalContract, validate_contract
+from margvia_platform.ports import Platform
+
+from .conftest import AUTH
+
+DEMO_SENTENCE = (
+    "Maximize revenue this week while maintaining gross margin above 30%, "
+    "spending no more than $300 on marketing, and avoiding stockouts."
+)
+
+
+async def test_demo_sentence_compiles_to_valid_draft(client: httpx.AsyncClient) -> None:
+    response = await client.post(
+        "/internal/compile",
+        json={"source_text": DEMO_SENTENCE, "store_id": "demo_store"},
+        headers=AUTH,
+    )
+    assert response.status_code == 200
+    draft = response.json()
+    assert "error" not in draft
+    assert draft["status"] == "draft"
+    assert draft["store_id"] == "demo_store"
+    assert draft["source_text"] == DEMO_SENTENCE
+    assert draft["objective"]["metric"] == "net_revenue"
+    assert draft["hard_constraints"]["minimum_gross_margin_pct"] == 0.30
+    assert draft["hard_constraints"]["maximum_marketing_spend"] == 300.0
+    assert (
+        draft["risk_constraints"]["maximum_stockout_probability_after_action"] == 0.10
+    ), "avoiding stockouts caps the stockout risk constraint"
+    # The returned draft passes the deterministic PRD 10.3 validator round-trip.
+    contract = GoalContract.model_validate(draft)
+    assert validate_contract(contract) == []
+    assert "rollback_action" not in draft["allowed_actions"]
+
+
+async def test_unsupported_objective_returns_unsupported_goal(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.post(
+        "/internal/compile",
+        json={"source_text": "Minimize customer churn next quarter", "store_id": "demo_store"},
+        headers=AUTH,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["error"] == "UNSUPPORTED_GOAL"
+    assert body["explanation"]
+
+
+async def test_compile_records_model_call_and_run_summary(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    await client.post(
+        "/internal/compile",
+        json={"source_text": DEMO_SENTENCE, "store_id": "demo_store"},
+        headers=AUTH,
+    )
+    calls = await platform.store.query(
+        "model_calls", [("agent_stage", "==", "ObjectiveCompiler")]
+    )
+    assert len(calls) == 1
+    call = calls[0]
+    assert call["prompt_template_id"] == "objective_compiler"
+    run_doc = await platform.store.get("agent_runs", call["workflow_run_id"])
+    assert run_doc is not None
+    assert run_doc["status"] == "SUCCESS"
+    assert run_doc["model_call_count"] == 1
+
+
+async def test_compile_requires_source_text(client: httpx.AsyncClient) -> None:
+    response = await client.post(
+        "/internal/compile", json={"store_id": "demo_store"}, headers=AUTH
+    )
+    assert response.status_code == 422
+
+
+async def test_compile_horizon_defaults_to_seven_days(client: httpx.AsyncClient) -> None:
+    response = await client.post(
+        "/internal/compile",
+        json={"source_text": "Maximize revenue this week", "store_id": "demo_store"},
+        headers=AUTH,
+    )
+    draft = response.json()
+    assert "error" not in draft
+    from datetime import datetime
+
+    start = datetime.fromisoformat(draft["horizon"]["start_at"])
+    end = datetime.fromisoformat(draft["horizon"]["end_at"])
+    assert round((end - start).total_seconds() / 86_400) == 7
