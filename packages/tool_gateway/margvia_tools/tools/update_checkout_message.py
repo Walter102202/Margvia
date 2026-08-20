@@ -6,7 +6,9 @@ belongs to the store's ``approved_checkout_templates`` list (defaults to
 
 Mutates ``stores/{store_id}`` (``storefront.checkout_message`` and
 ``storefront.checkout_message_template_id``) and emits
-``storefront.layout_changed``.
+``storefront.layout_changed``. The inverse operation restores those two keys
+only — restore dicts merge recursively, so sibling storefront keys other
+tools own survive a late rollback.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -59,7 +61,18 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(STORES, inp.store_id, store_doc),
+            restore_operation(
+                STORES,
+                inp.store_id,
+                {
+                    "storefront": {
+                        "checkout_message": storefront.get("checkout_message"),
+                        "checkout_message_template_id": storefront.get(
+                            "checkout_message_template_id"
+                        ),
+                    }
+                },
+            ),
             note="restore previous checkout message",
         ),
         events=[

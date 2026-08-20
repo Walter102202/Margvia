@@ -14,18 +14,21 @@ Creates ``campaigns/{campaign_id}`` (shape:
 :class:`margvia_domain.entities.Campaign`, with the offer configuration under
 ``offer = {product_or_bundle_id, offer_pct, daily_budget}``) and emits
 ``campaign.started``. The inverse operation pauses the created campaign — it
-restores ``status``/``paused_at`` only. A created campaign cannot be
-un-created, and the ``spend`` / ``attributable_revenue`` / ``recipients`` /
-``conversions`` it accrued between creation and rollback really happened, so
-they are deliberately left intact (restoring the creation-time zeros would
-reset ``marketing_spend_total`` and reopen the goal's marketing-budget hard
-constraint, PRD section 10.2).
+restores ``status``/``paused_at`` only, with ``paused_at`` stamped at rollback
+EXECUTION time (:data:`margvia_tools.compensation.AT_ROLLBACK_TIME`): a
+verifier-driven rollback runs days after creation, and freezing the creation
+clock here would record a campaign paused before it started. A created
+campaign cannot be un-created, and the ``spend`` / ``attributable_revenue`` /
+``recipients`` / ``conversions`` it accrued between creation and rollback
+really happened, so they are deliberately left intact (restoring the
+creation-time zeros would reset ``marketing_spend_total`` and reopen the
+goal's marketing-budget hard constraint, PRD section 10.2).
 """
 
 from margvia_domain.entities import Campaign
 from margvia_domain.ids import new_id
 
-from ..compensation import build_rollback_payload, restore_operation
+from ..compensation import AT_ROLLBACK_TIME, build_rollback_payload, restore_operation
 from ..params import CreateCampaignParams
 from .common import (
     BUNDLES,
@@ -121,7 +124,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             restore_operation(
                 CAMPAIGNS,
                 campaign_id,
-                {"status": "paused", "paused_at": inp.clock.now().isoformat()},
+                {"status": "paused", "paused_at": AT_ROLLBACK_TIME},
             ),
             note=f"pause created campaign {campaign_id}",
         ),

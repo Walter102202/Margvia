@@ -4,7 +4,8 @@ Precondition (section 17 table): the campaign exists and is currently active.
 
 Mutates ``campaigns/{campaign_id}`` (``status -> "paused"``, sets
 ``paused_at``) and emits ``campaign.paused``. The inverse operation restores
-the previous (active) campaign document.
+the previous ``status``/``paused_at`` only, so metrics that kept accruing
+before a late rollback survive it.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -55,7 +56,11 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(CAMPAIGNS, params.campaign_id, campaign),
+            restore_operation(
+                CAMPAIGNS,
+                params.campaign_id,
+                {"status": campaign["status"], "paused_at": campaign.get("paused_at")},
+            ),
             note=f"reactivate campaign {params.campaign_id}",
         ),
         events=[

@@ -20,7 +20,11 @@ Rollback payload shape (persisted on the ``actions`` ledger record)::
 ``_version`` / ``_updated_at`` fields (the store re-stamps them on write).
 :func:`margvia_tools.tools.rollback_action.apply_restore_operations` applies it
 with ``patch``, so a payload only needs to name what the action changed and any
-field it omits keeps whatever value the document holds at rollback time.
+field it omits keeps whatever value the document holds at rollback time. Dict
+values merge recursively against the current document, so a payload can name a
+single key inside a nested section (``stores/{store_id}.storefront``) without
+clobbering its siblings. A field valued :data:`AT_ROLLBACK_TIME` is stamped
+with the clock at rollback execution time, not payload-build time.
 Creations (``create_bundle``, ``create_campaign``) are reversed by pausing the
 created resource — the catalog has no delete operation, and pausing is the PRD
 section 17 reversal for created resources.
@@ -30,6 +34,13 @@ from typing import Any
 
 #: Store-managed metadata fields, never part of a restore document.
 META_FIELDS: frozenset[str] = frozenset({"_version", "_updated_at"})
+
+#: Sentinel restore value replaced with the executing clock's ``now()``
+#: (ISO-8601) when the rollback is applied. Rollback payloads are built while
+#: the original action executes but may run days later (verifier-driven
+#: rollbacks wait out the verification window), so a timestamp like
+#: ``paused_at`` must not freeze the payload-build instant.
+AT_ROLLBACK_TIME = "__at_rollback_time__"
 
 ROLLBACK_KIND = "restore_state"
 

@@ -134,12 +134,12 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 | Caller -> Callee | Transport identity | App-level check |
 | --- | --- | --- |
 | Browser -> web / commerce_api | none (public ingress) | merchant routes are public demo surface |
-| Pub/Sub -> signal_worker `/internal/events/push` | OIDC as `margvia-pubsub-push` (run.invoker) | see known gap 1 below |
+| Pub/Sub -> signal_worker `/internal/events/push` | OIDC as `margvia-pubsub-push` (run.invoker) | bearer accepted in `MARGVIA_MODE=gcp` (gap 1, closed in code) |
 | Pub/Sub -> agent_runtime `/internal/agent-runs/push` | OIDC as `margvia-pubsub-push` (run.invoker) | bearer accepted in `MARGVIA_MODE=gcp` |
 | Scheduler -> agent_runtime `/internal/agent-runs` | OIDC as `margvia-scheduler` (run.invoker) | bearer accepted in gcp mode |
-| Cloud Tasks -> agent_runtime `/internal/verifications/{id}/run` | OIDC as `margvia-agent-runtime` (run.invoker) | also carries `X-Margvia-Internal` (headers are set by the enqueuer) |
+| Cloud Tasks -> agent_runtime `/internal/verifications/{id}/run` | OIDC as `margvia-agent-runtime` (run.invoker) | also carries `X-Margvia-Internal` (the enqueuer attaches it in every mode) |
 | agent_runtime -> commerce_api `/internal/*` | `X-Margvia-Internal` shared secret (commerce ingress is public; run.invoker granted anyway) | exact token match |
-| commerce_api -> agent_runtime `/internal/compile` | see known gap 3 below | `X-Margvia-Internal` sent |
+| commerce_api -> agent_runtime `/internal/compile` | Google-signed ID token in gcp mode (gap 3, closed in code) | `X-Margvia-Internal` also sent |
 
 ## 8. Known gaps to close on GCP day (small, deliberate, code-side)
 

@@ -106,8 +106,10 @@ async def patch_conversion(platform: Platform, rate: float) -> None:
     )
 
 
-async def run_verification(client: httpx.AsyncClient) -> dict[str, Any]:
-    response = await client.post(f"/internal/verifications/{VER_ID}/run", headers=AUTH)
+async def run_verification(client: httpx.AsyncClient, *, attempt: int = 0) -> dict[str, Any]:
+    response = await client.post(
+        f"/internal/verifications/{VER_ID}/run", json={"attempt": attempt}, headers=AUTH
+    )
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -344,6 +346,7 @@ async def test_inconclusive_extends_window_exactly_once(
     ]
     assert len(re_enqueued) == 1
     assert re_enqueued[0]["delay_seconds"] == pytest.approx(6 * 3600.0)
+    assert re_enqueued[0]["payload"]["attempt"] == 1
     # Incident keeps monitoring during the extension.
     incident = await platform.store.get("incidents", VER_INCIDENT)
     assert incident["status"] == "MONITORING"
@@ -357,6 +360,43 @@ async def test_second_inconclusive_read_fails_the_incident(
 
     result = await run_verification(client)
     assert result["outcome"] == "INCONCLUSIVE"
+    incident = await platform.store.get("incidents", VER_INCIDENT)
+    assert incident["status"] == "FAILED"
+
+
+async def test_duplicate_verification_delivery_is_suppressed(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    """Cloud Tasks is at-least-once: a duplicate of one delivery must not
+    re-measure the outcome or re-apply the next decision (PRD 26)."""
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform)
+    await patch_conversion(platform, rate=0.05)
+
+    first = await run_verification(client)
+    runs_after_first = len(await platform.store.query("agent_runs"))
+
+    duplicate = await run_verification(client)
+    assert duplicate["duplicate"] is True
+    assert duplicate["outcome"] == first["outcome"]
+    assert duplicate["workflow_run_id"] == first["workflow_run_id"]
+    assert len(await platform.store.query("agent_runs")) == runs_after_first
+
+
+async def test_extension_delivery_is_not_mistaken_for_a_duplicate(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    """The single allowed INCONCLUSIVE extension re-delivers the SAME
+    verification_id; its attempt number keeps it distinct from a duplicate."""
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform, metric="unsupported_metric")
+
+    first = await run_verification(client)
+    assert first["outcome"] == "INCONCLUSIVE"
+
+    second = await run_verification(client, attempt=1)
+    assert "duplicate" not in second
+    assert second["outcome"] == "INCONCLUSIVE"
     incident = await platform.store.get("incidents", VER_INCIDENT)
     assert incident["status"] == "FAILED"
 

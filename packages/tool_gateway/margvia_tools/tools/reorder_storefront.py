@@ -8,7 +8,10 @@ block shown first), and ``storefront.product_order`` is rebuilt as
 ``featured_ids`` followed by the remaining products in their previous relative
 order (products absent from the previous order stay unlisted; the storefront
 appends any remainder). Mutates ``stores/{store_id}`` and emits
-``storefront.layout_changed``.
+``storefront.layout_changed``. The inverse operation restores
+``storefront.featured_ids``/``storefront.product_order`` only — restore dicts
+merge recursively, so sibling storefront keys other tools own survive a late
+rollback.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -43,6 +46,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
 
     store_doc = await load_store_doc(inp.store, inp.store_id)
     storefront = store_doc["storefront"]
+    previous_featured: list[str] = list(storefront.get("featured_ids", []))
     previous_order: list[str] = list(storefront.get("product_order", []))
     new_order = list(params.featured_ids) + [
         pid for pid in previous_order if pid not in params.featured_ids
@@ -65,7 +69,16 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(STORES, inp.store_id, store_doc),
+            restore_operation(
+                STORES,
+                inp.store_id,
+                {
+                    "storefront": {
+                        "featured_ids": previous_featured,
+                        "product_order": previous_order,
+                    }
+                },
+            ),
             note="restore previous storefront ordering",
         ),
         events=[

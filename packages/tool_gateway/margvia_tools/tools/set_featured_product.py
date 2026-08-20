@@ -5,7 +5,9 @@ active.
 
 Mutates ``stores/{store_id}`` (``storefront.featured_product_id``; the
 ``featured_ids`` block is owned by ``reorder_storefront`` and left untouched)
-and emits ``storefront.layout_changed``.
+and emits ``storefront.layout_changed``. The inverse operation restores
+``storefront.featured_product_id`` only — restore dicts merge recursively, so
+sibling storefront keys other tools own survive a late rollback.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -61,7 +63,9 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(STORES, inp.store_id, store_doc),
+            restore_operation(
+                STORES, inp.store_id, {"storefront": {"featured_product_id": previous}}
+            ),
             note=f"restore featured product to {previous!r}",
         ),
         events=[

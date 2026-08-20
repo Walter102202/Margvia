@@ -49,15 +49,24 @@ SERVICE_NAME = "agent_runtime"
 
 SIGNALS = "signals"
 
-#: One document per Pub/Sub ``messageId`` claimed by this handler (PRD 26
+#: One document per DELIVERY IDENTITY claimed by this handler (PRD 26
 #: Reliability: "Cloud Tasks and Pub/Sub retries cannot duplicate business
-#: actions or state transitions"). Mirrors signal_worker's processed-event
-#: marker on ``events/{event_id}``.
+#: actions or state transitions"). The claim key prefers the trigger's
+#: business identity (``signal_id``/``ref_id``/``root_trigger_id``) over the
+#: transport ``messageId``: a publisher retry after a lost ack re-publishes
+#: the SAME signal under a NEW messageId, which a messageId-keyed guard
+#: cannot see. Verification callbacks claim ``verification:{id}:{attempt}``
+#: (the attempt distinguishes the single allowed INCONCLUSIVE extension from
+#: a Cloud Tasks duplicate of the first delivery). Mirrors signal_worker's
+#: processed-event marker on ``events/{event_id}``.
 DELIVERY_MARKERS = "agent_run_deliveries"
 
 #: How long a claim stays exclusive. Must exceed the Cloud Run request timeout
-#: (infra/terraform/run.tf: 300s) so a slow-but-live run is never re-executed,
-#: while an instance evicted mid-run does not suppress its retry forever.
+#: (infra/terraform/run.tf: 300s) so a slow-but-live run is never re-executed.
+#: A redelivery that meets a live IN_PROGRESS claim is answered 503 — never a
+#: 2xx, which would ACK the message and make the loss of an evicted winner
+#: permanent — so the transport keeps retrying until the claim completes,
+#: fails (reclaimable), or this lease expires (reclaimable).
 DELIVERY_LEASE_SECONDS = 900.0
 
 
@@ -133,57 +142,90 @@ def create_app(
         age = (platform.clock.now() - claimed_at).total_seconds()
         return age >= DELIVERY_LEASE_SECONDS
 
-    async def _claim_delivery(message_id: str, trigger: TriggerPayload) -> dict | None:
-        """Claim ``message_id``; returns ``None`` on success, else the winner.
+    def _push_claim_key(message_id: str, trigger: TriggerPayload) -> str:
+        """Delivery identity for the push guard.
+
+        The business id survives a publisher retry (same signal, new
+        messageId); the transport messageId is only a last resort for
+        payloads with no business identity at all.
+        """
+        business_id = trigger.signal_id or trigger.ref_id or trigger.root_trigger_id
+        return f"{trigger.trigger_type}:{business_id or message_id}"
+
+    async def _claim_delivery(
+        claim_key: str, fields: dict[str, Any]
+    ) -> dict | None:
+        """Claim ``claim_key``; returns ``None`` on success, else the winner.
 
         The claim is a create-only ``put`` (``expected_version=0``), so two
         Cloud Run instances handling the same redelivery concurrently cannot
         both win — a read-then-write check would let both through.
         """
         claim = {
-            "message_id": message_id,
+            "claim_key": claim_key,
             "store_id": settings.store_id,
             "claim_status": "IN_PROGRESS",
             "claimed_at": platform.clock.now().isoformat(),
-            "trigger_type": trigger.trigger_type,
-            "signal_id": trigger.signal_id,
-            "incident_id": trigger.incident_id,
-            "correlation_id": trigger.correlation_id,
+            **fields,
         }
         try:
             await platform.store.put(
-                DELIVERY_MARKERS, message_id, claim, expected_version=0
+                DELIVERY_MARKERS, claim_key, claim, expected_version=0
             )
             return None
         except VersionConflictError:
-            existing = await platform.store.get(DELIVERY_MARKERS, message_id) or {}
+            existing = await platform.store.get(DELIVERY_MARKERS, claim_key) or {}
         if not _reclaimable(existing):
             return existing
         try:
             await platform.store.put(
                 DELIVERY_MARKERS,
-                message_id,
+                claim_key,
                 claim,
                 expected_version=int(existing.get("_version") or 0),
             )
             return None
         except VersionConflictError:
-            return await platform.store.get(DELIVERY_MARKERS, message_id) or existing
+            return await platform.store.get(DELIVERY_MARKERS, claim_key) or existing
 
-    async def _close_delivery(message_id: str, summary: dict | None) -> None:
+    async def _close_delivery(claim_key: str, echo: dict[str, Any] | None) -> None:
         """Finalize the marker so replays can echo it (best-effort)."""
         fields: dict[str, Any] = {
-            "claim_status": "COMPLETED" if summary is not None else "FAILED",
+            "claim_status": "COMPLETED" if echo is not None else "FAILED",
             "closed_at": platform.clock.now().isoformat(),
         }
-        if summary is not None:
-            fields["workflow_run_id"] = summary["workflow_run_id"]
-            fields["run_status"] = summary["status"]
-            fields["selected_plan_id"] = summary.get("selected_plan_id")
+        if echo is not None:
+            fields.update(echo)
         try:
-            await platform.store.patch(DELIVERY_MARKERS, message_id, fields)
+            await platform.store.patch(DELIVERY_MARKERS, claim_key, fields)
         except Exception:  # pragma: no cover - defensive: never fail the run
             logger.exception("delivery marker finalization failed")
+
+    def _suppressed_response(winner: dict) -> JSONResponse:
+        """Answer a duplicate delivery WITHOUT acking work that may be lost.
+
+        Only a COMPLETED claim earns a 2xx echo. A live IN_PROGRESS claim gets
+        503: if the winning instance dies mid-run, this redelivery is the only
+        surviving copy of the trigger — a 2xx here would ACK it away and the
+        business signal would be silently lost forever (the lease expiry and
+        the FAILED-reclaim paths both need a future delivery to act on).
+        """
+        if winner.get("claim_status") == "COMPLETED":
+            logger.warning("duplicate delivery suppressed; echoing completed run")
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "workflow_run_id": winner.get("workflow_run_id") or "",
+                    "status": winner.get("run_status") or "",
+                    "selected_plan_id": winner.get("selected_plan_id"),
+                    "duplicate": True,
+                },
+            )
+        logger.warning("duplicate delivery deferred; winner still in progress")
+        return JSONResponse(
+            status_code=503,
+            content={"status": "IN_PROGRESS", "duplicate": True},
+        )
 
     @app.post("/internal/agent-runs/push")
     async def agent_runs_push(body: dict[str, Any]) -> Response:
@@ -209,19 +251,20 @@ def create_app(
         # Reliability). ``messageId`` is absent on the local bus envelope, so
         # this guard is inert in local mode.
         message_id = str(message.get("messageId") or "")
-        if message_id:
-            winner = await _claim_delivery(message_id, trigger)
+        claim_key = _push_claim_key(message_id, trigger) if message_id else ""
+        if claim_key:
+            winner = await _claim_delivery(
+                claim_key,
+                {
+                    "message_id": message_id,
+                    "trigger_type": trigger.trigger_type,
+                    "signal_id": trigger.signal_id,
+                    "incident_id": trigger.incident_id,
+                    "correlation_id": trigger.correlation_id,
+                },
+            )
             if winner is not None:
-                logger.warning("duplicate push delivery suppressed")
-                return JSONResponse(
-                    status_code=200,
-                    content={
-                        "workflow_run_id": winner.get("workflow_run_id") or "",
-                        "status": winner.get("run_status") or "IN_PROGRESS",
-                        "selected_plan_id": winner.get("selected_plan_id"),
-                        "duplicate": True,
-                    },
-                )
+                return _suppressed_response(winner)
 
         # Continue the delivery's trace (PRD 19.6); deferred work starts new traces.
         token = otel_context.attach(attrs_extract(dict(attributes)))
@@ -230,13 +273,20 @@ def create_app(
         except Exception:
             # Release the claim: this delivery will be redelivered (non-2xx)
             # and the retry must be allowed to run.
-            if message_id:
-                await _close_delivery(message_id, None)
+            if claim_key:
+                await _close_delivery(claim_key, None)
             raise
         finally:
             otel_context.detach(token)
-        if message_id:
-            await _close_delivery(message_id, summary)
+        if claim_key:
+            await _close_delivery(
+                claim_key,
+                {
+                    "workflow_run_id": summary["workflow_run_id"],
+                    "run_status": summary["status"],
+                    "selected_plan_id": summary.get("selected_plan_id"),
+                },
+            )
         return JSONResponse(
             status_code=200,
             content={
@@ -281,7 +331,9 @@ def create_app(
         return JSONResponse(status_code=200, content=result)
 
     @app.post("/internal/verifications/{verification_id}/run")
-    async def run_verification(verification_id: str) -> JSONResponse:
+    async def run_verification(
+        verification_id: str, body: dict[str, Any] | None = None
+    ) -> JSONResponse:
         """Deferred verification callback (Cloud Tasks / local queue target).
 
         Deliberately does NOT join the caller's trace: each verification is a
@@ -290,13 +342,54 @@ def create_app(
         in-process, so the enqueuer's span context would otherwise leak in —
         real Cloud Tasks delivery arrives with no ambient context).
         """
+        # Cloud Tasks is at-least-once: a duplicate delivery would re-measure
+        # the outcome and re-apply the next decision (a second rollback or
+        # replan). The attempt number separates the single allowed
+        # INCONCLUSIVE window extension — a legitimate second delivery for
+        # the SAME verification_id — from a duplicate of the first delivery.
+        attempt = int((body or {}).get("attempt") or 0)
+        claim_key = f"verification:{verification_id}:{attempt}"
+        winner = await _claim_delivery(
+            claim_key, {"verification_id": verification_id, "attempt": attempt}
+        )
+        if winner is not None:
+            if winner.get("claim_status") == "COMPLETED":
+                logger.warning("duplicate verification delivery suppressed")
+                return JSONResponse(
+                    status_code=200,
+                    content={
+                        "verification_id": verification_id,
+                        "outcome": winner.get("outcome") or "",
+                        "workflow_run_id": winner.get("workflow_run_id") or "",
+                        "status": winner.get("run_status") or "",
+                        "duplicate": True,
+                    },
+                )
+            logger.warning("duplicate verification delivery deferred; winner in progress")
+            return JSONResponse(
+                status_code=503, content={"status": "IN_PROGRESS", "duplicate": True}
+            )
         token = otel_context.attach(otel_context.Context())
         try:
             result = await verifier.run(verification_id)
         except MissingContextError as exc:
+            # The claim must not outlive a 404: a later legitimate delivery
+            # (e.g. after the document appears) has to be able to run.
+            await _close_delivery(claim_key, None)
             return JSONResponse(status_code=404, content={"error": str(exc)})
+        except Exception:
+            await _close_delivery(claim_key, None)
+            raise
         finally:
             otel_context.detach(token)
+        await _close_delivery(
+            claim_key,
+            {
+                "workflow_run_id": result.get("workflow_run_id"),
+                "run_status": result.get("status"),
+                "outcome": result.get("outcome"),
+            },
+        )
         return JSONResponse(status_code=200, content=result)
 
     return app

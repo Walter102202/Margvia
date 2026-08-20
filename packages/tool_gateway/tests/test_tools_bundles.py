@@ -26,9 +26,9 @@ async def test_create_bundle_happy_path(gateway, platform, bus):
     assert payload["event_type"] == "storefront.layout_changed"
     assert payload["payload"]["change"] == "bundle_created"
 
-    # creations reverse to a paused document
+    # creations reverse to a pause; only the status field is restored
     restore = result.rollback_payload["operations"][0]["restore"]
-    assert restore["status"] == "paused"
+    assert restore == {"status": "paused"}
 
 
 async def test_create_bundle_with_explicit_taken_id_fails(gateway):
@@ -80,7 +80,7 @@ async def test_pause_bundle_happy_path(gateway, platform, bus):
     assert result.status == "SUCCESS"
     stored = await platform.store.get("bundles", "bnd_hairduo")
     assert stored["status"] == "paused"
-    assert result.rollback_payload["operations"][0]["restore"]["status"] == "active"
+    assert result.rollback_payload["operations"][0]["restore"] == {"status": "active"}
     assert bus.published[0][1]["event_type"] == "storefront.layout_changed"
 
 
@@ -101,7 +101,7 @@ async def test_replace_bundle_product_happy_path(gateway, platform):
     stored = await platform.store.get("bundles", "bnd_paused")
     assert stored["product_skus"] == ["SKU-SHAMPOO", "SKU-COND"]
     restore = result.rollback_payload["operations"][0]["restore"]
-    assert restore["product_skus"] == ["SKU-SHAMPOO", "SKU-SOAP"]
+    assert restore == {"product_skus": ["SKU-SHAMPOO", "SKU-SOAP"]}
 
 
 async def test_replace_bundle_product_old_sku_not_in_bundle_fails(gateway):

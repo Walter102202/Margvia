@@ -689,8 +689,15 @@ class BoundedRunEngine:
         incident_id: str | None,
         correlation_id: str | None,
         root_trigger_id: str | None,
+        attempt: int = 0,
     ) -> str:
-        """Enqueue the deferred verification callback (local queue scales the delay)."""
+        """Enqueue the deferred verification callback (local queue scales the delay).
+
+        ``attempt`` distinguishes the single allowed INCONCLUSIVE window
+        extension (attempt 1) from the initial delivery (attempt 0), so the
+        callback's at-least-once guard can suppress Cloud Tasks duplicates of
+        one attempt without suppressing the legitimate other.
+        """
         target_url = (
             f"{self._settings.agent_runtime_url.rstrip('/')}"
             f"/internal/verifications/{verification_id}/run"
@@ -704,9 +711,14 @@ class BoundedRunEngine:
                 "incident_id": incident_id,
                 "correlation_id": correlation_id,
                 "root_trigger_id": root_trigger_id,
+                "attempt": attempt,
             },
             delay_seconds,
-            inject_headers({}),
+            # Trace context + the shared internal token: the deploy runbook's
+            # auth matrix documents that the verification task carries
+            # X-Margvia-Internal in every mode, not only via the local queue's
+            # own header injection.
+            self._internal_headers(),
         )
 
     # ------------------------------------------------------------------ misc

@@ -195,6 +195,48 @@ async def test_publish_failure_still_writes_the_action_ledger_record(
     assert record["status"] == "SUCCESS"
     assert record["generated_event_ids"] == result.emitted_event_ids
     assert "event publish failed after ledger write" in caplog.text
+    # a lost publish leaves the event in the log, so no gap marker is needed
+    assert "event_write_failed" not in record
+    event = await platform.store.get("events", result.emitted_event_ids[0])
+    assert event is not None
+
+
+async def test_event_write_failure_marks_the_gap_on_the_ledger_row(
+    gateway, platform, bus, caplog
+):
+    """A store outage on the events-log append after the ledger write.
+
+    The call must still succeed (the mutation is applied and its audit row
+    exists), but the ledger row's ``generated_event_ids`` now name events that
+    exist nowhere — a retry replays SKIPPED_IDEMPOTENT without re-writing them
+    — so the gap is recorded on the row itself (``event_write_failed``) instead
+    of vanishing into a log line.
+    """
+    original_put = platform.store.put
+
+    async def exploding_events_put(collection, doc_id, data, *, expected_version=None):
+        if collection == "events":
+            raise ConnectionError("document store unavailable")
+        return await original_put(collection, doc_id, data, expected_version=expected_version)
+
+    platform.store.put = exploding_events_put  # type: ignore[method-assign]
+
+    req = make_request("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": 12.5})
+    with caplog.at_level(logging.ERROR, logger="margvia_tools.executor"):
+        result = await gateway.execute(req)
+
+    assert result.status == "SUCCESS"
+    product = await platform.store.get("products", "p_shampoo")
+    assert product["price"] == 12.5
+    record = await platform.store.get("actions", req.action_id)
+    assert record["status"] == "SUCCESS"
+    assert record["generated_event_ids"] == result.emitted_event_ids
+    # the gap is discoverable from the ledger, not only from the log line
+    assert record["event_write_failed"] is True
+    assert "event write failed after ledger write" in caplog.text
+    # an event the immutable log lacks is never published
+    assert bus.published == []
+    assert await platform.store.get("events", result.emitted_event_ids[0]) is None
 
 
 async def test_publish_happens_after_the_ledger_write(gateway, platform, bus):

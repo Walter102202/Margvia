@@ -7,7 +7,9 @@ Preconditions (section 17 table "Within price-change and margin limits"):
   goal-specific price-change and margin limits are enforced upstream by the
   policy gate, PRD section 16.3, which runs before any tool call).
 
-Mutates ``products/{product_id}`` and emits ``product.price_changed``.
+Mutates ``products/{product_id}`` and emits ``product.price_changed``. The
+inverse operation restores ``price`` only, so fields other actors legitimately
+change before a late rollback (``discount_pct``, ``unit_cost``) survive it.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -52,7 +54,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(PRODUCTS, product_id, product),
+            restore_operation(PRODUCTS, product_id, {"price": old_price}),
             note=f"restore price of {params.sku} to {old_price}",
         ),
         events=[

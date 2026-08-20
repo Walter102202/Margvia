@@ -1,5 +1,7 @@
 """Happy path + precondition failures for the campaign tools."""
 
+from margvia_tools.compensation import AT_ROLLBACK_TIME
+
 from .conftest import make_request
 
 
@@ -28,8 +30,9 @@ async def test_create_campaign_happy_path(gateway, platform, bus):
     assert payload["event_type"] == "campaign.started"
     assert payload["payload"]["campaign_id"] == campaign_id
 
+    # field-scoped inverse: a pause, with paused_at stamped at rollback time
     restore = result.rollback_payload["operations"][0]["restore"]
-    assert restore["status"] == "paused"
+    assert restore == {"status": "paused", "paused_at": AT_ROLLBACK_TIME}
 
 
 async def test_create_campaign_targeting_bundle(gateway, platform):
@@ -84,8 +87,9 @@ async def test_pause_campaign_happy_path(gateway, platform, bus):
     assert stored["status"] == "paused"
     assert stored["paused_at"] is not None
     assert bus.published[0][1]["event_type"] == "campaign.paused"
+    # field-scoped inverse: exactly the two fields the pause changed
     restore = result.rollback_payload["operations"][0]["restore"]
-    assert restore["status"] == "active"
+    assert restore == {"status": "active", "paused_at": None}
 
 
 async def test_pause_campaign_not_active_fails(gateway, platform):

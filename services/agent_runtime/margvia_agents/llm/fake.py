@@ -335,16 +335,30 @@ def _storefront(context: dict[str, Any]) -> dict[str, Any]:
     return dict(context.get("storefront") or {})
 
 
+#: Proposal-only parameter keys per tool, mirrored from the runner's
+#: ``POLICY_ONLY_PRICE_KEYS``: they exist for the deterministic policy gate and
+#: are stripped before execution, so a ledger record never carries them.
+_POLICY_ONLY_PARAMETER_KEYS: Final[dict[str, frozenset[str]]] = {
+    "update_product_price": frozenset({"old_price", "price_pct_change"}),
+}
+
+
 def _step_fingerprint(tool: Any, parameters: Any) -> str:
     """Identity of one tool call.
 
     Unset optional parameters are dropped so a proposal matches the ledger
     record of the same call, where the typed parameter model has filled its
-    optional fields with ``None``.
+    optional fields with ``None``. Policy-only keys are dropped for the same
+    reason: a price proposal carries a model-authored ``old_price`` that the
+    runner strips before execution, so keeping it would make the proposal's
+    fingerprint unmatchable against the rolled-back ledger record (PRD 9.5).
     """
+    policy_only = _POLICY_ONLY_PARAMETER_KEYS.get(str(tool), frozenset())
     if isinstance(parameters, Mapping):
         parameters = {
-            key: value for key, value in parameters.items() if value is not None
+            key: value
+            for key, value in parameters.items()
+            if value is not None and key not in policy_only
         }
     return f"{tool}:{json.dumps(parameters, sort_keys=True, default=str)}"
 

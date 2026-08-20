@@ -9,6 +9,7 @@ successful action.
 
 from .catalog import TOOL_CATALOG, ToolSpec, get_tool
 from .compensation import (
+    AT_ROLLBACK_TIME,
     build_rollback_payload,
     compensation_idempotency_key,
     restore_operation,
@@ -50,6 +51,7 @@ from .tools.common import ApplyInput, ApplyOutput, EventDraft, PreconditionError
 
 __all__ = [
     "ACTIONS_COLLECTION",
+    "AT_ROLLBACK_TIME",
     "COMPENSATION_ACTOR",
     "ERROR_INVALID_PARAMETERS",
     "ERROR_PRECONDITION_FAILED",

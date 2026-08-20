@@ -185,13 +185,13 @@ Each package/service has `pyproject.toml` (hatchling, flat layout) + `tests/`. A
 
 ## Phase 0 — Workspace bootstrap (inline, no subagents)
 
-- [ ] Root `pyproject.toml` (uv workspace, members `packages/*`, `services/*`; dev deps: pytest, pytest-asyncio, ruff, httpx).
-- [ ] Per-package/service `pyproject.toml` ×13 with pinned deps (pydantic>=2.8, pydantic-settings, fastapi, uvicorn, httpx, numpy, google-adk==2.7.1, opentelemetry-sdk, opentelemetry-exporter-otlp, opentelemetry-exporter-gcp-trace, google-cloud-firestore, google-cloud-pubsub, google-cloud-tasks) and workspace-source cross-deps.
-- [ ] `pytest.ini` (`asyncio_mode = auto`), `ruff.toml` (line-length 100, target py313), `.gitignore`, `.env.example`.
-- [ ] `uv sync --all-packages` → lockfile.
-- [ ] `pnpm create next-app apps/web` (TS, Tailwind, App Router, ESLint) + `swr` dep.
-- [ ] Placeholder `__init__.py` per package so imports resolve before agents fill them.
-- [ ] Commit: `chore: bootstrap uv workspace, package skeletons and Next.js app`.
+- [x] Root `pyproject.toml` (uv workspace, members `packages/*`, `services/*`; dev deps: pytest, pytest-asyncio, ruff, httpx).
+- [x] Per-package/service `pyproject.toml` ×13 with pinned deps (pydantic>=2.8, pydantic-settings, fastapi, uvicorn, httpx, numpy, google-adk==2.7.1, opentelemetry-sdk, opentelemetry-exporter-otlp, opentelemetry-exporter-gcp-trace, google-cloud-firestore, google-cloud-pubsub, google-cloud-tasks) and workspace-source cross-deps.
+- [x] `pytest.ini` (`asyncio_mode = auto`), `ruff.toml` (line-length 100, target py313), `.gitignore`, `.env.example`.
+- [x] `uv sync --all-packages` → lockfile.
+- [x] `pnpm create next-app apps/web` (TS, Tailwind, App Router, ESLint) + `swr` dep.
+- [x] Placeholder `__init__.py` per package so imports resolve before agents fill them.
+- [x] Commit: `chore: bootstrap uv workspace, package skeletons and Next.js app`.
 
 ## Phase 1 — Foundation packages (Workflow WF1, 5 parallel agents)
 
@@ -406,9 +406,9 @@ Phase 5 gate: `uv run pytest` fully green at root. Commit.
 
 ## Phase 7 — Adversarial review & acceptance audit (WF7)
 
-- [ ] Review agents (correctness, PRD-acceptance §25/§27, security §26, traceability §24.9) sweep the diff; findings verified adversarially; confirmed issues fixed.
-- [ ] Run full battery: `uv run pytest`, `uv run ruff check .`, `pnpm --dir apps/web build`, `terraform validate`.
-- [ ] Final commit.
+- [x] Review agents (correctness, PRD-acceptance §25/§27, security §26, traceability §24.9) sweep the diff; findings verified adversarially; confirmed issues fixed.
+- [x] Run full battery: `uv run pytest`, `uv run ruff check .`, `pnpm --dir apps/web build`, `terraform validate`.
+- [x] Final commit.
 
 ## What remains GCP-only (by design)
 

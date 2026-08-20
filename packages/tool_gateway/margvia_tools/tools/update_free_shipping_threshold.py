@@ -5,7 +5,9 @@ lies inside the store's ``shipping_threshold_range`` (``{min, max}`` on the
 store document; defaults to ``0.0 .. 500.0`` when absent).
 
 Mutates ``stores/{store_id}`` (``storefront.free_shipping_threshold``) and
-emits ``storefront.layout_changed``.
+emits ``storefront.layout_changed``. The inverse operation restores
+``storefront.free_shipping_threshold`` only — restore dicts merge recursively,
+so sibling storefront keys other tools own survive a late rollback.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -57,7 +59,9 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(STORES, inp.store_id, store_doc),
+            restore_operation(
+                STORES, inp.store_id, {"storefront": {"free_shipping_threshold": previous}}
+            ),
             note=f"restore free-shipping threshold to {previous!r}",
         ),
         events=[

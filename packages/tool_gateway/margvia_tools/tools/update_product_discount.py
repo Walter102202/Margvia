@@ -8,7 +8,9 @@ Preconditions (section 17 table "Within discount and margin limits"):
   limits are enforced upstream by the policy gate, PRD section 16.3).
 
 Mutates ``products/{product_id}`` and emits ``product.price_changed`` (the
-effective selling price changed).
+effective selling price changed). The inverse operation restores
+``discount_pct`` only, so fields other actors legitimately change before a
+late rollback (``price``, ``unit_cost``) survive it.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -57,7 +59,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(PRODUCTS, product_id, product),
+            restore_operation(PRODUCTS, product_id, {"discount_pct": old_discount}),
             note=f"restore discount of {params.sku} to {old_discount}",
         ),
         events=[

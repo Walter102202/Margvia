@@ -10,7 +10,7 @@ here calls a model.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -266,6 +266,18 @@ async def load_run_context(
         doc_priority = int(doc.get("priority", 7))
         if own_priority is None or doc_priority < own_priority:
             locked.update(str(item) for item in doc.get("locked_entity_ids") or [])
+    # Gate rule 8 matches step parameters against these ids as plain strings,
+    # but incidents lock SKUs while placement tools name product_ids. Expand
+    # every locked id with its catalog alias so a strategic or review run
+    # cannot stomp an active incident's remedy by naming the entity through
+    # the other identifier (PRD 16.3 rule 8).
+    if locked:
+        for entry in catalog:
+            aliases = {
+                str(value) for value in (entry.get("sku"), entry.get("product_id")) if value
+            }
+            if aliases & locked:
+                locked.update(aliases)
 
     # Remaining marketing budget: hard cap minus observed spend (snapshot aggregate).
     remaining = Decimal(str(goal.hard_constraints.maximum_marketing_spend)) - Decimal(
@@ -464,6 +476,24 @@ def project_evidence(evidence: Mapping[str, Any]) -> dict[str, Any]:
     return projected
 
 
+#: Placeholder emitted in place of an entity id that is not identifier-shaped.
+_ENTITY_ID_PLACEHOLDER = "unrecognized_entity_id"
+
+
+def project_entity_ids(entity_ids: Iterable[Any]) -> list[str]:
+    """Project entity ids onto the identifier shape agents may see.
+
+    Entity ids name SKUs, products, bundles, campaigns and stores — and SKU
+    strings originate on the same public, unauthenticated commerce endpoints as
+    the evidence ``project_evidence`` filters (an order item's free-text sku
+    flows through the signal worker into ``signal.entity_ids`` verbatim, PRD 26
+    / PRD 31). Any id that is not an identifier-like token is replaced with a
+    placeholder, so this projection guards only what enters a prompt; the raw
+    ids on :class:`RunContext` keep serving locks, queries and tool parameters.
+    """
+    return [_token_or_none(item) or _ENTITY_ID_PLACEHOLDER for item in entity_ids]
+
+
 def _signal_context(ctx: RunContext) -> dict[str, Any] | None:
     if ctx.signal is None:
         return None
@@ -472,7 +502,7 @@ def _signal_context(ctx: RunContext) -> dict[str, Any] | None:
         "signal_id": signal.signal_id,
         "type": signal.type,
         "severity": signal.severity.value,
-        "entity_ids": list(signal.entity_ids),
+        "entity_ids": project_entity_ids(signal.entity_ids),
         "evidence": project_evidence(signal.evidence),
         "goal_impact": dict(signal.goal_impact),
         "eligible_actions": list(signal.eligible_actions),
@@ -503,7 +533,7 @@ def director_context(ctx: RunContext, trigger_type: str) -> dict[str, Any]:
         "signal": _signal_context(ctx),
         "snapshot": _snapshot_context(ctx),
         "open_incident_count": ctx.open_incident_count,
-        "locked_entity_ids": sorted(ctx.locked_entity_ids),
+        "locked_entity_ids": project_entity_ids(sorted(ctx.locked_entity_ids)),
         "prior_actions": ctx.prior_actions,
     }
 
@@ -526,7 +556,7 @@ def planner_context(
         "signal": signal_block,
         "eligible_actions": eligible,
         "allowed_actions": list(goal.allowed_actions),
-        "locked_entity_ids": sorted(ctx.locked_entity_ids),
+        "locked_entity_ids": project_entity_ids(sorted(ctx.locked_entity_ids)),
         "constraints": {
             "minimum_gross_margin_pct": goal.hard_constraints.minimum_gross_margin_pct,
             "remaining_budget": float(ctx.remaining_budget),
@@ -567,5 +597,5 @@ def auditor_context(
     """RiskAuditor context: ONLY policy-passing plans (structural, PRD 15.2)."""
     return {
         "plans": plans,
-        "locked_entity_ids": sorted(ctx.locked_entity_ids),
+        "locked_entity_ids": project_entity_ids(sorted(ctx.locked_entity_ids)),
     }

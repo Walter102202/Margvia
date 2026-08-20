@@ -62,9 +62,19 @@ async def test_update_price_rollback_payload_restores_before_values(gateway):
     op = operations[0]
     assert op["collection"] == "products"
     assert op["doc_id"] == "p_shampoo"
-    assert op["restore"]["price"] == 15.0
-    assert "_version" not in op["restore"]
-    assert "_updated_at" not in op["restore"]
+    # field-scoped: exactly the field the tool changed, nothing else
+    assert op["restore"] == {"price": 15.0}
+
+
+async def test_update_discount_rollback_payload_names_only_the_discount(gateway):
+    req = make_request(
+        "update_product_discount", {"sku": "SKU-SHAMPOO", "discount_pct": 0.2}
+    )
+    result = await gateway.execute(req)
+    op = result.rollback_payload["operations"][0]
+    assert op["collection"] == "products"
+    assert op["doc_id"] == "p_shampoo"
+    assert op["restore"] == {"discount_pct": 0.0}
 
 
 async def test_update_discount_happy_path(gateway, platform, bus):

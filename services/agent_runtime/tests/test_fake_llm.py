@@ -256,6 +256,56 @@ def test_planner_never_re_issues_a_rolled_back_step() -> None:
     assert {tool for tool, _ in steps} == {"set_featured_product"}
 
 
+def test_planner_suppresses_a_rolled_back_price_step_despite_old_price() -> None:
+    """The runner strips ``old_price`` before execution, so the rolled-back
+    ledger record never carries it; suppression must match on sku+new_price
+    alone or the replan re-issues the exact reversed price change (PRD 9.5)."""
+    context = {
+        "signal": {
+            "type": "inventory_plan_at_risk",
+            "entity_ids": ["SKU-A"],
+            "evidence": {"resolve_threshold": 0.40},
+        },
+        "eligible_actions": ["update_product_price", "set_featured_product"],
+        "catalog": [
+            {"product_id": "p_a", "sku": "SKU-A", "price": 10.0, "available": 5, "velocity": 4},
+            {"product_id": "p_b", "sku": "SKU-B", "price": 12.0, "available": 90, "velocity": 2},
+        ],
+        "storefront": {"featured_ids": [], "featured_product_id": None},
+        "include_no_action": True,
+        "constraints": {},
+    }
+    baseline = CandidatePlanSet.model_validate(
+        generate_stage_output("ActionPlanner", context)
+    )
+    price = next(
+        parameters for tool, parameters in _steps(baseline) if tool == "update_product_price"
+    )
+    assert "old_price" in price, "the proposal carries the policy-only key"
+    # The ledger record of the rolled-back call: typed params, old_price stripped.
+    ledger_parameters = {"sku": price["sku"], "new_price": price["new_price"]}
+    for rolled_back in (
+        ledger_parameters,
+        # A stale model-authored old_price must not defeat the match either.
+        dict(ledger_parameters, old_price=price["old_price"] + 1.0),
+    ):
+        replan = CandidatePlanSet.model_validate(
+            generate_stage_output(
+                "ActionPlanner",
+                dict(
+                    context,
+                    rolled_back_steps=[
+                        {"tool": "update_product_price", "parameters": rolled_back}
+                    ],
+                ),
+            )
+        )
+        steps = _steps(replan)
+        assert all(tool != "update_product_price" for tool, _ in steps)
+        assert steps, "a genuinely different alternative is still proposed"
+        assert {tool for tool, _ in steps} == {"set_featured_product"}
+
+
 def test_planner_includes_no_action_even_when_nothing_is_eligible() -> None:
     context = {
         "signal": {"type": "conversion_drop_detected", "entity_ids": [], "evidence": {}},

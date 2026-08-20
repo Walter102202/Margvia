@@ -441,6 +441,7 @@ class VerificationEngine:
                     incident_id=verification.incident_id,
                     correlation_id=verification.correlation_id,
                     root_trigger_id=verification.root_trigger_id,
+                    attempt=1,
                 )
                 recorder.record_stage("VerificationExtended")
                 return
@@ -528,7 +529,16 @@ class VerificationEngine:
             ref_id=verification.verification_run_id,
         )
         recorder.record_stage("ReplanTriggered")
-        await self._run_engine.run(trigger)
+        # The replan is its OWN bounded run and must open its own trace linked
+        # by ids (PRD 24.3): sever the ambient context so its spans do not
+        # nest inside this verification's trace.
+        from opentelemetry import context as otel_context
+
+        token = otel_context.attach(otel_context.Context())
+        try:
+            await self._run_engine.run(trigger)
+        finally:
+            otel_context.detach(token)
 
     async def _rollback(
         self, incident: Incident | None, action_ids: list[str], recorder: RunRecorder
@@ -547,7 +557,11 @@ class VerificationEngine:
                 result = await self._run_engine.post_rollback(
                     action_id, "verifier", recorder.workflow_run_id
                 )
-                recorder.record_tool_calls(1)
+                # A SKIPPED_IDEMPOTENT replay made no commerce mutation, so it
+                # must not count as a tool call (PRD 27: the run summary's
+                # count reconciles against the action ledger).
+                if result.get("status") != "SKIPPED_IDEMPOTENT":
+                    recorder.record_tool_calls(1)
                 if result.get("status") == "FAILED":
                     recorder.record_error(f"rollback of {action_id} failed")
                     ok = False

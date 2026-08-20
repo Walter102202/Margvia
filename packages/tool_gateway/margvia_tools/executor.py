@@ -16,11 +16,13 @@ Execution pipeline per tool call (PRD section 17):
    the events to the immutable ``events`` log and publish them on
    ``settings.topic_commerce_events`` with ``envelope_attributes`` merged with
    the active trace context (``attrs_inject``). Event persistence/publication
-   is best-effort and logged on failure: a bus outage must never leave an
-   applied mutation without its ledger row (PRD section 25 item 15). The
-   ledger row's ``generated_event_ids`` therefore names events whose publish
-   may have failed — the correct trade, since the audit row is the artifact
-   that must never go missing;
+   never fails the call: a bus outage must never leave an applied mutation
+   without its ledger row (PRD section 25 item 15). A lost publish is
+   log-only — the event survives in the ``events`` log for reconciliation —
+   but a failed events-log append leaves ids in ``generated_event_ids`` that
+   exist nowhere, so that gap is additionally recorded on the ledger row
+   itself (``event_write_failed: true``) to stay discoverable; an event that
+   missed the log is never published (the log is the audit authority);
 8. everything wrapped in ``business_span("tool.execute", ids)``.
 
 Idempotency: the ``actions`` collection is queried by ``idempotency_key``; a
@@ -310,11 +312,32 @@ class ToolGateway:
                 ACTIONS_COLLECTION, req.action_id, record.model_dump(mode="json")
             )
 
+            # Neither failure below may raise: the mutation is applied and its
+            # ledger row written, so the call must still report its result. A
+            # failed events-log append is worse than a failed publish (the ids
+            # in generated_event_ids would reference events existing nowhere),
+            # so that gap is marked on the ledger row to stay discoverable.
+            event_write_failed = False
             for event in emitted_events:
                 try:
-                    await self._persist_and_publish(event)
+                    doc = await self._persist_event(event)
+                except Exception:
+                    event_write_failed = True
+                    logger.exception("event write failed after ledger write")
+                    continue  # never publish an event the immutable log lacks
+                try:
+                    await self._publish_event(event, doc)
                 except Exception:
                     logger.exception("event publish failed after ledger write")
+            if event_write_failed:
+                try:
+                    await self._store.patch(
+                        ACTIONS_COLLECTION, req.action_id, {"event_write_failed": True}
+                    )
+                except Exception:
+                    logger.exception(
+                        "could not mark event_write_failed on action %s", req.action_id
+                    )
 
             result = ToolCallResult(
                 status=status,
@@ -505,7 +528,7 @@ class ToolGateway:
                 {"action_id": params.action_id},
             )
 
-        results = await apply_restore_operations(self._store, operations)
+        results = await apply_restore_operations(self._store, self._clock, operations)
         before_state = {
             f"{r.collection}/{r.doc_id}": (r.before or {}) for r in results
         }
@@ -591,9 +614,13 @@ class ToolGateway:
             occurred_at=self._clock.now(),
         )
 
-    async def _persist_and_publish(self, event: RawEvent) -> None:
-        """Append the event to the immutable log, then publish it on the bus."""
+    async def _persist_event(self, event: RawEvent) -> dict:
+        """Append the event to the immutable log; returns the stored document."""
         doc = event.model_dump(mode="json")
         await self._store.put(EVENTS_COLLECTION, event.event_id, doc)
+        return doc
+
+    async def _publish_event(self, event: RawEvent, doc: dict) -> None:
+        """Publish an already-persisted event on the commerce-events topic."""
         attributes = attrs_inject(envelope_attributes(event))
         await self._bus.publish(self._settings.topic_commerce_events, doc, attributes)

@@ -148,6 +148,18 @@ Locally, the model backend is `margvia_agents.llm.fake.FakeGeminiLlm` — a real
 - It is **not** intelligence. It exists so the deterministic 95% of the system (detectors, simulation, policy, tools, verification, traceability) is testable and demo-able without credentials, and so agent evals have a stable baseline.
 - The switch is `MARGVIA_MODEL_BACKEND=vertex` (`margvia_agents.llm.factory.get_model`): agents then receive the model string `gemini-3.7-flash` and ADK's google-genai client calls Vertex AI (via `GOOGLE_GENAI_USE_VERTEXAI=1` + project/location). Zero code changes; the real-model behavior is validated on GCP-connection day (see the runbook).
 
+### The placement demand model (seed-enabled simulator flags)
+
+The legacy simulator minted demand on placement (featuring multiplied a SKU's demand; de-featuring changed nothing), which let a PRD §14.1 "reduce exposure" mitigation pass the gate while doing nothing measurable. Four seed-enabled `SimulationConfig` flags replace that with an attention economy:
+
+- `placement_demand_reallocation` — featuring SHIFTS attention: a promoted SKU's uplift is drawn pro-rata from the other SKUs, a de-featured SKU releases the uplift its placement was holding. The current layout holders come from the live storefront doc (`load_run_context` copies them into the sim config).
+- `placement_reallocation_share` (seed: 0.7) — the shifted share; the rest is net-new visibility demand that appears with a placement and evaporates with it.
+- Released demand only flows to SKUs with inventory headroom — shoppers redirected toward an out-of-stock item cannot buy it.
+- `inventory_capped_revenue` — a SKU's standalone channel earns at most what its available units can serve, so diverting demand an at-risk SKU could never have served stops being modeled as revenue loss. This is what makes the §14.1 mitigation *win* the ranking honestly.
+- `placement_conversion_recovery_share` (seed: 0.35) — one real rotation of a stale featured block recovers part of a depressed conversion's shortfall (in baseline orders/day), consumed as it is recovered.
+
+Rule 4 of the policy gate pairs with this: strict stockout improvement is demanded exactly for the SKUs the incident being planned is about; other SKUs only need "not worse", with a 0.01 tolerance for the 500-draw Monte Carlo estimator's noise.
+
 ### Ranking: a documented deviation from PRD §16.4
 
 PRD §16.4 lists three score terms (revenue × confidence, weighted downside, per-step action cost). The implemented `rank_plans` (`packages/policy_engine/margvia_policy/ranking.py`) adds a fourth, deliberately asymmetric spend term:

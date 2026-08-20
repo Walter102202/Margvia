@@ -8,7 +8,13 @@ The tool merges the stored ``restore`` fields back through the optimistic-
 concurrency ``patch``. The merge is field-scoped on purpose: a restore payload
 names only the fields the action itself changed, so state that legitimately
 moved on afterwards (accrued campaign ``spend``, for instance) survives the
-rollback instead of being clobbered by a stale whole-document snapshot. It
+rollback instead of being clobbered by a stale whole-document snapshot. Dict
+values merge recursively against the document read at rollback time — the
+store's ``patch`` replaces top-level values wholesale, so without the pre-merge
+a payload naming one ``storefront`` key would erase its siblings. A field
+valued :data:`margvia_tools.compensation.AT_ROLLBACK_TIME` is stamped with the
+executing clock's ``now()``, so timestamps like ``paused_at`` reflect when the
+rollback ran rather than when the payload was built. It
 is executed by :class:`margvia_tools.executor.ToolGateway` both for manual
 rollbacks (``rollback_action``) and for automatic plan compensation; each
 execution produces its own action-ledger record and span (PRD section 17
@@ -27,8 +33,9 @@ Emitted child events depend on the restored collection:
 from dataclasses import dataclass
 from typing import Any
 
-from margvia_platform.ports import DocumentStore
+from margvia_platform.ports import Clock, DocumentStore
 
+from ..compensation import AT_ROLLBACK_TIME
 from .common import doc_version
 
 _RESTORE_EVENT_TYPES: dict[str, str] = {
@@ -63,25 +70,56 @@ class RestoreResult:
     resource_version: int
 
 
+def _stamp_rollback_time(value: Any, now_iso: str) -> Any:
+    """Replace every :data:`AT_ROLLBACK_TIME` sentinel with the execution timestamp."""
+    if value == AT_ROLLBACK_TIME:
+        return now_iso
+    if isinstance(value, dict):
+        return {key: _stamp_rollback_time(item, now_iso) for key, item in value.items()}
+    return value
+
+
+def _merge_restore(current: Any, restore: Any) -> Any:
+    """Merge one restore value over the document's current value.
+
+    Dicts merge recursively (keys the payload omits keep their current value —
+    the field-scoped contract, applied to nested sections like ``storefront``);
+    any other value replaces the current one outright.
+    """
+    if isinstance(restore, dict) and isinstance(current, dict):
+        merged = dict(current)
+        for key, value in restore.items():
+            merged[key] = _merge_restore(current.get(key), value)
+        return merged
+    return restore
+
+
 async def apply_restore_operations(
-    store: DocumentStore, operations: list[dict[str, Any]]
+    store: DocumentStore, clock: Clock, operations: list[dict[str, Any]]
 ) -> list[RestoreResult]:
     """Merge every ``restore`` payload back, returning before/after per operation.
 
     ``patch`` (not ``put``) so fields absent from the payload keep their current
     values; a restore payload is the inverse of what the action changed, not a
-    snapshot of the whole document. Each write asserts the version read
-    immediately before it, so a change racing this loop surfaces as
-    :class:`margvia_platform.ports.VersionConflictError`.
+    snapshot of the whole document. Nested dicts are pre-merged against the
+    document read here (the store's ``patch`` only merges top-level keys) and
+    :data:`AT_ROLLBACK_TIME` sentinels are stamped with ``clock.now()``. Each
+    write asserts the version read immediately before it, so a change racing
+    this loop surfaces as :class:`margvia_platform.ports.VersionConflictError`.
     """
+    now_iso = clock.now().isoformat()
     results: list[RestoreResult] = []
     for operation in operations:
         collection = str(operation["collection"])
         doc_id = str(operation["doc_id"])
-        restore = dict(operation["restore"])
+        restore = _stamp_rollback_time(dict(operation["restore"]), now_iso)
         current = await store.get(collection, doc_id)
+        fields = {
+            key: _merge_restore((current or {}).get(key), value)
+            for key, value in restore.items()
+        }
         version = await store.patch(
-            collection, doc_id, restore, expected_version=doc_version(current)
+            collection, doc_id, fields, expected_version=doc_version(current)
         )
         after = await store.get(collection, doc_id) or restore
         results.append(

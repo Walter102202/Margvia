@@ -118,17 +118,65 @@ async def test_redelivered_message_does_not_rerun_the_workflow(
     assert incident["workflow_run_ids"] == [first.json()["workflow_run_id"]]
 
 
-async def test_distinct_message_ids_each_run(
+async def test_distinct_signals_each_run(
     client: httpx.AsyncClient, platform: Platform
 ) -> None:
-    """The guard keys on messageId only: genuinely new deliveries still run."""
-    for message_id in ("1111111111111111", "2222222222222222"):
-        envelope = push_envelope(signal_trigger_payload())
+    """Genuinely different business triggers still run, whatever the messageId."""
+    for index, message_id in enumerate(("1111111111111111", "2222222222222222")):
+        payload = signal_trigger_payload()
+        payload["signal_id"] = f"sig_distinct{index:07d}"
+        envelope = push_envelope(payload)
         envelope["message"]["messageId"] = message_id
         response = await client.post("/internal/agent-runs/push", json=envelope, headers=AUTH)
         assert response.status_code == 200
         assert "duplicate" not in response.json()
     assert len(await platform.store.query("agent_runs")) == 2
+
+
+async def test_publisher_retry_same_signal_new_message_id_is_suppressed(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    """A publisher retry after a lost ack re-publishes the SAME signal under a
+    NEW messageId; a messageId-keyed guard cannot see it, the business-id key
+    can (PRD 26 Reliability)."""
+    first_envelope = push_envelope(signal_trigger_payload())
+    first_envelope["message"]["messageId"] = "aaaaaaaaaaaaaaaa"
+    second_envelope = push_envelope(signal_trigger_payload())
+    second_envelope["message"]["messageId"] = "bbbbbbbbbbbbbbbb"
+
+    first = await client.post("/internal/agent-runs/push", json=first_envelope, headers=AUTH)
+    second = await client.post("/internal/agent-runs/push", json=second_envelope, headers=AUTH)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert second.json()["duplicate"] is True
+    assert second.json()["workflow_run_id"] == first.json()["workflow_run_id"]
+    assert len(await platform.store.query("agent_runs")) == 1
+
+
+async def test_redelivery_of_a_live_in_progress_claim_is_not_acked(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    """A 2xx to a redelivery while the winner is still IN_PROGRESS would ACK
+    the message away; if the winning instance then dies, the trigger is lost
+    forever. The redelivery must get 503 so the transport keeps retrying."""
+    payload = signal_trigger_payload()
+    claim_key = f"signal:{payload['signal_id']}"
+    await platform.store.put(
+        "agent_run_deliveries",
+        claim_key,
+        {
+            "claim_key": claim_key,
+            "claim_status": "IN_PROGRESS",
+            "claimed_at": platform.clock.now().isoformat(),
+        },
+    )
+    envelope = push_envelope(payload)
+    envelope["message"]["messageId"] = "cccccccccccccccc"
+    response = await client.post("/internal/agent-runs/push", json=envelope, headers=AUTH)
+    assert response.status_code == 503
+    assert response.json()["duplicate"] is True
+    assert await platform.store.query("agent_runs") == []
 
 
 async def test_envelope_without_message_id_is_never_deduplicated(
@@ -164,7 +212,8 @@ async def test_failed_delivery_releases_the_claim_for_the_retry(
 
     with pytest.raises(RuntimeError):
         await client.post("/internal/agent-runs/push", json=envelope, headers=AUTH)
-    marker = await platform.store.get("agent_run_deliveries", "3333333333333333")
+    claim_key = f"signal:{signal_trigger_payload()['signal_id']}"
+    marker = await platform.store.get("agent_run_deliveries", claim_key)
     assert marker["claim_status"] == "FAILED"
 
     retry = await client.post("/internal/agent-runs/push", json=envelope, headers=AUTH)

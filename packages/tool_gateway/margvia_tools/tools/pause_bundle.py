@@ -4,7 +4,8 @@ Precondition (section 17 table): the bundle exists and is currently active.
 
 Mutates ``bundles/{bundle_id}`` (``status -> "paused"``) and emits
 ``storefront.layout_changed``. The inverse operation restores the previous
-(active) bundle document.
+(active) ``status`` only, so fields other actions legitimately change before
+a late rollback survive it.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -44,7 +45,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(BUNDLES, params.bundle_id, bundle),
+            restore_operation(BUNDLES, params.bundle_id, {"status": bundle["status"]}),
             note=f"reactivate bundle {params.bundle_id}",
         ),
         events=[

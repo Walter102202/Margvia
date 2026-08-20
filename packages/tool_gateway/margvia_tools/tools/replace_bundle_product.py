@@ -6,7 +6,9 @@ Preconditions (section 17 table "Substitute valid and stocked"):
 - ``new_sku`` is not already part of the bundle;
 - the substitute product exists, is active and has available stock (> 0).
 
-Mutates ``bundles/{bundle_id}`` and emits ``storefront.layout_changed``.
+Mutates ``bundles/{bundle_id}`` and emits ``storefront.layout_changed``. The
+inverse operation restores ``product_skus`` only, so fields other actions
+legitimately change before a late rollback survive it.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -74,7 +76,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(BUNDLES, params.bundle_id, bundle),
+            restore_operation(BUNDLES, params.bundle_id, {"product_skus": skus}),
             note=f"restore {params.old_sku} in bundle {params.bundle_id}",
         ),
         events=[

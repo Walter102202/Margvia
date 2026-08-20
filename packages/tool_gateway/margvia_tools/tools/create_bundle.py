@@ -7,9 +7,11 @@ Preconditions (section 17 table "Valid products, stock and margin"):
 - ``bundle_price >= sum(unit_cost)`` of the components (non-negative margin).
 
 Creates ``bundles/{bundle_id}`` (shape: :class:`margvia_domain.entities.Bundle`)
-and emits ``storefront.layout_changed``. The inverse operation restores the
-created bundle with ``status: "paused"`` (there is no delete tool; pausing is
-the PRD section 17 reversal for creations).
+and emits ``storefront.layout_changed``. The inverse operation pauses the
+created bundle — it restores ``status`` only (there is no delete tool; pausing
+is the PRD section 17 reversal for creations), so fields later actions
+legitimately changed (a ``replace_bundle_product`` component swap, for
+instance) survive the rollback.
 """
 
 from margvia_domain.entities import Bundle
@@ -83,7 +85,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(BUNDLES, bundle_id, {**doc, "status": "paused"}),
+            restore_operation(BUNDLES, bundle_id, {"status": "paused"}),
             note=f"pause created bundle {bundle_id}",
         ),
         events=[
