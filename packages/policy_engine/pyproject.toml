@@ -1,0 +1,19 @@
+[project]
+name = "margvia-policy"
+version = "0.1.0"
+description = "Margvia — margvia policy"
+requires-python = ">=3.13"
+dependencies = [
+    "pydantic>=2.8",
+    "margvia-domain",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["margvia_policy"]
+
+[tool.uv.sources]
+margvia-domain = { workspace = true }

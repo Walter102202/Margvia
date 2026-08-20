@@ -1,0 +1,33 @@
+[project]
+name = "margvia-commerce"
+version = "0.1.0"
+description = "Margvia — margvia commerce"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+    "margvia-platform",
+    "margvia-domain",
+    "margvia-events",
+    "margvia-tools",
+    "margvia-obs",
+    "margvia-pricing",
+    "margvia-forecasting",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["margvia_commerce"]
+
+[tool.uv.sources]
+margvia-platform = { workspace = true }
+margvia-domain = { workspace = true }
+margvia-events = { workspace = true }
+margvia-tools = { workspace = true }
+margvia-obs = { workspace = true }
+margvia-pricing = { workspace = true }
+margvia-forecasting = { workspace = true }

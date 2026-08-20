@@ -1,0 +1,49 @@
+[project]
+name = "margvia-workspace"
+version = "0.1.0"
+description = "Margvia — The Autonomous Commerce OS (workspace root)"
+requires-python = ">=3.13"
+dependencies = [
+    "margvia-agents",
+    "margvia-commerce",
+    "margvia-detectors",
+    "margvia-domain",
+    "margvia-events",
+    "margvia-forecasting",
+    "margvia-obs",
+    "margvia-platform",
+    "margvia-policy",
+    "margvia-pricing",
+    "margvia-signals",
+    "margvia-sim",
+    "margvia-tools",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=1.0",
+    "ruff>=0.8",
+    "httpx>=0.27",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*", "services/*"]
+
+[tool.uv.sources]
+margvia-agents = { workspace = true }
+margvia-commerce = { workspace = true }
+margvia-detectors = { workspace = true }
+margvia-domain = { workspace = true }
+margvia-events = { workspace = true }
+margvia-forecasting = { workspace = true }
+margvia-obs = { workspace = true }
+margvia-platform = { workspace = true }
+margvia-policy = { workspace = true }
+margvia-pricing = { workspace = true }
+margvia-signals = { workspace = true }
+margvia-sim = { workspace = true }
+margvia-tools = { workspace = true }
