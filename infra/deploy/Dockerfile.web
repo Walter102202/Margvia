@@ -1,0 +1,58 @@
+# web — Next.js storefront + Merchant Console + Scenario Lab.
+# Build from the REPO ROOT (NEXT_PUBLIC_* is inlined into the client bundle at
+# build time, so the commerce_api URL MUST be passed as a build arg):
+#   docker build -f infra/deploy/Dockerfile.web \
+#     --build-arg NEXT_PUBLIC_API_URL=https://margvia-commerce-api-<project-number>.<region>.run.app \
+#     -t web .
+#
+# Note: apps/web/next.config.ts does not enable `output: "standalone"`, so the
+# runner ships the full node_modules and runs `next start`. Enabling standalone
+# output is a documented GCP-day size optimization (see deploy.md).
+
+# --- Dependencies -------------------------------------------------------------
+FROM node:22-alpine AS deps
+
+RUN corepack enable
+
+WORKDIR /app
+
+COPY apps/web/package.json apps/web/pnpm-lock.yaml apps/web/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+
+# --- Build ---------------------------------------------------------------------
+FROM node:22-alpine AS builder
+
+RUN corepack enable
+
+WORKDIR /app
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY apps/web ./
+
+ARG NEXT_PUBLIC_API_URL=http://localhost:8001
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_TELEMETRY_DISABLED=1
+
+RUN pnpm build
+
+# --- Runtime: non-root `node` user ----------------------------------------------
+FROM node:22-alpine AS runner
+
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=8080
+
+COPY --from=builder --chown=node:node /app/package.json ./package.json
+COPY --from=builder --chown=node:node /app/next.config.ts ./next.config.ts
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder --chown=node:node /app/.next ./.next
+
+USER node
+
+EXPOSE 8080
+
+# `next start` honors the PORT env var (Cloud Run injects it).
+CMD ["./node_modules/.bin/next", "start"]

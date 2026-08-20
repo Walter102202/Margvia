@@ -1,0 +1,31 @@
+# Shared by all four image builds (build context = repo root; Dockerfiles
+# live in infra/deploy and are referenced with -f, so they need no entry).
+
+# VCS / local tooling state
+.git
+.gitignore
+.claude
+
+# Secrets and local env — never bake into an image
+.env
+
+# Python local state (the builder stage re-creates the venv from uv.lock)
+.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/*.pyc
+
+# Tests never ship in images (packages/*/tests, services/*/tests, root tests/)
+**/tests
+
+# Node local state (reinstalled inside the web image)
+apps/web/node_modules
+apps/web/.next
+apps/web/tsconfig.tsbuildinfo
+
+# Not needed inside any image
+docs
+evals
+infra
+*.md

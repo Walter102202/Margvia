@@ -396,6 +396,14 @@ Phase 5 gate: `uv run pytest` fully green at root. Commit.
 ### Task 6.2: Docs + runbook
 **Files:** `README.md` (quickstart local: `uv sync`, `uv run python scripts/dev_all.py`, `pnpm --dir apps/web dev`, run a scenario; test commands; repo map; hackathon checklist §32 status table), `docs/architecture.md` (+ mermaid diagrams: service topology, event flow, ADK graph §15.1, 3-layer observability §24.2), `docs/gcp-connection.md` (**the "solo conectar GCP" runbook**: prerequisites; `gcloud auth`; terraform apply; build/push images; env matrix table — exactly which MARGVIA_* / GOOGLE_* vars flip each port from local→gcp; Vertex smoke test; scheduler activation; Cloud Trace verification; what was already tested locally vs what needs first-time-on-GCP validation), `docs/demo-script.md`, `docs/build-log.md`, `docs/devpost-story.md` (skeleton, facts-only rule §7.10).
 
+## Phase 6.5 — GCP-day code gaps found by the infra agent (fix before/within WF7)
+
+- [ ] (a) `signal_worker` internal auth only accepts the exact `X-Margvia-Internal` header; Pub/Sub push cannot send custom headers. Add gcp-mode bearer acceptance (same conditional `agent_runtime` already has) to its require_internal.
+- [ ] (b) `margvia_platform.factory` never passes `service_account_email` to `CloudTasksQueue`; the Cloud Tasks API requires it for HTTP-target OIDC. Add a settings field (e.g. `tasks_service_account_email: str | None`) threaded through build_platform.
+- [ ] (c) commerce_api's goal-compile proxy sends no Google ID token while agent_runtime ingress is IAM-gated on GCP. Add a gcp-mode id-token client (google.auth fetch, lazy import) to the proxy call path.
+- [ ] (d) Docs reconciliation: `docs/gcp-connection.md` §3–4 described Terraform/Dockerfiles by intent (they did not exist yet); update references to the real files in infra/, and un-flag the evals commands once evals/runner.py lands.
+- [ ] (e) Optional GCP-day optimization noted: apps/web `next.config.ts` lacks `output: "standalone"` (Dockerfile.web ships full node_modules).
+
 ## Phase 7 — Adversarial review & acceptance audit (WF7)
 
 - [ ] Review agents (correctness, PRD-acceptance §25/§27, security §26, traceability §24.9) sweep the diff; findings verified adversarially; confirmed issues fixed.

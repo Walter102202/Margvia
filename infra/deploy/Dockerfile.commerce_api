@@ -1,0 +1,45 @@
+# commerce_api — source-of-truth API, ToolGateway, Scenario Lab engine.
+# Build from the REPO ROOT:
+#   docker build -f infra/deploy/Dockerfile.commerce_api -t commerce-api .
+
+# --- Builder: resolve the uv workspace into a self-contained venv -----------
+FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim AS builder
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=0
+
+WORKDIR /app
+
+# The whole workspace must be present to resolve --package from the lockfile
+# (workspace members are installed editable, pointing at these paths).
+COPY pyproject.toml uv.lock ./
+COPY packages ./packages
+COPY services ./services
+
+RUN uv sync --frozen --no-dev --package margvia-commerce
+
+# --- Runtime: slim image, non-root user --------------------------------------
+FROM python:3.13-slim-bookworm
+
+RUN groupadd --system --gid 1001 margvia \
+    && useradd --system --uid 1001 --gid margvia --home-dir /app margvia
+
+WORKDIR /app
+
+# Venv + editable workspace sources at the same absolute paths as the builder.
+COPY --from=builder --chown=margvia:margvia /app /app
+
+# Scenario Lab definitions + deterministic seed data (PRD section 23).
+COPY --chown=margvia:margvia scenarios ./scenarios
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    MARGVIA_SCENARIOS_DIR=/app/scenarios
+
+USER margvia
+
+EXPOSE 8080
+
+# Cloud Run injects PORT; default to 8080 for local docker runs.
+CMD ["sh", "-c", "exec uvicorn margvia_commerce.app:app --host 0.0.0.0 --port ${PORT:-8080}"]

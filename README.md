@@ -1,0 +1,153 @@
+# Margvia — The Autonomous Commerce OS
+
+**Track:** Taskmaster — All Things Agentic Hackathon · **Model:** Gemini 3.7 Flash via Vertex AI · **Agent framework:** Google ADK
+
+Margvia is a 24/7 agentic commerce operator for small and medium online stores. The merchant defines **one** commercial objective with hard boundaries — for example:
+
+> "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts."
+
+After the merchant confirms that operating contract, Margvia autonomously monitors raw commerce events, detects material risks and opportunities with seven deterministic detectors, plans with a Google ADK agent graph, simulates and policy-gates every candidate plan, executes the best feasible plan through twelve bounded tools, verifies the outcome after an observation window, and maintains, replans or rolls back — recording a complete causal history from root trigger to terminal outcome, including model calls, tokens and estimated model cost.
+
+**The LLM proposes; code controls.** Forecasts, detector decisions, policy checks, tool execution, idempotency and rollback are deterministic. No raw event ever invokes Gemini.
+
+The entire product runs **end-to-end on a laptop with zero GCP credentials**: every cloud dependency (Firestore, Pub/Sub, Cloud Tasks, Vertex AI Gemini, Cloud Trace export) sits behind a typed port with a local adapter. Connecting Google Cloud is a pure configuration step — see [docs/gcp-connection.md](docs/gcp-connection.md).
+
+---
+
+## Local quickstart (no GCP required)
+
+Prerequisites: Python 3.13+, [uv](https://docs.astral.sh/uv/), Node.js + [pnpm](https://pnpm.io/).
+
+```bash
+# 1. Install the Python workspace and the web app
+uv sync --all-packages
+pnpm --dir apps/web install
+
+# 2. Start the three backend services in one process (shared in-memory store)
+uv run python scripts/dev_all.py
+#    commerce_api :8001 | signal_worker :8002 | agent_runtime :8003
+
+# 3. In another terminal, start the web app
+pnpm --dir apps/web dev
+```
+
+Then open **http://localhost:3000/lab** (the Scenario Lab), pick a scenario — e.g. *Unexpected inventory reduction* — press **Reset** (this seeds the store) and **Run**. Watch raw events flow through detector runs, signals, an incident, an ADK agent run, tool executions and verification. Follow the incident into the Merchant Console (http://localhost:3000/console) and browse the live storefront at http://localhost:3000.
+
+Optional sanity check of the committed seed data:
+
+```bash
+uv run python scripts/seed.py     # validates the seed files into an in-memory store
+```
+
+> **Anchor-date note:** the committed 60-day history is anchored at `2026-08-19T00:00:00Z`. For a live demo on a later date, regenerate with `uv run python scenarios/seed_store/generate.py --anchor <ISO-8601>` so baselines (same-weekday velocity, conversion, checkout) stay populated.
+
+### Scenarios
+
+Seven individual scenarios (each proves one detector end-to-end) plus the integrated week:
+
+| Scenario id | Story |
+| --- | --- |
+| `inventory_risk` | Viral demand spike + damaged shipment → projected stockout |
+| `conversion_drop` | Low-intent referral burst drags conversion below baseline |
+| `margin_risk` | Supplier cost increases + stale promo threaten the margin floor |
+| `campaign_failure` | Active campaign's incremental profit turns negative |
+| `bundle_opportunity` | Co-purchase burst pushes shampoo+conditioner affinity past thresholds |
+| `overstock` | Warehouse recount surfaces aged excess stock (days-of-supply > 45) |
+| `checkout_friction` | Carrier rate hike drives shipping-cost abandonment |
+| `weekly_autopilot` | Full seven-day goal: daily reviews, ≥3 material changes, a forced replan, a forced rollback, final report |
+
+## Test, lint and eval commands
+
+```bash
+uv run pytest                          # the full pytest battery (unit + service + scenario tests)
+uv run pytest packages/platform/tests  # one package's tests (same pattern per package/service)
+uv run ruff check .                    # lint
+pnpm --dir apps/web build              # web production build
+uv run python evals/runner.py --backend fake   # agent eval suites (being authored in the parallel evals phase)
+```
+
+Evals also accept `--backend vertex` — that is the GCP-connection-day switch (see the runbook).
+
+## Repository map
+
+```
+margvia/
+├── packages/
+│   ├── platform/        # Settings + ports (DocumentStore, EventBus, TaskQueue, Clock)
+│   │                    #   local adapters (memory/HTTP-push/asyncio) + GCP adapters
+│   │                    #   (Firestore, Pub/Sub, Cloud Tasks), selected purely by env
+│   ├── domain_models/   # GoalContract, Incident state machine, plans, actions, summaries
+│   ├── event_schemas/   # RawEvent envelope + causal identity (correlation/root-trigger IDs)
+│   ├── pricing_catalog/ # Versioned model pricing + deterministic cost estimation
+│   ├── observability/   # OpenTelemetry setup, business spans, W3C propagation, JSON logs
+│   ├── forecasting/     # Pure formulas: demand, stockout Monte Carlo, conversion, affinity
+│   ├── detectors/       # The seven detectors + materiality gate, cooldown, hysteresis
+│   ├── simulator/       # Deterministic per-tool effect models for candidate plans
+│   ├── policy_engine/   # Hard-constraint gate (nine rules) + risk-adjusted ranking
+│   └── tool_gateway/    # The 12 bounded tools, idempotency, action ledger, compensation
+├── services/
+│   ├── commerce_api/    # :8001 — source of truth, §21 API, Scenario Lab engine, tool routes
+│   ├── signal_worker/   # :8002 — event ingestion, state aggregates, detector pipeline
+│   └── agent_runtime/   # :8003 — Google ADK graph, FakeGeminiLlm/Vertex switch, verifier
+├── apps/web/            # Next.js app: storefront (/), Merchant Console (/console), Scenario Lab (/lab)
+├── scenarios/           # seed_store generator + 8 scenario definitions (raw events only)
+├── evals/               # Agent eval suites + runner (authored in the parallel evals phase)
+├── tests/               # Cross-service integration and scenario E2E tests
+├── scripts/             # dev_all.py (single-process local stack), seed.py
+├── infra/               # Terraform + Dockerfiles (authored in the parallel infra phase)
+└── docs/                # Architecture, GCP runbook, demo script, build log, Devpost story
+```
+
+## Architecture
+
+Hexagonal (ports & adapters). Local mode and GCP mode run the **same code path** — the same ADK graph, the same detectors, the same tool gateway — with only the adapters swapped by environment variables. Diagrams (service topology, event flow, ADK graph, three-layer observability) live in **[docs/architecture.md](docs/architecture.md)**.
+
+```
+Raw events → state update → DetectorRun → Signal → Incident
+  → ADK agent run (diagnose → plan → simulate → policy gate → audit → select)
+  → Tool Gateway (bounded, idempotent, reversible) → generated events
+  → Scheduled verification → maintain / replan / rollback → cost summary
+```
+
+## Connecting Google Cloud
+
+Everything GCP-facing is implemented and unit-tested with fakes; connecting a real project is configuration only:
+
+1. Create a project + billing, `gcloud auth application-default login`.
+2. `terraform apply` (infra as code).
+3. Build & push the four images, deploy Cloud Run.
+4. Flip the environment matrix (`MARGVIA_STORE=firestore`, `MARGVIA_BUS=pubsub`, `MARGVIA_MODEL_BACKEND=vertex`, …).
+5. Vertex smoke test + eval suite on `--backend vertex`.
+
+The step-by-step runbook with the exact env flip table is **[docs/gcp-connection.md](docs/gcp-connection.md)**.
+
+## Hackathon submission checklist (PRD §32)
+
+| Item | Status |
+| --- | --- |
+| New repository created during the submission period | ✅ Done |
+| Gemini 3.7 Flash used through Vertex AI | ⏳ Pending GCP connection (model string + Vertex switch wired; local runs use the deterministic FakeGeminiLlm on the same ADK path) |
+| Google ADK used in the agent runtime | ✅ Done (google-adk graph is the real execution path locally too) |
+| Cloud Run deployment works | ⏳ Pending GCP connection (Dockerfiles + Terraform in the parallel infra task) |
+| Firestore / Pub/Sub / Cloud Tasks / Scheduler demonstrated | ⏳ Pending GCP connection (adapters implemented and unit-tested with fakes) |
+| App supports English | ✅ Done (English-only UI, docs and data) |
+| Hosted URL provided | ⏳ Pending GCP connection |
+| Public repository provided, or judge access granted | ⏳ Pending (submission-time step) |
+| README contains local and cloud spin-up instructions | ✅ Done (this file + docs/gcp-connection.md) |
+| Architecture diagram committed, including observability layers | ✅ Done (docs/architecture.md) |
+| Data sources and synthetic data generation documented | ✅ Done (scenarios/seed_store/generate.py, deterministic seed 20260819) |
+| Four-minute maximum public YouTube/Vimeo video | ⏳ Pending (script ready: docs/demo-script.md) |
+| Video shows problem, value proposition, live execution and Google Cloud proof | ⏳ Pending GCP connection |
+| Video or demo shows Cloud Trace, action ledger and cost summary evidence | ⏳ Pending GCP connection (action ledger + cost summaries already visible locally) |
+| Devpost description reflects actual implemented behavior | ⏳ Pending (facts-only skeleton: docs/devpost-story.md) |
+| Submission remains unchanged during judging | ⏳ Pending (submission-time step) |
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md) — topology, event flow, ADK graph, observability layers
+- [docs/gcp-connection.md](docs/gcp-connection.md) — **the** "just connect GCP" runbook
+- [docs/demo-script.md](docs/demo-script.md) — four-minute video script
+- [docs/build-log.md](docs/build-log.md) — honest build log
+- [docs/devpost-story.md](docs/devpost-story.md) — Devpost skeleton (facts-only rule)
+
+All data is synthetic, deterministic-seeded, USD, one store (`demo_store`, 12 personal-care products, 3 categories, 60 days of history). The demo targets apply only to the reproducible synthetic scenario and are not claims about real-world performance.
