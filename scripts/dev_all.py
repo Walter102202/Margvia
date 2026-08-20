@@ -20,7 +20,6 @@ import asyncio
 import logging
 
 import uvicorn
-
 from margvia_platform.factory import build_platform
 from margvia_platform.settings import Settings
 
