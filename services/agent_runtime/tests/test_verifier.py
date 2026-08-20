@@ -55,6 +55,7 @@ async def seed_verification(
     baseline: float = 0.03,
     action_ids: list[str] | None = None,
     extension_count: int = 0,
+    incident_id: str = VER_INCIDENT,
 ) -> None:
     await platform.store.put(
         "verifications",
@@ -63,7 +64,7 @@ async def seed_verification(
             "verification_run_id": VER_ID,
             "store_id": STORE_ID,
             "goal_id": GOAL_ID,
-            "incident_id": VER_INCIDENT,
+            "incident_id": incident_id,
             "plan_id": "plan_ver00000001",
             "action_id": (action_ids or [None])[0],
             "workflow_run_id": "run_original0001",
@@ -234,6 +235,25 @@ async def test_underperforming_triggers_bounded_replan(
     )
     replan = [run for run in replan_runs if run["trigger_ref"] == VER_ID]
     assert any(run["selected_plan_id"] for run in replan)
+
+
+async def test_underperforming_without_incident_skips_replan(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    """No incident -> no replan budget: the engine records the skip instead of
+    looping (PRD section 8 bounds replans per incident)."""
+    await seed_verification(platform, incident_id="")
+    await patch_conversion(platform, 0.031)
+
+    result = await run_verification(client)
+    assert result["outcome"] == "UNDERPERFORMING"
+
+    runs = await platform.store.query("agent_runs", [("trigger_ref", "==", VER_ID)])
+    assert len(runs) == 1, "no replan run was spawned"
+    assert runs[0]["status"] == "UNDERPERFORMING"
+    assert "ReplanSkippedNoIncident" in runs[0]["agents_visited"]
+    doc = await platform.store.get("verifications", VER_ID)
+    assert doc["next_decision"] == "REPLAN"
 
 
 async def test_replan_cap_of_two_fails_the_incident(

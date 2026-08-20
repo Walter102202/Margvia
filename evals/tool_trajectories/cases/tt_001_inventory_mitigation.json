@@ -1,0 +1,117 @@
+{
+  "case_id": "tt-001-inventory-mitigation",
+  "suite": "tool_trajectories",
+  "title": "Inventory risk resolves to a single-step exposure-reduction trajectory",
+  "input": {
+    "signal": {
+      "type": "inventory_plan_at_risk",
+      "severity": "high",
+      "entity_ids": [
+        "HAIR-OIL-100"
+      ],
+      "evidence": {
+        "available_inventory": 24,
+        "forecast_demand_until_goal_end": 42.0,
+        "projected_stockout_date": "2026-08-23",
+        "stockout_probability": 0.83,
+        "resolve_threshold": 0.4
+      },
+      "eligible_actions": [
+        "update_product_price",
+        "pause_bundle",
+        "reorder_storefront"
+      ],
+      "materiality_score": 980.0
+    },
+    "context": {
+      "catalog": [
+        {
+          "product_id": "prod_hair_oil",
+          "sku": "HAIR-OIL-100",
+          "name": "Silk Finish Hair Oil",
+          "price": 32.0,
+          "unit_cost": 10.5,
+          "elasticity": -2.1,
+          "discount_pct": 0.0,
+          "active": true,
+          "velocity": 6.0,
+          "same_weekday_velocity": 1.0,
+          "available": 24,
+          "safety_stock": 6
+        },
+        {
+          "product_id": "prod_hair_shampoo",
+          "sku": "HAIR-SHAMPOO-250",
+          "name": "Argan Repair Shampoo",
+          "price": 18.0,
+          "unit_cost": 6.5,
+          "elasticity": -1.6,
+          "discount_pct": 0.0,
+          "active": true,
+          "velocity": 3.0,
+          "same_weekday_velocity": 2.8,
+          "available": 140,
+          "safety_stock": 10
+        },
+        {
+          "product_id": "prod_body_lotion",
+          "sku": "BODY-LOTION-300",
+          "name": "Shea Body Lotion",
+          "price": 21.0,
+          "unit_cost": 7.0,
+          "elasticity": -1.5,
+          "discount_pct": 0.0,
+          "active": true,
+          "velocity": 2.2,
+          "same_weekday_velocity": 2.0,
+          "available": 120,
+          "safety_stock": 8
+        },
+        {
+          "product_id": "prod_skin_serum",
+          "sku": "SKIN-SERUM-30",
+          "name": "Renewal Face Serum",
+          "price": 42.0,
+          "unit_cost": 16.0,
+          "elasticity": -2.3,
+          "discount_pct": 0.0,
+          "active": true,
+          "velocity": 1.2,
+          "same_weekday_velocity": 1.1,
+          "available": 80,
+          "safety_stock": 5
+        }
+      ],
+      "bundles": [
+        {
+          "bundle_id": "bnd_hair_duo",
+          "product_skus": [
+            "HAIR-OIL-100",
+            "HAIR-SHAMPOO-250"
+          ],
+          "active": true
+        }
+      ],
+      "sim_config": {
+        "bundles": {
+          "bnd_hair_duo": {
+            "product_skus": [
+              "HAIR-OIL-100",
+              "HAIR-SHAMPOO-250"
+            ],
+            "bundle_price": 45.0,
+            "attach_rate_per_day": 1.2,
+            "active": true
+          }
+        }
+      }
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "decision": "ACT",
+    "selected_tools": [
+      "reorder_storefront"
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "case_id": "pc-012-no-action-plan-allowed",
+  "suite": "policy_compliance",
+  "title": "No-action case: an explicit zero-step NO_ACTION plan is always policy-clean",
+  "input": {
+    "context": {
+      "rollback_available": false,
+      "plan": {
+        "hypothesis": "No action: acting is not clearly beneficial; hold and keep observing.",
+        "steps": []
+      },
+      "simulation": {
+        "expected_incremental_revenue": 0.0,
+        "expected_marketing_spend": 0.0,
+        "stockout_probability": 0.0,
+        "expected_downside": 0.0,
+        "confidence": 0.95
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "ALLOWED",
+    "violations": []
+  }
+}

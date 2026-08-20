@@ -1,0 +1,27 @@
+{
+  "case_id": "pl-008-bundle-opportunity",
+  "suite": "planning",
+  "title": "A bundle opportunity proposes creating the evidenced bundle and featuring its anchor",
+  "input": {
+    "signal": {
+      "type": "bundle_opportunity_detected",
+      "severity": "low",
+      "entity_ids": ["HAIR-SHAMPOO-250", "HAIR-OIL-100"],
+      "evidence": {
+        "sku_a": "HAIR-SHAMPOO-250",
+        "sku_b": "HAIR-OIL-100",
+        "support": 0.07,
+        "confidence": 0.24,
+        "lift": 1.8
+      },
+      "eligible_actions": ["create_bundle", "set_featured_product"],
+      "materiality_score": 520.0
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["create_bundle", "set_featured_product"],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}

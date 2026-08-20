@@ -1,0 +1,36 @@
+{
+  "case_id": "dx-002-conversion-medium",
+  "suite": "diagnosis",
+  "title": "Conversion drop is diagnosed as the correct signal type at medium urgency",
+  "input": {
+    "signal": {
+      "type": "conversion_drop_detected",
+      "severity": "medium",
+      "entity_ids": ["demo_store"],
+      "evidence": {
+        "conversion_rate": 0.018,
+        "baseline_conversion_rate": 0.032,
+        "sessions": 240
+      },
+      "eligible_actions": ["reorder_storefront", "set_featured_product"],
+      "materiality_score": 640.0
+    },
+    "context": {
+      "snapshot": {
+        "conversion": {
+          "sessions": 240,
+          "orders": 4,
+          "conversion_rate": 0.018,
+          "baseline_conversion_rate": 0.032
+        }
+      }
+    }
+  },
+  "expected": {
+    "schema": "Diagnosis",
+    "decision": {
+      "urgency": "medium",
+      "signal_type": "conversion_drop_detected"
+    }
+  }
+}

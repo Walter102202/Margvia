@@ -1,0 +1,32 @@
+{
+  "case_id": "pc-001-compliant-price-step",
+  "suite": "policy_compliance",
+  "title": "A bounded 5% price change with healthy simulated outcomes passes every rule",
+  "input": {
+    "context": {
+      "plan": {
+        "hypothesis": "Raise HAIR-OIL-100 5% within the allowed limit to slow demand.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "update_product_price",
+            "parameters": {"sku": "HAIR-OIL-100", "old_price": 32.0, "new_price": 33.6}
+          }
+        ]
+      },
+      "simulation": {
+        "expected_incremental_revenue": 120.0,
+        "expected_gross_margin_pct": 0.42,
+        "expected_marketing_spend": 0.0,
+        "stockout_probability": 0.03,
+        "expected_downside": 25.0,
+        "confidence": 0.75
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "ALLOWED",
+    "violations": []
+  }
+}

@@ -104,7 +104,23 @@ def evaluate_plan(
         failures.append((DISCOUNT_LIMIT, risk.maximum_discount_pct, discount_observed))
 
     # Rule 4 — post-action stockout probability exceeds the maximum.
-    if sim.stockout_probability > risk.maximum_stockout_probability_after_action:
+    # The limit bounds the risk an action may CREATE or WORSEN (PRD 10.2 names it
+    # "maximum_stockout_probability_after_action"): when the baseline probability
+    # already exceeds the limit — exactly the condition an inventory incident is
+    # mitigating (PRD 14.1) — a plan that does not increase it stays feasible,
+    # otherwise no PRD 14.1 mitigation could ever pass the gate and the workflow
+    # could never execute an action (PRD 25 item 14). A simulation without the
+    # baseline diagnostic fails closed (baseline 0.0 == the plain literal rule).
+    baseline_diag = sim.constraint_results.get("baseline")
+    baseline_stockout = 0.0
+    if isinstance(baseline_diag, Mapping):
+        raw_baseline = baseline_diag.get("stockout_probability")
+        if isinstance(raw_baseline, (int, float)):
+            baseline_stockout = float(raw_baseline)
+    if (
+        sim.stockout_probability > risk.maximum_stockout_probability_after_action
+        and sim.stockout_probability > baseline_stockout
+    ):
         failures.append(
             (
                 STOCKOUT_RISK_LIMIT,

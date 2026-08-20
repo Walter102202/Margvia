@@ -39,6 +39,18 @@
     },
     {
       "kind": "event",
+      "at_offset_s": 180,
+      "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
+      "payload": {
+        "recipients": 260,
+        "conversions": 33,
+        "spend": 40.0,
+        "attributable_revenue": 260.0
+      },
+      "note": "Campaign sync: the VIP preview campaign now feeds the clearance funnel - conversion 33/260 = 0.1269 is 25.6% below the 0.1705 baseline (under the 30% campaign_underperforming gate) and incremental profit stays positive, so no campaign signal fires. This is the PRD 14.3 'campaign tied to a margin-destructive offer' the margin plan pauses: recipients converting below baseline revert to organic behavior, making the pause revenue-positive under the seed's incremental attribution."
+    },
+    {
+      "kind": "event",
       "at_offset_s": 240,
       "endpoint": "/v1/orders",
       "payload": {
@@ -364,6 +376,259 @@
       "kind": "expect",
       "at_offset_s": 1440,
       "note": "Trigger arithmetic (PRD 14.3, at the anchor): injected promo revenue = $2888.00 with COGS $3184.00 (sold below the raised costs). Rolling-7d margin = ((2661.00 + 2888.00) - (991.60 + 3184.00)) / (2661.00 + 2888.00) = 0.2475 < 0.31 = 0.30 goal minimum + 0.01 buffer. Impact = margin shortfall x projected weekly revenue, well above the $100 materiality gate."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r01",
+        "items": [
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 4
+          }
+        ]
+      },
+      "note": "Sales mix responds once the dilutive campaign is paused: 18 single-product orders of healthy-margin lotion/mask/butter ($1668 revenue at ~0.65 margin) lift the rolling-7d gross margin to ~0.34, above the 0.32 verification threshold (goal floor 0.30 + 0.02 hysteresis buffer), inside the 6-hour verification window (PRD 9.5 SUCCESS -> incident RESOLVED). Single-SKU baskets on non-affinity SKUs keep the seeded shampoo/conditioner and cleanser/toner pairs below the bundle_opportunity materiality gate, so no side signal fires."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4560,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r02",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 3
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5520,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r03",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 6480,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r04",
+        "items": [
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 7440,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r05",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 3
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 8400,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r06",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 9360,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r07",
+        "items": [
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 10320,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r08",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 3
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 11280,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r09",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 12240,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r10",
+        "items": [
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 13200,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r11",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 3
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 14160,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r12",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 15120,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r13",
+        "items": [
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 16080,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r14",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 3
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 17040,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r15",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 18000,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r16",
+        "items": [
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 18960,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r17",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 3
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 19920,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r18",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
     },
     {
       "kind": "advance_day",

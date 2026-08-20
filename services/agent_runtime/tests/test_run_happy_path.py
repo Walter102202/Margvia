@@ -166,8 +166,8 @@ async def test_verification_created_and_scheduled(
     assert task["target_url"].endswith(
         f"/internal/verifications/{verification['verification_run_id']}/run"
     )
-    # sessions window 100 -> 100 * 60 demo seconds.
-    assert task["delay_seconds"] == pytest.approx(100 * 60.0)
+    # Conversion fixes verify over a one-day window (traffic AFTER the fix).
+    assert task["delay_seconds"] == pytest.approx(86_400.0)
 
 
 async def test_storefront_actually_mutated_by_selected_plan(

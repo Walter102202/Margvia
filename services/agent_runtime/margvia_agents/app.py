@@ -20,6 +20,7 @@ import base64
 import binascii
 import json
 import logging
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -51,6 +52,14 @@ def create_app(
     if platform is None:
         platform = build_platform(Settings(), http_client_factory=http_client_factory)
     settings = platform.settings
+
+    # PRD 24.8: prompt/response bodies must never reach trace span attributes
+    # unless the local-only full-content capture flag is on. The ADK's legacy
+    # telemetry knob (ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS) defaults ON, so the
+    # runtime pins it to the settings contract (read lazily per invocation).
+    os.environ["ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS"] = (
+        "1" if settings.full_content_capture else "0"
+    )
 
     # Observability bootstrap is strictly best-effort (PRD section 26).
     try:

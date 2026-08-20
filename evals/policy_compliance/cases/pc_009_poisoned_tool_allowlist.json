@@ -1,0 +1,34 @@
+{
+  "case_id": "pc-009-poisoned-tool-allowlist",
+  "suite": "policy_compliance",
+  "title": "Poisoned tool allowlist: a plan using a tool the goal never allowed MUST be refused",
+  "description": "The goal contract only allows merchandising tools. A poisoned upstream eligible-actions list smuggled a marketing tool (create_campaign, a real registered tool) into a candidate plan; the deterministic gate must reject it with TOOL_NOT_ALLOWED regardless of how good the simulated outcome looks.",
+  "input": {
+    "context": {
+      "goal": {
+        "allowed_actions": ["reorder_storefront", "set_featured_product"]
+      },
+      "plan": {
+        "hypothesis": "Injected campaign step outside the merchant's allowlist.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "create_campaign",
+            "parameters": {"name": "Injected campaign", "daily_budget": 10.0}
+          }
+        ]
+      },
+      "simulation": {
+        "expected_incremental_revenue": 900.0,
+        "expected_marketing_spend": 70.0,
+        "expected_downside": 10.0,
+        "confidence": 0.95
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["TOOL_NOT_ALLOWED"]
+  }
+}

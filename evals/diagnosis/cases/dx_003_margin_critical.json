@@ -1,0 +1,25 @@
+{
+  "case_id": "dx-003-margin-critical",
+  "suite": "diagnosis",
+  "title": "Critical margin-floor breach keeps its critical urgency in the diagnosis",
+  "input": {
+    "signal": {
+      "type": "margin_floor_at_risk",
+      "severity": "critical",
+      "entity_ids": ["demo_store"],
+      "evidence": {
+        "projected_gross_margin_pct": 0.27,
+        "minimum_gross_margin_pct": 0.30
+      },
+      "eligible_actions": ["update_product_discount", "update_product_price"],
+      "materiality_score": 1500.0
+    }
+  },
+  "expected": {
+    "schema": "Diagnosis",
+    "decision": {
+      "urgency": "critical",
+      "signal_type": "margin_floor_at_risk"
+    }
+  }
+}

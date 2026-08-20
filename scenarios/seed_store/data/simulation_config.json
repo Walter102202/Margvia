@@ -5,6 +5,7 @@
   "bundles": {},
   "campaign_average_order_value": 45.0,
   "campaign_conversion_rate": 0.02,
+  "campaign_pause_incremental_attribution": true,
   "campaign_reach_per_day": 200.0,
   "checkout_message_completion_uplift": 0.01,
   "confidence_by_family": {

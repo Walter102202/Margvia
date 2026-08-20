@@ -64,6 +64,63 @@
       "note": "Expected: overstock_risk_detected signal (opportunity, 24h cooldown class) and a sell-through plan: feature the product, bundle it, or apply a bounded discount within the margin floor."
     },
     {
+      "kind": "event",
+      "at_offset_s": 700,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_ovs_r01",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 4
+          }
+        ]
+      },
+      "note": "Sell-through responding to the bounded discount: 16 units of BODY-BUTTER-200 leave over ~20 virtual minutes, so the two-day verification window observes days-of-supply cut by more than 25% from the detected 99 days (PRD 9.5 SUCCESS -> incident RESOLVED)."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1000,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_ovs_r02",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1300,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_ovs_r03",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_ovs_r04",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
       "kind": "advance_day",
       "day": 1,
       "at_offset_s": 0,

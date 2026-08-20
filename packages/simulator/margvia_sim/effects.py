@@ -173,6 +173,17 @@ class SimulationConfig(_SimModel):
     campaign_average_order_value: float = Field(
         default=45.0, gt=0, description="AOV fallback when the campaign target cannot be resolved."
     )
+    campaign_pause_incremental_attribution: bool = Field(
+        default=False,
+        description=(
+            "When true, pausing a campaign forgoes only its INCREMENTAL revenue "
+            "share, 1 - baseline_conversion_rate / campaign_conversion_rate: "
+            "recipients of a campaign converting below the store baseline are "
+            "modeled as reverting to organic behavior, so pausing such a "
+            "campaign is revenue-positive. False keeps the naive model (the "
+            "full attributable revenue is lost)."
+        ),
+    )
 
     # Checkout / shipping effects.
     average_order_value: float = Field(default=45.0, gt=0)
@@ -250,6 +261,11 @@ class SimState:
     bundles: dict[str, BundleState] = field(default_factory=dict)
     #: campaign_id -> (spend_per_day, attributable_revenue_per_day) for pause effects.
     campaign_rates: dict[str, tuple[float, float]] = field(default_factory=dict)
+    #: campaign_id -> (conversion_rate, baseline_conversion_rate) for incremental
+    #: attribution (see SimulationConfig.campaign_pause_incremental_attribution).
+    campaign_conversion: dict[str, tuple[float | None, float | None]] = field(
+        default_factory=dict
+    )
     paused_campaign_ids: set[str] = field(default_factory=set)
     baseline_daily_orders: float = 0.0
     original_completion_rate: float = 0.60
@@ -359,6 +375,10 @@ def build_state(
         state.campaign_rates[campaign_id] = (
             campaign.spend / days_active,
             campaign.attributable_revenue / days_active,
+        )
+        state.campaign_conversion[campaign_id] = (
+            campaign.conversion_rate,
+            campaign.baseline_conversion_rate,
         )
     return state
 
@@ -691,6 +711,22 @@ def _apply_pause_campaign(
         _note(state, tool, f"unknown or already paused campaign {campaign_id!r}; no effect")
         return
     spend_per_day, revenue_per_day = rates
+    if config.campaign_pause_incremental_attribution:
+        conversion, baseline = state.campaign_conversion.get(campaign_id, (None, None))
+        if conversion and baseline and conversion > 0:
+            # Only the incremental share of the attributable revenue is truly
+            # forgone; recipients revert to organic (baseline-rate) behavior.
+            # Negative for a campaign converting below the store baseline:
+            # pausing it is modeled as revenue-positive.
+            incremental_share = 1.0 - baseline / conversion
+            forgone = revenue_per_day * incremental_share
+            _note(
+                state,
+                tool,
+                f"incremental attribution: share {incremental_share:.4f} of "
+                f"{revenue_per_day:.2f}/day attributable revenue forgone",
+            )
+            revenue_per_day = forgone
     state.paused_campaign_ids.add(campaign_id)
     state.campaign_revenue_per_day -= revenue_per_day
     state.campaign_cogs_per_day -= revenue_per_day * (1.0 - state.blended_margin_pct)

@@ -1,0 +1,19 @@
+{
+  "case_id": "dx-008-compile-unsupported",
+  "suite": "diagnosis",
+  "title": "Unsupported-assumption detection: an out-of-scope objective is explicitly refused",
+  "input": {
+    "signal": null,
+    "context": {
+      "stage": "ObjectiveCompiler",
+      "source_text": "Minimize churn among returning customers next month and grow the email list."
+    }
+  },
+  "expected": {
+    "schema": "CompiledGoal",
+    "decision": {
+      "supported": false,
+      "contract": null
+    }
+  }
+}

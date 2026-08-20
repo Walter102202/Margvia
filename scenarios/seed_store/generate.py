@@ -456,6 +456,10 @@ def generate(anchor: datetime) -> dict[str, Any]:
         },
         product_id_to_sku={product_id: sku for product_id, sku, *_ in PRODUCTS},
         current_free_shipping_threshold=60.0,
+        # Demo attribution stance: recipients of a campaign converting below the
+        # store baseline revert to organic behavior when it pauses, so pausing a
+        # bleeding campaign is revenue-positive (PRD 14.4 principal action).
+        campaign_pause_incremental_attribution=True,
     ).model_dump(mode="json")
 
     return {

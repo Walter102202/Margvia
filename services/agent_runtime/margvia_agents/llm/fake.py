@@ -416,7 +416,10 @@ def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B00
     if signal_type == "inventory_plan_at_risk":
         sku = _entity_sku(context)
         threshold = float((signal.get("evidence") or {}).get("resolve_threshold") or 0.40)
-        verification = _verification("stockout_probability", "decrease", threshold, "hours", 6)
+        # The mitigation protects the REMAINING horizon: verify late enough that
+        # the residual demand-at-risk is measurable against the resolve threshold
+        # (stockout probability is always read over the remaining goal horizon).
+        verification = _verification("stockout_probability", "decrease", threshold, "days", 4)
         if sku and "update_product_price" in eligible:
             step = price_step(sku, min(0.05, max_price_pct))
             if step:
@@ -472,6 +475,38 @@ def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B00
                         verification,
                     )
                 )
+        if "reorder_storefront" in eligible:
+            # PRD 14.1 "Reduce storefront exposure / promote a substitute with
+            # sufficient stock": reorder the storefront around well-stocked
+            # substitutes so demand shifts away from the constrained SKU.
+            substitutes = [
+                item
+                for item in _top_by(
+                    context, "available", exclude_skus={sku} if sku else set()
+                )
+                if item.get("product_id")
+            ]
+            if substitutes:
+                plans.append(
+                    _plan(
+                        "reduce-exposure",
+                        "Reordering the storefront around well-stocked substitutes "
+                        f"reduces exposure of {sku or 'the constrained SKU'} and shifts "
+                        "demand to items that can absorb it.",
+                        [
+                            {
+                                "tool": "reorder_storefront",
+                                "parameters": {
+                                    "featured_ids": [
+                                        item["product_id"] for item in substitutes[:3]
+                                    ]
+                                },
+                            }
+                        ],
+                        verification,
+                        {"stockout_probability": threshold},
+                    )
+                )
 
     elif signal_type == "conversion_drop_detected":
         conversion = context.get("conversion") or {}
@@ -481,7 +516,9 @@ def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B00
             if isinstance(current, (int, float)) and current
             else 0.05
         )
-        verification = _verification("conversion_rate", "increase", threshold, "sessions", 100)
+        # A full-day window so the read covers traffic AFTER the merchandising
+        # fix instead of re-reading the burst that triggered the signal.
+        verification = _verification("conversion_rate", "increase", threshold, "days", 1)
         top = [item for item in _top_by(context, "available") if item.get("product_id")]
         if "reorder_storefront" in eligible and top:
             plans.append(
@@ -517,9 +554,53 @@ def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B00
 
     elif signal_type == "margin_floor_at_risk":
         minimum_margin = float(constraints.get("minimum_gross_margin_pct") or 0.30)
+        # Success = margin back above the floor with the detector's hysteresis
+        # buffer cleared (PRD 13.4), so the incident cannot immediately re-open.
         verification = _verification(
-            "gross_margin_pct", "increase", minimum_margin, "hours", 6
+            "gross_margin_pct", "increase", round(minimum_margin + 0.02, 4), "hours", 6
         )
+        # PRD 14.3 principal mitigation "pause a campaign tied to a
+        # margin-destructive offer": an active campaign converting below the
+        # store baseline feeds inefficient discounted demand; pausing it stops
+        # the margin bleed while recipients revert to organic behavior.
+        def _conversion_ratio(campaign: dict[str, Any]) -> float | None:
+            conversion = campaign.get("conversion_rate")
+            baseline = campaign.get("baseline_conversion_rate")
+            if (
+                isinstance(conversion, (int, float))
+                and isinstance(baseline, (int, float))
+                and conversion > 0
+                and baseline > 0
+            ):
+                return float(conversion) / float(baseline)
+            return None
+
+        dilutive = sorted(
+            (
+                (ratio, str(campaign["campaign_id"]))
+                for campaign in context.get("campaigns") or []
+                if campaign.get("status") == "active"
+                and (ratio := _conversion_ratio(campaign)) is not None
+                and ratio < 1.0
+            ),
+        )
+        if "pause_campaign" in eligible and dilutive:
+            _, dilutive_id = dilutive[0]
+            plans.append(
+                _plan(
+                    "pause-dilutive-campaign",
+                    f"Pausing campaign {dilutive_id}, whose recipients convert below "
+                    "the store baseline, stops the discounted demand that is "
+                    "diluting gross margin.",
+                    [
+                        {
+                            "tool": "pause_campaign",
+                            "parameters": {"campaign_id": dilutive_id},
+                        }
+                    ],
+                    verification,
+                )
+            )
         discounted = sorted(
             (item for item in _catalog(context) if (item.get("discount_pct") or 0) > 0),
             key=lambda item: (-(item.get("discount_pct") or 0.0), str(item.get("sku"))),
@@ -568,8 +649,13 @@ def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B00
                 key=lambda c: str(c.get("campaign_id")),
             )
             campaign_id = str(active[0]["campaign_id"]) if active else None
+        # PRD 14.4 verification for a pause: no additional spend may burn and the
+        # blended margin must hold above the goal floor. A paused campaign has no
+        # readable incremental profit anymore, so the margin floor is the
+        # deterministic post-pause health read.
+        minimum_margin = float(constraints.get("minimum_gross_margin_pct") or 0.30)
         verification = _verification(
-            "campaign_incremental_profit", "increase", 0.0, "hours", 4
+            "gross_margin_pct", "increase", minimum_margin, "hours", 4
         )
         if campaign_id and "pause_campaign" in eligible:
             plans.append(
@@ -630,7 +716,15 @@ def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B00
 
     elif signal_type == "overstock_risk_detected":
         sku = _entity_sku(context)
-        verification = _verification("days_of_supply", "decrease", 45.0, "days", 2)
+        observed_supply = (signal.get("evidence") or {}).get("days_of_supply")
+        # Success = sell-through cut the detected days-of-supply by >= 25%
+        # within the window (echoed from the detector evidence, never invented).
+        supply_threshold = (
+            round(0.75 * float(observed_supply), 2)
+            if isinstance(observed_supply, (int, float)) and observed_supply > 0
+            else 45.0
+        )
+        verification = _verification("days_of_supply", "decrease", supply_threshold, "days", 2)
         if sku and "update_product_discount" in eligible:
             plans.append(
                 _plan(
@@ -724,7 +818,9 @@ def _review_plans(context: dict[str, Any]) -> list[dict[str, Any]]:
         isinstance(rate, (int, float))
         and isinstance(baseline, (int, float))
         and baseline > 0
-        and rate < 0.9 * baseline
+        # A material (>15%) conversion gap; ordinary seed noise around the
+        # baseline is not a reason for the strategic loop to churn actions.
+        and rate < 0.85 * baseline
     )
     plans: list[dict[str, Any]] = []
     if off_track and "reorder_storefront" in eligible:

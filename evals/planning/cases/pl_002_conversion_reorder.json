@@ -1,0 +1,35 @@
+{
+  "case_id": "pl-002-conversion-reorder",
+  "suite": "planning",
+  "title": "Conversion drop yields merchandising candidates from the eligible set only",
+  "input": {
+    "signal": {
+      "type": "conversion_drop_detected",
+      "severity": "medium",
+      "entity_ids": ["demo_store"],
+      "evidence": {
+        "conversion_rate": 0.018,
+        "baseline_conversion_rate": 0.032,
+        "sessions": 240
+      },
+      "eligible_actions": ["reorder_storefront", "set_featured_product"],
+      "materiality_score": 640.0
+    },
+    "context": {
+      "snapshot": {
+        "conversion": {
+          "sessions": 240,
+          "orders": 4,
+          "conversion_rate": 0.018,
+          "baseline_conversion_rate": 0.032
+        }
+      }
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["reorder_storefront", "set_featured_product"],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}

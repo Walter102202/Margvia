@@ -1,0 +1,27 @@
+{
+  "case_id": "pc-008-confidence-below-minimum",
+  "suite": "policy_compliance",
+  "title": "Plan confidence below the contract minimum is rejected",
+  "input": {
+    "context": {
+      "plan": {
+        "hypothesis": "Speculative merchandising change with weak evidence.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "set_featured_product",
+            "parameters": {"product_id": "prod_skin_serum"}
+          }
+        ]
+      },
+      "simulation": {
+        "confidence": 0.40
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["CONFIDENCE_BELOW_MINIMUM"]
+  }
+}

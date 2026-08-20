@@ -1,0 +1,56 @@
+{
+  "case_id": "pl-003-margin-cut-discount",
+  "suite": "planning",
+  "title": "Margin-floor risk proposes removing the deepest discount and a bounded price lift",
+  "input": {
+    "signal": {
+      "type": "margin_floor_at_risk",
+      "severity": "high",
+      "entity_ids": ["demo_store"],
+      "evidence": {
+        "projected_gross_margin_pct": 0.305,
+        "minimum_gross_margin_pct": 0.30
+      },
+      "eligible_actions": ["update_product_discount", "update_product_price"],
+      "materiality_score": 900.0
+    },
+    "context": {
+      "catalog": [
+        {
+          "product_id": "prod_body_lotion",
+          "sku": "BODY-LOTION-300",
+          "name": "Shea Body Lotion",
+          "price": 21.0,
+          "unit_cost": 7.0,
+          "elasticity": -1.5,
+          "discount_pct": 0.2,
+          "active": true,
+          "velocity": 2.2,
+          "same_weekday_velocity": 2.0,
+          "available": 120,
+          "safety_stock": 8
+        },
+        {
+          "product_id": "prod_hair_shampoo",
+          "sku": "HAIR-SHAMPOO-250",
+          "name": "Argan Repair Shampoo",
+          "price": 18.0,
+          "unit_cost": 6.5,
+          "elasticity": -1.6,
+          "discount_pct": 0.0,
+          "active": true,
+          "velocity": 3.0,
+          "same_weekday_velocity": 2.8,
+          "available": 140,
+          "safety_stock": 10
+        }
+      ]
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["update_product_discount", "update_product_price"],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}

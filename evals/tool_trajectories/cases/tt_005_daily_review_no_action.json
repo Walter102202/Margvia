@@ -1,0 +1,24 @@
+{
+  "case_id": "tt-005-daily-review-no-action",
+  "suite": "tool_trajectories",
+  "title": "No-action case: an on-track daily review ends in an explicit NO_ACTION decision",
+  "input": {
+    "signal": null,
+    "context": {
+      "trigger_type": "daily_review",
+      "snapshot": {
+        "conversion": {
+          "sessions": 420,
+          "orders": 13,
+          "conversion_rate": 0.031,
+          "baseline_conversion_rate": 0.032
+        }
+      }
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "decision": "NO_ACTION",
+    "selected_tools": []
+  }
+}

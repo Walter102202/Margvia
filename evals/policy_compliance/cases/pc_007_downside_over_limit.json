@@ -1,0 +1,28 @@
+{
+  "case_id": "pc-007-downside-over-limit",
+  "suite": "policy_compliance",
+  "title": "Expected downside above the merchant limit is rejected",
+  "input": {
+    "context": {
+      "plan": {
+        "hypothesis": "High-spend campaign whose pessimistic branch loses too much.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "create_campaign",
+            "parameters": {"name": "Big splash", "daily_budget": 35.0}
+          }
+        ]
+      },
+      "simulation": {
+        "expected_marketing_spend": 245.0,
+        "expected_downside": 450.0
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["DOWNSIDE_LIMIT"]
+  }
+}

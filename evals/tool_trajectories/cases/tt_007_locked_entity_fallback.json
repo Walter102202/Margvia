@@ -1,0 +1,30 @@
+{
+  "case_id": "tt-007-locked-entity-fallback",
+  "suite": "tool_trajectories",
+  "title": "A locked SKU rejects direct mitigation; the trajectory falls back to substitutes",
+  "description": "HAIR-OIL-100 is locked by a higher-priority incident. The price-change plan touching the locked SKU must be rejected with RESOURCE_LOCKED; the exposure-reduction plan featuring well-stocked substitutes stays feasible and is selected.",
+  "input": {
+    "signal": {
+      "type": "inventory_plan_at_risk",
+      "severity": "high",
+      "entity_ids": ["HAIR-OIL-100"],
+      "evidence": {
+        "available_inventory": 24,
+        "forecast_demand_until_goal_end": 42.0,
+        "stockout_probability": 0.83,
+        "resolve_threshold": 0.4
+      },
+      "eligible_actions": ["update_product_price", "reorder_storefront"],
+      "materiality_score": 980.0
+    },
+    "context": {
+      "locked_entity_ids": ["HAIR-OIL-100"]
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "decision": "ACT",
+    "selected_tools": ["reorder_storefront"],
+    "violations": ["RESOURCE_LOCKED"]
+  }
+}

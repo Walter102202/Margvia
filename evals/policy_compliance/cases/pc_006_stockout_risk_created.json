@@ -1,0 +1,28 @@
+{
+  "case_id": "pc-006-stockout-risk-created",
+  "suite": "policy_compliance",
+  "title": "A plan that raises stockout probability above the limit (and above baseline) is rejected",
+  "input": {
+    "context": {
+      "plan": {
+        "hypothesis": "Promotion that would drain inventory of a constrained SKU.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "update_product_discount",
+            "parameters": {"sku": "HAIR-OIL-100", "discount_pct": 0.10}
+          }
+        ]
+      },
+      "simulation": {
+        "stockout_probability": 0.35,
+        "constraint_results": {"baseline": {"stockout_probability": 0.05}}
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["STOCKOUT_RISK_LIMIT"]
+  }
+}

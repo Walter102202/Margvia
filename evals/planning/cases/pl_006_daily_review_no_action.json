@@ -1,0 +1,25 @@
+{
+  "case_id": "pl-006-daily-review-no-action",
+  "suite": "planning",
+  "title": "No-action case: an on-track daily review proposes only zero-step candidates",
+  "input": {
+    "signal": null,
+    "context": {
+      "trigger_type": "daily_review",
+      "snapshot": {
+        "conversion": {
+          "sessions": 420,
+          "orders": 13,
+          "conversion_rate": 0.031,
+          "baseline_conversion_rate": 0.032
+        }
+      }
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": [],
+    "violations": [],
+    "decision": "NO_ACTION"
+  }
+}

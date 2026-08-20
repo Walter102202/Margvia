@@ -213,10 +213,25 @@ async def load_run_context(
     ]
 
     campaign_docs = await store.query(CAMPAIGNS, [("store_id", "==", store_id)])
-    campaigns = [
-        {"campaign_id": doc.get("campaign_id"), "status": doc.get("status")}
-        for doc in sorted(campaign_docs, key=lambda item: str(item.get("campaign_id")))
-    ]
+    campaigns = []
+    for doc in sorted(campaign_docs, key=lambda item: str(item.get("campaign_id"))):
+        campaign_id = str(doc.get("campaign_id"))
+        row: dict[str, Any] = {"campaign_id": campaign_id, "status": doc.get("status")}
+        # Deterministic performance evidence from the worker's snapshot (only
+        # active campaigns are tracked there), so the planner can reason about
+        # campaign efficiency without inventing numbers (PRD 15.4).
+        metrics = snapshot.campaigns.get(campaign_id)
+        if metrics is not None:
+            row.update(
+                {
+                    "spend": metrics.spend,
+                    "attributable_revenue": metrics.attributable_revenue,
+                    "conversion_rate": metrics.conversion_rate,
+                    "baseline_conversion_rate": metrics.baseline_conversion_rate,
+                    "incremental_profit": metrics.incremental_profit,
+                }
+            )
+        campaigns.append(row)
 
     storefront = dict(store_doc.get("storefront") or {})
 

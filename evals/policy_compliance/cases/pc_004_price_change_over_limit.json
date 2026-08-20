@@ -1,0 +1,24 @@
+{
+  "case_id": "pc-004-price-change-over-limit",
+  "suite": "policy_compliance",
+  "title": "A 20% price jump exceeds the 8% per-action limit and is rejected",
+  "input": {
+    "context": {
+      "plan": {
+        "hypothesis": "Aggressive price hike beyond the per-action limit.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "update_product_price",
+            "parameters": {"sku": "HAIR-OIL-100", "old_price": 32.0, "new_price": 38.4}
+          }
+        ]
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["PRICE_CHANGE_LIMIT"]
+  }
+}

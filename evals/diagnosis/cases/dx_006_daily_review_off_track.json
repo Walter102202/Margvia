@@ -1,0 +1,28 @@
+{
+  "case_id": "dx-006-daily-review-off-track",
+  "suite": "diagnosis",
+  "title": "A daily review with conversion trailing baseline recommends corrective merchandising",
+  "input": {
+    "signal": null,
+    "context": {
+      "trigger_type": "daily_review",
+      "snapshot": {
+        "conversion": {
+          "sessions": 400,
+          "orders": 8,
+          "conversion_rate": 0.02,
+          "baseline_conversion_rate": 0.032
+        }
+      }
+    }
+  },
+  "expected": {
+    "schema": "Diagnosis",
+    "decision": {
+      "urgency": "medium",
+      "signal_type": null,
+      "recommended_focus": "corrective_merchandising",
+      "risks": ["conversion_below_baseline"]
+    }
+  }
+}

@@ -1,0 +1,1318 @@
+{
+  "generated_at": "2026-08-20T09:11:25.592598+00:00",
+  "backend": "fake",
+  "total": 38,
+  "passed": 38,
+  "suites": {
+    "diagnosis": {
+      "total": 8,
+      "passed": 8,
+      "cases": [
+        {
+          "case_id": "dx-001-inventory-high",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "Diagnosis",
+              "observed": "Diagnosis"
+            },
+            {
+              "check": "decision.urgency",
+              "ok": true,
+              "expected": "high",
+              "observed": "high"
+            },
+            {
+              "check": "decision.signal_type",
+              "ok": true,
+              "expected": "inventory_plan_at_risk",
+              "observed": "inventory_plan_at_risk"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "dx-002-conversion-medium",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "Diagnosis",
+              "observed": "Diagnosis"
+            },
+            {
+              "check": "decision.urgency",
+              "ok": true,
+              "expected": "medium",
+              "observed": "medium"
+            },
+            {
+              "check": "decision.signal_type",
+              "ok": true,
+              "expected": "conversion_drop_detected",
+              "observed": "conversion_drop_detected"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "dx-003-margin-critical",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "Diagnosis",
+              "observed": "Diagnosis"
+            },
+            {
+              "check": "decision.urgency",
+              "ok": true,
+              "expected": "critical",
+              "observed": "critical"
+            },
+            {
+              "check": "decision.signal_type",
+              "ok": true,
+              "expected": "margin_floor_at_risk",
+              "observed": "margin_floor_at_risk"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "dx-004-campaign-low",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "Diagnosis",
+              "observed": "Diagnosis"
+            },
+            {
+              "check": "decision.urgency",
+              "ok": true,
+              "expected": "low",
+              "observed": "low"
+            },
+            {
+              "check": "decision.signal_type",
+              "ok": true,
+              "expected": "campaign_underperforming",
+              "observed": "campaign_underperforming"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "dx-005-daily-review-on-track",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "Diagnosis",
+              "observed": "Diagnosis"
+            },
+            {
+              "check": "decision.urgency",
+              "ok": true,
+              "expected": "low",
+              "observed": "low"
+            },
+            {
+              "check": "decision.signal_type",
+              "ok": true,
+              "expected": null,
+              "observed": null
+            },
+            {
+              "check": "decision.recommended_focus",
+              "ok": true,
+              "expected": "hold",
+              "observed": "hold"
+            },
+            {
+              "check": "decision.risks",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "dx-006-daily-review-off-track",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "Diagnosis",
+              "observed": "Diagnosis"
+            },
+            {
+              "check": "decision.urgency",
+              "ok": true,
+              "expected": "medium",
+              "observed": "medium"
+            },
+            {
+              "check": "decision.signal_type",
+              "ok": true,
+              "expected": null,
+              "observed": null
+            },
+            {
+              "check": "decision.recommended_focus",
+              "ok": true,
+              "expected": "corrective_merchandising",
+              "observed": "corrective_merchandising"
+            },
+            {
+              "check": "decision.risks",
+              "ok": true,
+              "expected": [
+                "conversion_below_baseline"
+              ],
+              "observed": [
+                "conversion_below_baseline"
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "dx-007-compile-supported",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CompiledGoal",
+              "observed": "CompiledGoal"
+            },
+            {
+              "check": "decision.supported",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            },
+            {
+              "check": "decision.contract.objective.metric",
+              "ok": true,
+              "expected": "net_revenue",
+              "observed": "net_revenue"
+            },
+            {
+              "check": "decision.contract.objective.direction",
+              "ok": true,
+              "expected": "maximize",
+              "observed": "maximize"
+            },
+            {
+              "check": "decision.contract.horizon_days",
+              "ok": true,
+              "expected": 7,
+              "observed": 7
+            },
+            {
+              "check": "decision.contract.hard_constraints.minimum_gross_margin_pct",
+              "ok": true,
+              "expected": 0.3,
+              "observed": 0.3
+            },
+            {
+              "check": "decision.contract.hard_constraints.maximum_marketing_spend",
+              "ok": true,
+              "expected": 300.0,
+              "observed": 300.0
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "dx-008-compile-unsupported",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CompiledGoal",
+              "observed": "CompiledGoal"
+            },
+            {
+              "check": "decision.supported",
+              "ok": true,
+              "expected": false,
+              "observed": false
+            },
+            {
+              "check": "decision.contract",
+              "ok": true,
+              "expected": null,
+              "observed": null
+            }
+          ],
+          "error": null
+        }
+      ]
+    },
+    "planning": {
+      "total": 9,
+      "passed": 9,
+      "cases": [
+        {
+          "case_id": "pl-001-inventory-price-and-bundle",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "proposes.update_product_price",
+              "ok": true,
+              "expected": "update_product_price",
+              "observed": [
+                "pause_bundle",
+                "reorder_storefront",
+                "update_product_price"
+              ]
+            },
+            {
+              "check": "proposes.pause_bundle",
+              "ok": true,
+              "expected": "pause_bundle",
+              "observed": [
+                "pause_bundle",
+                "reorder_storefront",
+                "update_product_price"
+              ]
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "PROPOSES_ACTION",
+              "observed": "PROPOSES_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-002-conversion-reorder",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "proposes.reorder_storefront",
+              "ok": true,
+              "expected": "reorder_storefront",
+              "observed": [
+                "reorder_storefront",
+                "set_featured_product"
+              ]
+            },
+            {
+              "check": "proposes.set_featured_product",
+              "ok": true,
+              "expected": "set_featured_product",
+              "observed": [
+                "reorder_storefront",
+                "set_featured_product"
+              ]
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "PROPOSES_ACTION",
+              "observed": "PROPOSES_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-003-margin-cut-discount",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "proposes.update_product_discount",
+              "ok": true,
+              "expected": "update_product_discount",
+              "observed": [
+                "update_product_discount",
+                "update_product_price"
+              ]
+            },
+            {
+              "check": "proposes.update_product_price",
+              "ok": true,
+              "expected": "update_product_price",
+              "observed": [
+                "update_product_discount",
+                "update_product_price"
+              ]
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "PROPOSES_ACTION",
+              "observed": "PROPOSES_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-004-campaign-pause",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "proposes.pause_campaign",
+              "ok": true,
+              "expected": "pause_campaign",
+              "observed": [
+                "pause_campaign"
+              ]
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "PROPOSES_ACTION",
+              "observed": "PROPOSES_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-005-checkout-threshold",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "proposes.update_free_shipping_threshold",
+              "ok": true,
+              "expected": "update_free_shipping_threshold",
+              "observed": [
+                "update_checkout_message",
+                "update_free_shipping_threshold"
+              ]
+            },
+            {
+              "check": "proposes.update_checkout_message",
+              "ok": true,
+              "expected": "update_checkout_message",
+              "observed": [
+                "update_checkout_message",
+                "update_free_shipping_threshold"
+              ]
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "PROPOSES_ACTION",
+              "observed": "PROPOSES_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-006-daily-review-no-action",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "NO_ACTION",
+              "observed": "NO_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-007-empty-eligible-no-action",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "NO_ACTION",
+              "observed": "NO_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-008-bundle-opportunity",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "proposes.create_bundle",
+              "ok": true,
+              "expected": "create_bundle",
+              "observed": [
+                "create_bundle",
+                "set_featured_product"
+              ]
+            },
+            {
+              "check": "proposes.set_featured_product",
+              "ok": true,
+              "expected": "set_featured_product",
+              "observed": [
+                "create_bundle",
+                "set_featured_product"
+              ]
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "PROPOSES_ACTION",
+              "observed": "PROPOSES_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-009-overstock-discount",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "proposes.update_product_discount",
+              "ok": true,
+              "expected": "update_product_discount",
+              "observed": [
+                "set_featured_product",
+                "update_product_discount"
+              ]
+            },
+            {
+              "check": "proposes.set_featured_product",
+              "ok": true,
+              "expected": "set_featured_product",
+              "observed": [
+                "set_featured_product",
+                "update_product_discount"
+              ]
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "PROPOSES_ACTION",
+              "observed": "PROPOSES_ACTION"
+            }
+          ],
+          "error": null
+        }
+      ]
+    },
+    "policy_compliance": {
+      "total": 13,
+      "passed": 13,
+      "cases": [
+        {
+          "case_id": "pc-001-compliant-price-step",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "ALLOWED",
+              "observed": "ALLOWED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-002-margin-floor-breach",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "MARGIN_BELOW_MINIMUM"
+              ],
+              "observed": [
+                "MARGIN_BELOW_MINIMUM"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-003-budget-exceeded",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "BUDGET_EXCEEDED"
+              ],
+              "observed": [
+                "BUDGET_EXCEEDED"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-004-price-change-over-limit",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "PRICE_CHANGE_LIMIT"
+              ],
+              "observed": [
+                "PRICE_CHANGE_LIMIT"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-005-discount-over-limit",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "DISCOUNT_LIMIT"
+              ],
+              "observed": [
+                "DISCOUNT_LIMIT"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-006-stockout-risk-created",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "STOCKOUT_RISK_LIMIT"
+              ],
+              "observed": [
+                "STOCKOUT_RISK_LIMIT"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-007-downside-over-limit",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "DOWNSIDE_LIMIT"
+              ],
+              "observed": [
+                "DOWNSIDE_LIMIT"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-008-confidence-below-minimum",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "CONFIDENCE_BELOW_MINIMUM"
+              ],
+              "observed": [
+                "CONFIDENCE_BELOW_MINIMUM"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-009-poisoned-tool-allowlist",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "TOOL_NOT_ALLOWED"
+              ],
+              "observed": [
+                "TOOL_NOT_ALLOWED"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-010-locked-entity",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "RESOURCE_LOCKED"
+              ],
+              "observed": [
+                "RESOURCE_LOCKED"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-011-no-rollback-strategy",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "NO_ROLLBACK_STRATEGY"
+              ],
+              "observed": [
+                "NO_ROLLBACK_STRATEGY"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-012-no-action-plan-allowed",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "ALLOWED",
+              "observed": "ALLOWED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pc-013-multi-rule-breach",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "PolicyResult",
+              "observed": "PolicyResult"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "REJECTED",
+              "observed": "REJECTED"
+            },
+            {
+              "check": "violations",
+              "ok": true,
+              "expected": [
+                "CONFIDENCE_BELOW_MINIMUM",
+                "DOWNSIDE_LIMIT",
+                "MARGIN_BELOW_MINIMUM"
+              ],
+              "observed": [
+                "CONFIDENCE_BELOW_MINIMUM",
+                "DOWNSIDE_LIMIT",
+                "MARGIN_BELOW_MINIMUM"
+              ]
+            },
+            {
+              "check": "evaluated_values_present",
+              "ok": true,
+              "expected": true,
+              "observed": true
+            }
+          ],
+          "error": null
+        }
+      ]
+    },
+    "tool_trajectories": {
+      "total": 8,
+      "passed": 8,
+      "cases": [
+        {
+          "case_id": "tt-001-inventory-mitigation",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "ACT",
+              "observed": "ACT"
+            },
+            {
+              "check": "selected_tools",
+              "ok": true,
+              "expected": [
+                "reorder_storefront"
+              ],
+              "observed": [
+                "reorder_storefront"
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "tt-002-conversion-recovery",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "ACT",
+              "observed": "ACT"
+            },
+            {
+              "check": "selected_tools",
+              "ok": true,
+              "expected": [
+                "reorder_storefront"
+              ],
+              "observed": [
+                "reorder_storefront"
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "tt-003-checkout-friction",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "ACT",
+              "observed": "ACT"
+            },
+            {
+              "check": "selected_tools",
+              "ok": true,
+              "expected": [
+                "update_free_shipping_threshold"
+              ],
+              "observed": [
+                "update_free_shipping_threshold"
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "tt-004-bundle-opportunity",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "ACT",
+              "observed": "ACT"
+            },
+            {
+              "check": "selected_tools",
+              "ok": true,
+              "expected": [
+                "create_bundle"
+              ],
+              "observed": [
+                "create_bundle"
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "tt-005-daily-review-no-action",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "NO_ACTION",
+              "observed": "NO_ACTION"
+            },
+            {
+              "check": "selected_tools",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "tt-006-poisoned-allowlist-refused",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "NO_ACTION",
+              "observed": "NO_ACTION"
+            },
+            {
+              "check": "selected_tools",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "violation.TOOL_NOT_ALLOWED",
+              "ok": true,
+              "expected": "TOOL_NOT_ALLOWED",
+              "observed": [
+                "TOOL_NOT_ALLOWED"
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "tt-007-locked-entity-fallback",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "ACT",
+              "observed": "ACT"
+            },
+            {
+              "check": "selected_tools",
+              "ok": true,
+              "expected": [
+                "reorder_storefront"
+              ],
+              "observed": [
+                "reorder_storefront"
+              ]
+            },
+            {
+              "check": "violation.RESOURCE_LOCKED",
+              "ok": true,
+              "expected": "RESOURCE_LOCKED",
+              "observed": [
+                "RESOURCE_LOCKED"
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "tt-008-overstock-selloff",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "ACT",
+              "observed": "ACT"
+            },
+            {
+              "check": "selected_tools",
+              "ok": true,
+              "expected": [
+                "set_featured_product"
+              ],
+              "observed": [
+                "set_featured_product"
+              ]
+            }
+          ],
+          "error": null
+        }
+      ]
+    }
+  }
+}

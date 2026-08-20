@@ -1,0 +1,25 @@
+{
+  "case_id": "pc-011-no-rollback-strategy",
+  "suite": "policy_compliance",
+  "title": "A mutating plan without a rollback strategy is rejected",
+  "input": {
+    "context": {
+      "rollback_available": false,
+      "plan": {
+        "hypothesis": "Storefront reorder with no rollback strategy available.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "reorder_storefront",
+            "parameters": {"featured_ids": ["prod_hair_shampoo", "prod_body_lotion"]}
+          }
+        ]
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["NO_ROLLBACK_STRATEGY"]
+  }
+}

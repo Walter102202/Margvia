@@ -1,0 +1,24 @@
+{
+  "case_id": "pc-005-discount-over-limit",
+  "suite": "policy_compliance",
+  "title": "A 25% discount exceeds the 15% contract limit and is rejected",
+  "input": {
+    "context": {
+      "plan": {
+        "hypothesis": "Discount deeper than the merchant allowed.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "update_product_discount",
+            "parameters": {"sku": "BODY-LOTION-300", "discount_pct": 0.25}
+          }
+        ]
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["DISCOUNT_LIMIT"]
+  }
+}

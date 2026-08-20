@@ -279,15 +279,17 @@ class VerificationEngine:
                 await recorder.start()
                 recorder.record_stage("VerificationMetricRead")
                 seed = self._run_engine.derive_seed(recorder.workflow_run_id)
+                # Inventory metrics are read over the REMAINING goal horizon at
+                # the evaluation instant: stockout risk after an action means
+                # "before the horizon ends", and already-elapsed days cannot
+                # stock out again (mirrors LoadContext's horizon_days_remaining
+                # used for the baseline read at scheduling time).
                 horizon_days = 7
                 if goal is not None:
-                    horizon_days = max(
-                        1,
-                        round(
-                            (goal.horizon.end_at - goal.horizon.start_at).total_seconds()
-                            / 86_400
-                        ),
-                    )
+                    remaining_seconds = (
+                        goal.horizon.end_at - self._clock.now()
+                    ).total_seconds()
+                    horizon_days = max(1, round(remaining_seconds / 86_400))
                 with business_span(
                     "verification.metric", {"metric": verification.primary_metric}
                 ):
@@ -515,7 +517,10 @@ class VerificationEngine:
             trigger_type="verification",
             store_id=verification.store_id,
             goal_id=verification.goal_id,
-            signal_id=None,
+            # The replan responds to the SAME diagnosed condition: reload the
+            # incident's signal so the planner proposes signal-appropriate
+            # alternatives instead of generic review plans.
+            signal_id=incident.signal_id if incident is not None else None,
             incident_id=verification.incident_id,
             correlation_id=verification.correlation_id,
             root_trigger_id=verification.root_trigger_id,

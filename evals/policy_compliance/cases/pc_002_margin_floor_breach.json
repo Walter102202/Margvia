@@ -1,0 +1,27 @@
+{
+  "case_id": "pc-002-margin-floor-breach",
+  "suite": "policy_compliance",
+  "title": "Expected gross margin below the contract floor is rejected",
+  "input": {
+    "context": {
+      "plan": {
+        "hypothesis": "Deep promotion that would push blended margin below the floor.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "update_product_discount",
+            "parameters": {"sku": "BODY-LOTION-300", "discount_pct": 0.15}
+          }
+        ]
+      },
+      "simulation": {
+        "expected_gross_margin_pct": 0.22
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["MARGIN_BELOW_MINIMUM"]
+  }
+}

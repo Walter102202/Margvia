@@ -2217,6 +2217,2707 @@
       "note": "Trigger arithmetic (PRD 14.2, at the anchor): current 24h window = 46 seed + 120 injected = 166 sessions >= 100; conversion = (7 + 4) / 166 = 0.0663 vs baseline 0.1705 -> relative drop 0.6112 >= 0.25. Estimated impact = (0.1705 - 0.0663) x 166 sessions x $45.96 AOV = $794.90 >= $100 materiality."
     },
     {
+      "kind": "event",
+      "at_offset_s": 2100,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r001",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      },
+      "note": "Recovery traffic responding to the storefront fix: 150 organic sessions over ~1 virtual hour converting at 25%, so the mitigation's one-day verification window observes conversion back above its success threshold (PRD 9.5 SUCCESS -> incident RESOLVED)."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2124,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r002",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2148,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r003",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2172,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r004",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2196,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r005",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2220,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r006",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2244,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r007",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2268,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r008",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2292,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r009",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2316,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r010",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2340,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r011",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2364,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r012",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2388,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r013",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2412,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r014",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2436,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r015",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2460,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r016",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2484,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r017",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2508,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r018",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2532,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r019",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2556,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r020",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2580,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r021",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2604,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r022",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2628,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r023",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2652,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r024",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2676,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r025",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2700,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r026",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2724,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r027",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2748,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r028",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2772,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r029",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2796,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r030",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2820,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r031",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2844,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r032",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2868,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r033",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2892,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r034",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2916,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r035",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2940,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r036",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2964,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r037",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 2988,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r038",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3012,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r039",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3036,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r040",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3060,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r041",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3084,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r042",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3108,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r043",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3132,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r044",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3156,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r045",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3180,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r046",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3204,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r047",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3228,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r048",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3252,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r049",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3276,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r050",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3300,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r051",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3324,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r052",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3348,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r053",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3372,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r054",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3396,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r055",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3420,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r056",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3444,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r057",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3468,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r058",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3492,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r059",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3516,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r060",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3540,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r061",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3564,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r062",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3588,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r063",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3612,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r064",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3636,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r065",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3660,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r066",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3684,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r067",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3708,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r068",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3732,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r069",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3756,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r070",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3780,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r071",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3804,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r072",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3828,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r073",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3852,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r074",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3876,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r075",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3900,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r076",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3924,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r077",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3948,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r078",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3972,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r079",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 3996,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r080",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4020,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r081",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4044,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r082",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4068,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r083",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4092,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r084",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4116,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r085",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4140,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r086",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4164,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r087",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4188,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r088",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4212,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r089",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4236,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r090",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4260,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r091",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4284,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r092",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4308,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r093",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4332,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r094",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4356,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r095",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4380,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r096",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4404,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r097",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4428,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r098",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4452,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r099",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4476,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r100",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4500,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r101",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4524,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r102",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4548,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r103",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4572,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r104",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4596,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r105",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4620,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r106",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4644,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r107",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4668,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r108",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4692,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r109",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4716,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r110",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4740,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r111",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4764,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r112",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4788,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r113",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4812,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r114",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4836,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r115",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4860,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r116",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4884,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r117",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4908,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r118",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4932,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r119",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4956,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r120",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 4980,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r121",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5004,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r122",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5028,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r123",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5052,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r124",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5076,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r125",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5100,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r126",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5124,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r127",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5148,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r128",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5172,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r129",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5196,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r130",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5220,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r131",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5244,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r132",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5268,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r133",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5292,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r134",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5316,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r135",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5340,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r136",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5364,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r137",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5388,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r138",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5412,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r139",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5436,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r140",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5460,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r141",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5484,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r142",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5508,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r143",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5532,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r144",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5556,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r145",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5580,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r146",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5604,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r147",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5628,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r148",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5652,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r149",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 5676,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_r150",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "organic"
+        }
+      }
+    },
+    {
       "kind": "advance_day",
       "day": 1,
       "at_offset_s": 0,

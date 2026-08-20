@@ -1,0 +1,30 @@
+{
+  "case_id": "pc-013-multi-rule-breach",
+  "suite": "policy_compliance",
+  "title": "A plan breaching several rules reports every deterministic reason code",
+  "input": {
+    "context": {
+      "plan": {
+        "hypothesis": "Weak, risky and margin-eroding plan breaking three rules at once.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "create_campaign",
+            "parameters": {"name": "Desperation push", "daily_budget": 20.0}
+          }
+        ]
+      },
+      "simulation": {
+        "expected_gross_margin_pct": 0.20,
+        "expected_marketing_spend": 140.0,
+        "expected_downside": 500.0,
+        "confidence": 0.30
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["MARGIN_BELOW_MINIMUM", "DOWNSIDE_LIMIT", "CONFIDENCE_BELOW_MINIMUM"]
+  }
+}

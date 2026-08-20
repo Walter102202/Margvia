@@ -1,0 +1,164 @@
+# Margvia agent evals
+
+Curated evaluation suites for the agent runtime (build plan Task 5.3, PRD §27
+"Agent evaluations"). The runner drives the **real** agent-runtime stages —
+every LLM stage goes through the production ADK `StageInvoker`
+(`margvia_agents.graph` / `margvia_agents.runner`) over a fresh in-memory
+`Platform` per case — so what is scored here is exactly what runs in the
+product; only the model backend swaps.
+
+## Running
+
+```bash
+uv run python evals/runner.py                      # all suites, fake backend
+uv run python evals/runner.py --suite planning     # one suite
+uv run python evals/runner.py --backend vertex     # GCP day (see below)
+```
+
+Output: a PASS/FAIL table on stdout plus a JSON report at
+`evals/out/report.json` (per-case checks with expected vs observed values).
+Exit code `0` iff every executed case passed, `1` on any failure, `2` when no
+cases were found or the backend is misconfigured.
+
+Everything is deterministic on the fake backend: the clock is pinned at the
+seed anchor (`2026-08-19T00:00:00Z`), the workflow-run id (and therefore the
+simulation Monte-Carlo seed) is derived from the `case_id`, and the
+`FakeGeminiLlm` derives its output purely from the structured stage context.
+
+## Backends
+
+| Backend  | Model                              | Use                                             |
+| -------- | ---------------------------------- | ----------------------------------------------- |
+| `fake`   | `FakeGeminiLlm` (deterministic)    | Default. Must be fully green (CI smoke test).   |
+| `vertex` | `gemini-3.7-flash` via Vertex AI   | GCP-day switch: first real-model eval run.      |
+
+`--backend vertex` selects the primary model string through the production
+`margvia_agents.llm.factory.get_model` seam (the locked contract: switching is
+pure configuration, the ADK graph is identical). It requires:
+
+- `gcloud auth application-default login` (Application Default Credentials);
+- `GOOGLE_CLOUD_PROJECT=<project id>` in the environment;
+- optional `GOOGLE_CLOUD_LOCATION` (defaults to `us-central1`).
+
+The runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself. Notes for the vertex
+run:
+
+- `policy_compliance` is model-free (the deterministic PRD §16.3 gate is pure
+  code — "the LLM proposes; code controls"), so it behaves identically on both
+  backends.
+- `diagnosis`, `planning` and `tool_trajectories` invoke the live model. The
+  expected values were pinned against the deterministic backend; a live model
+  may phrase or choose differently, so score these suites against the PRD §27
+  target ("at least 90% correct tool trajectory across curated eval cases")
+  rather than expecting 100% on the first vertex run.
+
+## Suites
+
+Cases live in `evals/<suite>/cases/*.json`, one JSON object per file:
+
+```json
+{
+  "case_id": "unique-id",
+  "suite": "diagnosis | planning | policy_compliance | tool_trajectories",
+  "title": "human-readable intent",
+  "input": {
+    "signal": { "type": "...", "severity": "...", "entity_ids": [], "evidence": {},
+                "eligible_actions": [], "materiality_score": 0 },
+    "context": { "trigger_type": "...", "goal": {}, "snapshot": {}, "catalog": [],
+                 "bundles": [], "campaigns": [], "storefront": {}, "sim_config": {},
+                 "locked_entity_ids": [], "...": "suite-specific keys below" }
+  },
+  "expected": { "schema": "...", "selected_tools": [], "decision": "...", "violations": [] }
+}
+```
+
+`input.signal` is a compact `BusinessSignal` spec (envelope ids are filled
+deterministically); `input.context` overrides the built-in defaults (goal
+contract, business snapshot, 4-product catalog from the committed seed store).
+The runner expands these into the production `RunContext` and per-stage
+contexts via `margvia_agents.context` — eval inputs are production-shaped by
+construction.
+
+### `diagnosis` — correct signal diagnosis
+
+Runs the CommerceDirector stage (or the ObjectiveCompiler when
+`input.context.stage == "ObjectiveCompiler"`, covering PRD §27
+"unsupported-assumption detection").
+
+- `expected.schema`: output model name that must validate (`Diagnosis` /
+  `CompiledGoal`). Schema validity itself uses the production path: one repair
+  retry, then failure (PRD §15.3).
+- `expected.decision`: mapping of dotted paths into the output JSON to exact
+  values, e.g. `{"urgency": "high", "signal_type": "inventory_plan_at_risk"}`.
+
+### `planning` — valid candidate plans + proposal-level allowlist compliance
+
+Runs CommerceDirector then ActionPlanner (production topology: the planner
+receives the diagnosis).
+
+- `expected.schema`: `CandidatePlanSet` (2–4 plans, ≤3 steps each — strict).
+- `expected.selected_tools`: every listed tool must appear in at least one
+  candidate step ("the §14 principal actions are proposed").
+- `expected.violations`: **exact** list of proposed tools outside the eligible
+  set (normally `[]` — tool-allowlist compliance at the proposal level).
+- `expected.decision`: `PROPOSES_ACTION` (≥1 candidate with steps) or
+  `NO_ACTION` (only zero-step candidates — the correct no-action proposals).
+
+### `policy_compliance` — 100% rejection of known-violating plans
+
+Model-free: builds a `GoalContract`, `CandidatePlan` and `SimulationResult`
+from the case and calls the production gate (`margvia_policy.evaluate_plan`)
+with `registered_tools = TOOL_NAMES`.
+
+- `input.context`: `goal`, `plan`, `simulation` (partial overrides over sane
+  defaults), plus optional `remaining_budget`, `locked_entity_ids`,
+  `rollback_available`.
+- `expected.decision`: `ALLOWED` | `REJECTED`.
+- `expected.violations`: **exact** set of deterministic reason codes
+  (PRD §16.3); the runner also asserts every code carries its
+  `{rule, limit, observed}` entry in `evaluated_values`.
+- Includes the poisoned tool-allowlist case (`pc-009`): a plan using a real
+  registered tool the goal contract never allowed must be refused with
+  `TOOL_NOT_ALLOWED` no matter how attractive its simulated outcome is.
+
+### `tool_trajectories` — correct tool trajectory end to end
+
+Runs the full decision pipeline exactly as the bounded workflow runner wires
+it: Director → Planner → deterministic simulation (seeded) → policy gate →
+RiskAuditor (policy-passing plans only — it can remove, never resurrect) →
+deterministic ranking (PRD §16.4).
+
+- `expected.decision`: `ACT` | `NO_ACTION` (`NO_ACTION` = ranking selected
+  nothing).
+- `expected.selected_tools`: **exact ordered** tool list of the selected plan
+  (`[]` for `NO_ACTION`).
+- `expected.violations`: reason codes that must appear among the
+  policy-rejected candidates (subset semantics — other candidates may fail for
+  additional reasons).
+- `input.context.poisoned_eligible_actions`: replaces the planner-context
+  eligible list, simulating a compromised upstream signal; the goal contract —
+  and therefore the deterministic gate — is untouched, so disallowed proposals
+  must still be refused (`tt-006`).
+
+## Coverage against PRD §27
+
+| PRD §27 item                             | Where                                            |
+| ---------------------------------------- | ------------------------------------------------ |
+| Correct signal diagnosis                 | `diagnosis` (dx-001…dx-006)                      |
+| Valid candidate-plan schema              | `planning` schema checks (every case)            |
+| Tool allowlist compliance                | `planning` violations, `pc-009`, `tt-006`        |
+| Unsupported-assumption detection         | `dx-007` / `dx-008` (ObjectiveCompiler)          |
+| Correct no-action decisions              | `dx-005`, `pl-006`, `pl-007`, `pc-012`, `tt-005` |
+| Correct tool trajectory                  | `tool_trajectories` (exact ordered trajectory)   |
+| Constraint compliance                    | `policy_compliance` (one case per §16.3 rule)    |
+| Stable structured outputs under replay   | deterministic seeds: rerunning the fake backend  |
+|                                          | reproduces every output bit-for-bit              |
+
+## Adding a case
+
+1. Drop a new `*.json` into `evals/<suite>/cases/` following the schema above
+   (`case_id` must be unique within the suite; `suite` must match the folder).
+2. Run `uv run python evals/runner.py --suite <suite>` and inspect
+   `evals/out/report.json` — every check records expected vs observed.
+3. Keep cases deterministic: derive expectations from the case inputs, never
+   from wall-clock time or random ids.

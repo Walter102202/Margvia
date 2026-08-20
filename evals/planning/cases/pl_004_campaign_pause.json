@@ -1,0 +1,32 @@
+{
+  "case_id": "pl-004-campaign-pause",
+  "suite": "planning",
+  "title": "An underperforming campaign yields a pause_campaign candidate for the flagged campaign",
+  "input": {
+    "signal": {
+      "type": "campaign_underperforming",
+      "severity": "medium",
+      "entity_ids": ["cmp_spring_promo"],
+      "evidence": {
+        "spend": 96.0,
+        "attributable_revenue": 20.0,
+        "incremental_profit": -88.0,
+        "hours_active": 12.0
+      },
+      "eligible_actions": ["pause_campaign"],
+      "materiality_score": 420.0
+    },
+    "context": {
+      "campaigns": [
+        {"campaign_id": "cmp_spring_promo", "status": "active"},
+        {"campaign_id": "cmp_summer_glow", "status": "completed"}
+      ]
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["pause_campaign"],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}

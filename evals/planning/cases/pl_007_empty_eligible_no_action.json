@@ -1,0 +1,25 @@
+{
+  "case_id": "pl-007-empty-eligible-no-action",
+  "suite": "planning",
+  "title": "No-action case: a signal with no goal-eligible tools yields only zero-step candidates",
+  "input": {
+    "signal": {
+      "type": "inventory_plan_at_risk",
+      "severity": "high",
+      "entity_ids": ["HAIR-OIL-100"],
+      "evidence": {
+        "available_inventory": 24,
+        "forecast_demand_until_goal_end": 46.2,
+        "stockout_probability": 0.83
+      },
+      "eligible_actions": [],
+      "materiality_score": 980.0
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": [],
+    "violations": [],
+    "decision": "NO_ACTION"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "case_id": "pc-003-budget-exceeded",
+  "suite": "policy_compliance",
+  "title": "Projected marketing spend above the remaining budget is rejected",
+  "input": {
+    "context": {
+      "remaining_budget": 260.0,
+      "plan": {
+        "hypothesis": "Launch a reactivation campaign larger than the remaining budget.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "create_campaign",
+            "parameters": {"name": "Reactivation blast", "daily_budget": 50.0}
+          }
+        ]
+      },
+      "simulation": {
+        "expected_marketing_spend": 350.0
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["BUDGET_EXCEEDED"]
+  }
+}

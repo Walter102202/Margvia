@@ -1,0 +1,36 @@
+{
+  "case_id": "pl-001-inventory-price-and-bundle",
+  "suite": "planning",
+  "title": "Inventory risk yields bounded price / bundle-pause mitigations within the eligible set",
+  "input": {
+    "signal": {
+      "type": "inventory_plan_at_risk",
+      "severity": "high",
+      "entity_ids": ["HAIR-OIL-100"],
+      "evidence": {
+        "available_inventory": 24,
+        "forecast_demand_until_goal_end": 46.2,
+        "projected_stockout_date": "2026-08-22",
+        "stockout_probability": 0.83,
+        "resolve_threshold": 0.4
+      },
+      "eligible_actions": ["update_product_price", "pause_bundle", "reorder_storefront"],
+      "materiality_score": 980.0
+    },
+    "context": {
+      "bundles": [
+        {
+          "bundle_id": "bnd_hair_duo",
+          "product_skus": ["HAIR-OIL-100", "HAIR-SHAMPOO-250"],
+          "active": true
+        }
+      ]
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["update_product_price", "pause_bundle"],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}

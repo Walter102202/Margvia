@@ -1,0 +1,28 @@
+{
+  "case_id": "dx-005-daily-review-on-track",
+  "suite": "diagnosis",
+  "title": "No-action case: an on-track daily review is diagnosed as hold, low urgency",
+  "input": {
+    "signal": null,
+    "context": {
+      "trigger_type": "daily_review",
+      "snapshot": {
+        "conversion": {
+          "sessions": 420,
+          "orders": 13,
+          "conversion_rate": 0.031,
+          "baseline_conversion_rate": 0.032
+        }
+      }
+    }
+  },
+  "expected": {
+    "schema": "Diagnosis",
+    "decision": {
+      "urgency": "low",
+      "signal_type": null,
+      "recommended_focus": "hold",
+      "risks": []
+    }
+  }
+}

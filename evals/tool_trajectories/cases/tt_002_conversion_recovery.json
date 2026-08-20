@@ -1,0 +1,41 @@
+{
+  "case_id": "tt-002-conversion-recovery",
+  "suite": "tool_trajectories",
+  "title": "Conversion drop resolves to a storefront-reorder trajectory around stocked movers",
+  "input": {
+    "signal": {
+      "type": "conversion_drop_detected",
+      "severity": "medium",
+      "entity_ids": [
+        "demo_store"
+      ],
+      "evidence": {
+        "conversion_rate": 0.018,
+        "baseline_conversion_rate": 0.032,
+        "sessions": 240
+      },
+      "eligible_actions": [
+        "reorder_storefront",
+        "set_featured_product"
+      ],
+      "materiality_score": 640.0
+    },
+    "context": {
+      "snapshot": {
+        "conversion": {
+          "sessions": 240,
+          "orders": 4,
+          "conversion_rate": 0.018,
+          "baseline_conversion_rate": 0.032
+        }
+      }
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "decision": "ACT",
+    "selected_tools": [
+      "reorder_storefront"
+    ]
+  }
+}

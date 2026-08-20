@@ -1,0 +1,25 @@
+{
+  "case_id": "pc-010-locked-entity",
+  "suite": "policy_compliance",
+  "title": "A plan touching an entity locked by a higher-priority incident is rejected",
+  "input": {
+    "context": {
+      "locked_entity_ids": ["HAIR-OIL-100"],
+      "plan": {
+        "hypothesis": "Price change on a SKU another incident already locked.",
+        "steps": [
+          {
+            "step": 1,
+            "tool": "update_product_price",
+            "parameters": {"sku": "HAIR-OIL-100", "old_price": 32.0, "new_price": 33.6}
+          }
+        ]
+      }
+    }
+  },
+  "expected": {
+    "schema": "PolicyResult",
+    "decision": "REJECTED",
+    "violations": ["RESOURCE_LOCKED"]
+  }
+}

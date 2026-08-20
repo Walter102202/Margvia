@@ -1,0 +1,30 @@
+{
+  "case_id": "dx-004-campaign-low",
+  "suite": "diagnosis",
+  "title": "Low-severity campaign underperformance is diagnosed without escalation",
+  "input": {
+    "signal": {
+      "type": "campaign_underperforming",
+      "severity": "low",
+      "entity_ids": ["cmp_spring_promo"],
+      "evidence": {
+        "spend": 48.0,
+        "attributable_revenue": 12.0,
+        "incremental_profit": -43.2,
+        "hours_active": 8.0
+      },
+      "eligible_actions": ["pause_campaign"],
+      "materiality_score": 160.0
+    },
+    "context": {
+      "campaigns": [{"campaign_id": "cmp_spring_promo", "status": "active"}]
+    }
+  },
+  "expected": {
+    "schema": "Diagnosis",
+    "decision": {
+      "urgency": "low",
+      "signal_type": "campaign_underperforming"
+    }
+  }
+}

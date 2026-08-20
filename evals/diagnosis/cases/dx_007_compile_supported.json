@@ -1,0 +1,23 @@
+{
+  "case_id": "dx-007-compile-supported",
+  "suite": "diagnosis",
+  "title": "Objective Compiler parses the PRD section 1 demo sentence into a supported contract",
+  "input": {
+    "signal": null,
+    "context": {
+      "stage": "ObjectiveCompiler",
+      "source_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts."
+    }
+  },
+  "expected": {
+    "schema": "CompiledGoal",
+    "decision": {
+      "supported": true,
+      "contract.objective.metric": "net_revenue",
+      "contract.objective.direction": "maximize",
+      "contract.horizon_days": 7,
+      "contract.hard_constraints.minimum_gross_margin_pct": 0.3,
+      "contract.hard_constraints.maximum_marketing_spend": 300.0
+    }
+  }
+}

@@ -3132,10 +3132,10 @@
           "prod_hair_oil",
           "prod_skin_serum"
         ],
-        "cart_updates": 1,
-        "converted": true
+        "cart_updates": 0,
+        "converted": false
       },
-      "note": "Verification window stays harmful: 60 more sessions at ~3% conversion, so the day-4 storefront change verifies HARMFUL and is rolled back (PRD 9.5)."
+      "note": "Verification window stays harmful: 60 more zero-converting sessions, so the day-4 storefront change reads strictly below its scheduling-time baseline and verifies HARMFUL -> immediate rollback + replan (PRD 9.5)."
     },
     {
       "kind": "event",
@@ -3578,8 +3578,8 @@
           "prod_hair_oil",
           "prod_skin_serum"
         ],
-        "cart_updates": 1,
-        "converted": true
+        "cart_updates": 0,
+        "converted": false
       }
     },
     {

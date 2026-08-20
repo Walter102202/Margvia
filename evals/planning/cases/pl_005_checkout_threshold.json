@@ -1,0 +1,38 @@
+{
+  "case_id": "pl-005-checkout-threshold",
+  "suite": "planning",
+  "title": "Checkout friction yields shipping-threshold and checkout-message candidates",
+  "input": {
+    "signal": {
+      "type": "checkout_friction_detected",
+      "severity": "medium",
+      "entity_ids": ["demo_store"],
+      "evidence": {
+        "completion_rate": 0.44,
+        "baseline_completion_rate": 0.66,
+        "dominant_abandon_reason": "shipping_cost",
+        "dominant_reason_share": 0.55
+      },
+      "eligible_actions": ["update_free_shipping_threshold", "update_checkout_message"],
+      "materiality_score": 700.0
+    },
+    "context": {
+      "storefront": {"free_shipping_threshold": 60.0},
+      "snapshot": {
+        "checkout": {
+          "started": 120,
+          "completed": 53,
+          "completion_rate": 0.44,
+          "baseline_completion_rate": 0.66,
+          "abandon_reasons": {"shipping_cost": 37, "changed_mind": 18, "payment_error": 12}
+        }
+      }
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["update_free_shipping_threshold", "update_checkout_message"],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}

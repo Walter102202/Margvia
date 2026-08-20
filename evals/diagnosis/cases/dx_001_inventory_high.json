@@ -1,0 +1,32 @@
+{
+  "case_id": "dx-001-inventory-high",
+  "suite": "diagnosis",
+  "title": "High-severity inventory risk is diagnosed with matching urgency",
+  "input": {
+    "signal": {
+      "type": "inventory_plan_at_risk",
+      "severity": "high",
+      "entity_ids": ["HAIR-OIL-100"],
+      "evidence": {
+        "available_inventory": 24,
+        "forecast_demand_until_goal_end": 46.2,
+        "projected_stockout_date": "2026-08-22",
+        "stockout_probability": 0.87
+      },
+      "eligible_actions": [
+        "pause_bundle",
+        "replace_bundle_product",
+        "update_product_price",
+        "reorder_storefront"
+      ],
+      "materiality_score": 980.0
+    }
+  },
+  "expected": {
+    "schema": "Diagnosis",
+    "decision": {
+      "urgency": "high",
+      "signal_type": "inventory_plan_at_risk"
+    }
+  }
+}
