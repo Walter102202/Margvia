@@ -1,0 +1,62 @@
+[
+  {
+    "attributable_revenue": 480.0,
+    "budget": 60.0,
+    "campaign_id": "cmp_hist_spring_glow",
+    "conversions": 41,
+    "name": "Spring Glow Skincare Push",
+    "offer": {
+      "daily_budget": 10.0,
+      "offer_pct": 0.1,
+      "product_or_bundle_id": "prod_skin_cream"
+    },
+    "paused_at": "2026-07-17T00:00:00Z",
+    "recipients": 900,
+    "schema_version": 1,
+    "segment_id": "seg_newsletter",
+    "spend": 45.0,
+    "started_at": "2026-07-10T00:00:00Z",
+    "status": "ended",
+    "store_id": "demo_store"
+  },
+  {
+    "attributable_revenue": 260.0,
+    "budget": 40.0,
+    "campaign_id": "cmp_hist_summer_hair",
+    "conversions": 28,
+    "name": "Summer Hair Repair Week",
+    "offer": {
+      "daily_budget": 10.0,
+      "offer_pct": 0.1,
+      "product_or_bundle_id": "prod_hair_mask"
+    },
+    "paused_at": "2026-08-02T00:00:00Z",
+    "recipients": 620,
+    "schema_version": 1,
+    "segment_id": "seg_newsletter",
+    "spend": 30.0,
+    "started_at": "2026-07-29T00:00:00Z",
+    "status": "ended",
+    "store_id": "demo_store"
+  },
+  {
+    "attributable_revenue": 240.0,
+    "budget": 150.0,
+    "campaign_id": "cmp_active_skin_ritual",
+    "conversions": 39,
+    "name": "Skin Ritual VIP Preview",
+    "offer": {
+      "daily_budget": 25.0,
+      "offer_pct": 0.1,
+      "product_or_bundle_id": "prod_skin_serum"
+    },
+    "paused_at": null,
+    "recipients": 220,
+    "schema_version": 1,
+    "segment_id": "seg_vip",
+    "spend": 18.0,
+    "started_at": "2026-08-17T00:00:00Z",
+    "status": "active",
+    "store_id": "demo_store"
+  }
+]

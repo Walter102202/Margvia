@@ -1,0 +1,4885 @@
+{
+  "scenario_id": "weekly_autopilot",
+  "title": "Weekly autopilot",
+  "description": "The integrated seven-day goal: daily reviews, an inventory shock, a campaign that turns unprofitable (forced replan), a conversion-harming change (forced rollback) and a bundle opportunity, ending with the final operating report (PRD 23).",
+  "goal_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts.",
+  "time_scale": 20000,
+  "timeline": [
+    {
+      "kind": "expect",
+      "day": 0,
+      "at_offset_s": 0,
+      "note": "Activation: before running, create and activate the seven-day goal from goal_text (POST /v1/goals then /v1/goals/{id}/activate). The Scenario Lab and the e2e runner perform this step; the timeline itself injects raw operational events only (PRD 23 core rule). goal.activated then triggers the initial baseline and plan."
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_001",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 1
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      },
+      "note": "Day 0 baseline demand: steady sales across all three categories (hair oil intentionally untouched until the day-2 shock)."
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 660,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_002",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 720,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_003",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 2
+          },
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 780,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_004",
+        "items": [
+          {
+            "sku": "SKIN-CLEANSER-150",
+            "quantity": 1
+          },
+          {
+            "sku": "SKIN-TONER-200",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 840,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_005",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 900,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_006",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 1
+          },
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1200,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_001",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1245,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_002",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1290,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_003",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1335,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_004",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1380,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_005",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1425,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_006",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1470,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_007",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1515,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_008",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1560,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_009",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1605,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_010",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1650,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_011",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1695,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_012",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1900,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_001",
+        "status": "completed",
+        "cart_value": 48.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 1950,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_002",
+        "status": "completed",
+        "cart_value": 51.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 2000,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_003",
+        "status": "completed",
+        "cart_value": 54.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 2050,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_004",
+        "status": "abandoned",
+        "abandon_reason": "changed_mind",
+        "cart_value": 41.5
+      }
+    },
+    {
+      "kind": "event",
+      "day": 0,
+      "at_offset_s": 2100,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_005",
+        "status": "completed",
+        "cart_value": 60.0
+      }
+    },
+    {
+      "kind": "advance_day",
+      "day": 1,
+      "at_offset_s": 0,
+      "note": "Review 1: baseline holds; expect maintain."
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_007",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 1
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 660,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_008",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 720,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_009",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 2
+          },
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 780,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_010",
+        "items": [
+          {
+            "sku": "SKIN-CLEANSER-150",
+            "quantity": 1
+          },
+          {
+            "sku": "SKIN-TONER-200",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 840,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_011",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 900,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_012",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 1
+          },
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1100,
+      "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
+      "payload": {
+        "recipients": 120,
+        "conversions": 21,
+        "spend": 60.0,
+        "attributable_revenue": 130.0
+      },
+      "note": "Campaign sync, healthy: incremental profit = $130.00 x 0.6274 - $60.00 = $21.56 > 0; no trigger."
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1300,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_013",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1345,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_014",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1390,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_015",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1435,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_016",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1480,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_017",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1525,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_018",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1570,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_019",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1615,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_020",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1660,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_021",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1705,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_022",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1900,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_006",
+        "status": "completed",
+        "cart_value": 48.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 1950,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_007",
+        "status": "completed",
+        "cart_value": 51.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 2000,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_008",
+        "status": "completed",
+        "cart_value": 54.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 1,
+      "at_offset_s": 2050,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_009",
+        "status": "abandoned",
+        "abandon_reason": "changed_mind",
+        "cart_value": 41.5
+      }
+    },
+    {
+      "kind": "advance_day",
+      "day": 2,
+      "at_offset_s": 0,
+      "note": "Review 2: still on plan."
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_013",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 5
+          }
+        ]
+      },
+      "note": "MATERIAL CHANGE 1 - demand spike: 7 orders, 30 units of HAIR-OIL-100 in ~6 virtual minutes."
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 660,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_014",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 5
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 720,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_015",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 780,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_016",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 840,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_017",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 900,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_018",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 960,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_019",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 1200,
+      "endpoint": "/v1/inventory/adjustments",
+      "payload": {
+        "sku": "HAIR-OIL-100",
+        "delta": -8,
+        "reason": "damaged_shipment"
+      },
+      "note": "Inventory shock (PRD 14.1): available ~= 58 - 30 burst - 8 damaged = 20; sellable ~= 14 vs ~5 remaining horizon days of spiked demand (~4/day) -> stockout probability >> 0.65 (assuming activation at the anchor). Forces an inventory_plan_at_risk incident and a mitigation plan."
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 1500,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_020",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 1
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 1560,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_021",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 1620,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_022",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 2
+          },
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 1680,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_023",
+        "items": [
+          {
+            "sku": "SKIN-CLEANSER-150",
+            "quantity": 1
+          },
+          {
+            "sku": "SKIN-TONER-200",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 1740,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_024",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 1800,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_025",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 1
+          },
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2200,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_023",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2245,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_024",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2290,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_025",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2335,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_026",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2380,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_027",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2425,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_028",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2470,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_029",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2515,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_030",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2560,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_031",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2605,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_032",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2800,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_010",
+        "status": "completed",
+        "cart_value": 48.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2850,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_011",
+        "status": "completed",
+        "cart_value": 51.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2900,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_012",
+        "status": "completed",
+        "cart_value": 54.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 2,
+      "at_offset_s": 2950,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_013",
+        "status": "abandoned",
+        "abandon_reason": "changed_mind",
+        "cart_value": 41.5
+      }
+    },
+    {
+      "kind": "advance_day",
+      "day": 3,
+      "at_offset_s": 0,
+      "note": "Review 3: inventory incident under verification."
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 600,
+      "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
+      "payload": {
+        "recipients": 235,
+        "conversions": 26,
+        "spend": 185.0,
+        "attributable_revenue": 140.0
+      },
+      "note": "MATERIAL CHANGE 2 - campaign turns unprofitable (PRD 14.4): incremental profit = $140.00 x 0.6274 - $185.00 = $-97.17 < 0 with the sample gates met (recipients >= 100, spend >= $20, >= 4h active). Total seed marketing spend stays at $45 + $30 + $185.00 = $260.00 <= $300 budget."
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 900,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_026",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 1
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 960,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_027",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1020,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_028",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 2
+          },
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1080,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_029",
+        "items": [
+          {
+            "sku": "SKIN-CLEANSER-150",
+            "quantity": 1
+          },
+          {
+            "sku": "SKIN-TONER-200",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1140,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_030",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1200,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_031",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 1
+          },
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1600,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_033",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1645,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_034",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1690,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_035",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1735,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_036",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1780,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_037",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1825,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_038",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1870,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_039",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1915,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_040",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 1960,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_041",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 2005,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_042",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 2200,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_014",
+        "status": "completed",
+        "cart_value": 48.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 2250,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_015",
+        "status": "completed",
+        "cart_value": 51.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 2300,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_016",
+        "status": "completed",
+        "cart_value": 54.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 2350,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_017",
+        "status": "abandoned",
+        "abandon_reason": "changed_mind",
+        "cart_value": 41.5
+      }
+    },
+    {
+      "kind": "advance_day",
+      "day": 4,
+      "at_offset_s": 0,
+      "note": "Review 4: campaign incident active; first fix under verification."
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 600,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_043",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      },
+      "note": "MATERIAL CHANGE 3 - conversion-harming change (PRD 14.2): 110 low-intent sessions with ~2.7% conversion vs the ~17-20% baseline built by days 0-3 (>= 100 sessions, relative drop >> 25%). Whatever storefront fix the agent ships is measured against this window."
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 630,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_044",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 660,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_045",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 690,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_046",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 720,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_047",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 750,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_048",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 780,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_049",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 810,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_050",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 840,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_051",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 870,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_052",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 900,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_053",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 930,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_054",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 960,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_055",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 990,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_056",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1020,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_057",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1050,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_058",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1080,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_059",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1110,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_060",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1140,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_061",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1170,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_062",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1200,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_063",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1230,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_064",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1260,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_065",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1290,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_066",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1320,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_067",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1350,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_068",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1380,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_069",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1410,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_070",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1440,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_071",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1470,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_072",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1500,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_073",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1530,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_074",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1560,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_075",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1590,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_076",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1620,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_077",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1650,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_078",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1680,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_079",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1710,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_080",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1740,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_081",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1770,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_082",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1800,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_083",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1830,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_084",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1860,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_085",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1890,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_086",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1920,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_087",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1950,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_088",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 1980,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_089",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2010,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_090",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2040,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_091",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2070,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_092",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2100,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_093",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2130,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_094",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2160,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_095",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2190,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_096",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2220,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_097",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2250,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_098",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2280,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_099",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2310,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_100",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2340,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_101",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2370,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_102",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2400,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_103",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2430,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_104",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2460,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_105",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2490,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_106",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2520,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_107",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2550,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_108",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2580,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_109",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2610,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_110",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2640,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_111",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2670,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_112",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2700,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_113",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2730,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_114",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2760,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_115",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2790,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_116",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2820,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_117",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2850,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_118",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2880,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_119",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2910,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_120",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2940,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_121",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 2970,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_122",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3000,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_123",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3030,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_124",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3060,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_125",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3090,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_126",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3120,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_127",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3150,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_128",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3180,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_129",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3210,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_130",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3240,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_131",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3270,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_132",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3300,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_133",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3330,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_134",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3360,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_135",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3390,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_136",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3420,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_137",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3450,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_138",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3480,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_139",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3510,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_140",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3540,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_141",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3570,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_142",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3600,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_143",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3630,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_144",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3660,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_145",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3690,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_146",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3720,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_147",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3750,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_148",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3780,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_149",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3810,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_150",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3840,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_151",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 3870,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_152",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 4200,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_032",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 4260,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_033",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 4500,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_018",
+        "status": "completed",
+        "cart_value": 48.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 4550,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_019",
+        "status": "completed",
+        "cart_value": 51.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 4,
+      "at_offset_s": 4600,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_020",
+        "status": "completed",
+        "cart_value": 54.0
+      }
+    },
+    {
+      "kind": "advance_day",
+      "day": 5,
+      "at_offset_s": 0,
+      "note": "Review 5: conversion incident open, plan executed."
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 600,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_153",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      },
+      "note": "Verification window stays harmful: 60 more sessions at ~3% conversion, so the day-4 storefront change verifies HARMFUL and is rolled back (PRD 9.5)."
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 640,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_154",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 680,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_155",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 720,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_156",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 760,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_157",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 800,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_158",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 840,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_159",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 880,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_160",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 920,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_161",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 960,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_162",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1000,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_163",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1040,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_164",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1080,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_165",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1120,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_166",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1160,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_167",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1200,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_168",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1240,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_169",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1280,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_170",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1320,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_171",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1360,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_172",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1400,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_173",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1440,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_174",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1480,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_175",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1520,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_176",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1560,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_177",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1600,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_178",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1640,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_179",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1680,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_180",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1720,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_181",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1760,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_182",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1800,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_183",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1840,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_184",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1880,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_185",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1920,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_186",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1960,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_187",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2000,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_188",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2040,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_189",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2080,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_190",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2120,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_191",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2160,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_192",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2200,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_193",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2240,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_194",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2280,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_195",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2320,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_196",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2360,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_197",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2400,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_198",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2440,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_199",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2480,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_200",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2520,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_201",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2560,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_202",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2600,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_203",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2640,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_204",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2680,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_205",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2720,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_206",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2760,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_207",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2800,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_208",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2840,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_209",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2880,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_210",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2920,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_211",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2960,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_212",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3200,
+      "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
+      "payload": {
+        "recipients": 300,
+        "conversions": 29,
+        "spend": 200.0,
+        "attributable_revenue": 150.0
+      },
+      "note": "Campaign still bleeding after the first fix: incremental profit = $150.00 x 0.6274 - $200.00 = $-105.90 < 0 -> verification lands UNDERPERFORMING and forces a replan (max 2 per incident). Marketing total = $275.00 <= $300."
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_034",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3660,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_035",
+        "items": [
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3900,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_021",
+        "status": "completed",
+        "cart_value": 48.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3950,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_022",
+        "status": "completed",
+        "cart_value": 51.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 4000,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_023",
+        "status": "completed",
+        "cart_value": 54.0
+      }
+    },
+    {
+      "kind": "advance_day",
+      "day": 6,
+      "at_offset_s": 0,
+      "note": "Review 6: rollback and replan recorded."
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_036",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      },
+      "note": "MATERIAL CHANGE 4 - opportunity (PRD 14.5): 15 shampoo+conditioner co-purchases lift the pair past support/confidence/lift thresholds with materiality, mirroring the bundle_opportunity scenario arithmetic."
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 660,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_037",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 720,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_038",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 780,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_039",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 840,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_040",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 900,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_041",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 960,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_042",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1020,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_043",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1080,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_044",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1140,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_045",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1200,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_046",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1260,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_047",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1320,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_048",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1380,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_049",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1440,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_050",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_051",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 1
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1660,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_052",
+        "items": [
+          {
+            "sku": "BODY-BUTTER-200",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1720,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_053",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 2
+          },
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1780,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_054",
+        "items": [
+          {
+            "sku": "SKIN-CLEANSER-150",
+            "quantity": 1
+          },
+          {
+            "sku": "SKIN-TONER-200",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1840,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_055",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 1900,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_056",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 1
+          },
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2400,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_213",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      },
+      "note": "Recovery traffic: conversion returns to baseline after the rollback."
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2445,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_214",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2490,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_215",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2535,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_216",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2580,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_217",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2625,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_218",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2670,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_219",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2715,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_220",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2760,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_221",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2805,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_222",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2850,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_223",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2895,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_224",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2940,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_225",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2985,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_226",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3030,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_227",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3075,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_228",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3120,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_229",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3165,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_230",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3210,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_231",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3255,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_232",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3600,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_024",
+        "status": "completed",
+        "cart_value": 48.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3650,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_025",
+        "status": "completed",
+        "cart_value": 51.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3700,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_026",
+        "status": "completed",
+        "cart_value": 54.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3750,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_027",
+        "status": "abandoned",
+        "abandon_reason": "changed_mind",
+        "cart_value": 41.5
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3800,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_028",
+        "status": "completed",
+        "cart_value": 60.0
+      }
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3850,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_wk_029",
+        "status": "completed",
+        "cart_value": 63.0
+      }
+    },
+    {
+      "kind": "advance_day",
+      "day": 7,
+      "at_offset_s": 0,
+      "note": "Review 7 / horizon end: final goal summary and operating report - plans, replans, the rollback, margin vs the 0.30 floor, marketing spend vs $300, and total model calls, tokens and estimated cost by day and for the full goal (PRD 23)."
+    },
+    {
+      "kind": "expect",
+      "day": 7,
+      "at_offset_s": 60,
+      "note": "Expected outcome: >= 3 materially different changes handled (inventory shock, campaign failure, conversion drop, bundle opportunity), >= 1 forced replan (campaign), >= 1 verification-based rollback (storefront change), margin >= 0.30, marketing spend <= $300, no stockout, and a complete causal trail with no manual approvals."
+    }
+  ],
+  "expected": {
+    "advance_days": 7,
+    "material_changes_min": 3,
+    "replans_min": 1,
+    "rollbacks_min": 1,
+    "signals_expected": [
+      "inventory_plan_at_risk",
+      "campaign_underperforming",
+      "conversion_drop_detected",
+      "bundle_opportunity_detected"
+    ],
+    "final": {
+      "minimum_gross_margin_pct": 0.3,
+      "maximum_marketing_spend": 300.0,
+      "no_stockout": true,
+      "revenue_vs_baseline_min_pct": 0.05,
+      "manual_approvals": 0
+    }
+  }
+}

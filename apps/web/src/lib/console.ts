@@ -1,0 +1,658 @@
+/**
+ * Merchant Console derivations and presentation helpers (PRD section 22).
+ *
+ * Pure functions only: typed views over the loose audit-artifact records the
+ * trace endpoint returns, deterministic label/format helpers, and the goal
+ * contract <-> form conversions used by the goal page. Nothing here invents
+ * data — every value shown in the Console comes from persisted artifacts.
+ */
+
+import type {
+  GoalContract,
+  GoalContractDraft,
+  IncidentStatus,
+  Severity,
+  ToolName,
+  TraceEntry,
+  TraceStage,
+  UsageCategory,
+} from "./types";
+
+// --------------------------------------------------------------------------
+// Safe readers over Record<string, unknown> audit documents
+// --------------------------------------------------------------------------
+
+export type LooseDoc = Record<string, unknown>;
+
+export function str(doc: LooseDoc | undefined, key: string): string | null {
+  const value = doc?.[key];
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+export function num(doc: LooseDoc | undefined, key: string): number | null {
+  const value = doc?.[key];
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+export function rec(doc: LooseDoc | undefined, key: string): LooseDoc | null {
+  const value = doc?.[key];
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as LooseDoc)
+    : null;
+}
+
+export function list(doc: LooseDoc | undefined, key: string): unknown[] {
+  const value = doc?.[key];
+  return Array.isArray(value) ? value : [];
+}
+
+export function strList(doc: LooseDoc | undefined, key: string): string[] {
+  return list(doc, key).filter((item): item is string => typeof item === "string");
+}
+
+export function recList(doc: LooseDoc | undefined, key: string): LooseDoc[] {
+  return list(doc, key).filter(
+    (item): item is LooseDoc =>
+      item !== null && typeof item === "object" && !Array.isArray(item),
+  );
+}
+
+// --------------------------------------------------------------------------
+// Formatting (USD demo store, PRD section 8)
+// --------------------------------------------------------------------------
+
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const integer = new Intl.NumberFormat("en-US");
+
+export function formatUsd(value: number | string | null | undefined): string {
+  const parsed = toNumber(value);
+  return parsed === null ? "—" : usd.format(parsed);
+}
+
+/** Model costs are fractions of a cent locally; keep 4 decimals below $1. */
+export function formatModelCost(value: number | string | null | undefined): string {
+  const parsed = toNumber(value);
+  if (parsed === null) return "—";
+  if (parsed !== 0 && Math.abs(parsed) < 1) return `$${parsed.toFixed(4)}`;
+  return usd.format(parsed);
+}
+
+/** Fraction -> percent label: 0.325 -> "32.5%". */
+export function formatPct(value: number | string | null | undefined, digits = 1): string {
+  const parsed = toNumber(value);
+  return parsed === null ? "—" : `${(parsed * 100).toFixed(digits)}%`;
+}
+
+export function formatInt(value: number | string | null | undefined): string {
+  const parsed = toNumber(value);
+  return parsed === null ? "—" : integer.format(parsed);
+}
+
+export function formatFloat(value: number | string | null | undefined, digits = 2): string {
+  const parsed = toNumber(value);
+  return parsed === null ? "—" : parsed.toFixed(digits);
+}
+
+export function toNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+export function formatWindow(
+  windowType: string | null | undefined,
+  windowValue: number | string | null | undefined,
+): string {
+  const parsed = toNumber(windowValue);
+  if (!windowType || parsed === null) return "—";
+  return `${parsed} ${windowType}`;
+}
+
+/** Compact single-line rendering of an arbitrary artifact value. */
+export function compactValue(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "string") return value;
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? String(value) : value.toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
+  }
+  if (typeof value === "boolean") return value ? "true" : "false";
+  try {
+    const json = JSON.stringify(value);
+    return json.length > 120 ? `${json.slice(0, 117)}...` : json;
+  } catch {
+    return String(value);
+  }
+}
+
+// --------------------------------------------------------------------------
+// Cloud Trace deep link (PRD 22.4 / build plan Task 4.3)
+// --------------------------------------------------------------------------
+
+export function cloudTraceUrl(traceId: string): string {
+  return `https://console.cloud.google.com/traces/list?tid=${encodeURIComponent(traceId)}`;
+}
+
+// --------------------------------------------------------------------------
+// Incident presentation (PRD section 18)
+// --------------------------------------------------------------------------
+
+export const INCIDENT_STATUSES: IncidentStatus[] = [
+  "OPEN",
+  "PLANNING",
+  "POLICY_BLOCKED",
+  "EXECUTING",
+  "MONITORING",
+  "RESOLVED",
+  "REPLANNING",
+  "ROLLING_BACK",
+  "ROLLED_BACK",
+  "FAILED",
+];
+
+export const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
+
+/** Attention color used for failure/critical states (palette has no red token). */
+export const ALERT = "#8a3b2e";
+
+type Tone = "neutral" | "progress" | "ok" | "alert" | "inverted";
+
+const TONE_CLASSES: Record<Tone, string> = {
+  neutral: "border-line bg-linen text-moss",
+  progress: "border-brass/50 bg-linen text-brass",
+  ok: "border-moss/50 bg-moss/10 text-moss",
+  alert: "border-[#8a3b2e]/50 bg-[#8a3b2e]/10 text-[#8a3b2e]",
+  inverted: "bg-ink text-paper border-ink",
+};
+
+const STATUS_TONES: Record<IncidentStatus, Tone> = {
+  OPEN: "progress",
+  PLANNING: "progress",
+  POLICY_BLOCKED: "alert",
+  EXECUTING: "progress",
+  MONITORING: "ok",
+  RESOLVED: "ok",
+  REPLANNING: "progress",
+  ROLLING_BACK: "alert",
+  ROLLED_BACK: "alert",
+  FAILED: "alert",
+};
+
+const SEVERITY_TONES: Record<Severity, Tone> = {
+  low: "neutral",
+  medium: "progress",
+  high: "alert",
+  critical: "inverted",
+};
+
+export function statusToneClass(status: string): string {
+  return TONE_CLASSES[STATUS_TONES[status as IncidentStatus] ?? "neutral"];
+}
+
+export function severityToneClass(severity: string): string {
+  return TONE_CLASSES[SEVERITY_TONES[severity as Severity] ?? "neutral"];
+}
+
+export function outcomeToneClass(outcome: string | null | undefined): string {
+  switch (outcome) {
+    case "SUCCESS":
+      return TONE_CLASSES.ok;
+    case "UNDERPERFORMING":
+    case "INCONCLUSIVE":
+      return TONE_CLASSES.progress;
+    case "HARMFUL":
+    case "POLICY_BREACH":
+      return TONE_CLASSES.alert;
+    default:
+      return TONE_CLASSES.neutral;
+  }
+}
+
+export function planStatusToneClass(status: string | null | undefined): string {
+  switch (status) {
+    case "SELECTED":
+    case "EXECUTED":
+      return TONE_CLASSES.ok;
+    case "REJECTED_POLICY":
+    case "REJECTED_AUDIT":
+      return TONE_CLASSES.alert;
+    default:
+      return TONE_CLASSES.neutral;
+  }
+}
+
+export function actionStatusToneClass(status: string | null | undefined): string {
+  switch (status) {
+    case "SUCCESS":
+    case "SKIPPED_IDEMPOTENT":
+      return TONE_CLASSES.ok;
+    case "FAILED":
+    case "FAILED_PARTIAL":
+      return TONE_CLASSES.alert;
+    default:
+      return TONE_CLASSES.neutral;
+  }
+}
+
+/** PRD section 18 priority ladder, 1 = most urgent. */
+const PRIORITY_LABELS: Record<number, string> = {
+  1: "Hard-constraint breach",
+  2: "Imminent stockout / harmful action",
+  3: "Margin risk",
+  4: "Checkout or conversion degradation",
+  5: "Campaign underperformance",
+  6: "Goal off-track review",
+  7: "Proactive opportunity",
+};
+
+export function priorityLabel(priority: number | null | undefined): string {
+  if (priority === null || priority === undefined) return "—";
+  const label = PRIORITY_LABELS[priority];
+  return label ? `P${priority} · ${label}` : `P${priority}`;
+}
+
+// --------------------------------------------------------------------------
+// Business trace stages (PRD 22.3, exact sequence)
+// --------------------------------------------------------------------------
+
+export const TRACE_STAGE_META: Record<TraceStage, { label: string; blurb: string }> = {
+  raw_event: { label: "Raw event detected", blurb: "Operational event entered the pipeline" },
+  state_updated: { label: "Business state updated", blurb: "Deterministic aggregates recomputed" },
+  detector_run: {
+    label: "DetectorRun persisted",
+    blurb: "Activation or suppression reason recorded",
+  },
+  signal: { label: "Signal emitted", blurb: "Material business signal published" },
+  incident_opened: { label: "Incident opened", blurb: "One open incident per deduplication key" },
+  agent_run: { label: "Agent workflow run", blurb: "Bounded ADK run with model calls" },
+  plans_generated: { label: "Candidate plans generated", blurb: "Planner proposals materialized" },
+  plan_simulated: { label: "Plans simulated", blurb: "Deterministic effect simulation" },
+  policy_evaluated: { label: "Constraints evaluated", blurb: "Deterministic policy gate verdict" },
+  plan_selected: { label: "Plan selected", blurb: "Risk-adjusted ranking outcome" },
+  tool_executed: { label: "Tools executed", blurb: "Typed tool call through the gateway" },
+  event_generated: {
+    label: "State mutated, events generated",
+    blurb: "Tool-caused events with causation refs",
+  },
+  verification_scheduled: { label: "Verification scheduled", blurb: "Deferred metric check enqueued" },
+  verification_result: { label: "Result observed", blurb: "Metric evaluated against baseline" },
+  terminal_decision: {
+    label: "Maintained / replanned / rolled back",
+    blurb: "Terminal decision for this incident",
+  },
+};
+
+/** One concise line per timeline entry — persisted values only, no rationale text. */
+export function traceEntrySummary(entry: TraceEntry): string {
+  const d = entry.data as LooseDoc;
+  switch (entry.stage) {
+    case "raw_event":
+    case "event_generated": {
+      const type = str(d, "event_type") ?? "event";
+      const entities = strList(d, "entity_ids");
+      return entities.length > 0 ? `${type} · ${entities.join(", ")}` : type;
+    }
+    case "state_updated":
+      return `state version ${num(d, "state_version") ?? "—"}`;
+    case "detector_run": {
+      const decision = str(d, "decision") ?? "—";
+      const reason = str(d, "reason_code");
+      const observed = num(d, "observed_value");
+      const threshold = num(d, "threshold_value");
+      const values =
+        observed !== null && threshold !== null
+          ? ` · observed ${formatFloat(observed)} vs threshold ${formatFloat(threshold)}`
+          : "";
+      return `${str(d, "detector_name") ?? "detector"}: ${decision}${reason ? ` (${reason})` : ""}${values}`;
+    }
+    case "signal": {
+      const type = str(d, "type") ?? "signal";
+      const severity = str(d, "severity");
+      const materiality = num(d, "materiality_score");
+      return `${type}${severity ? ` · ${severity}` : ""}${
+        materiality !== null ? ` · materiality ${formatFloat(materiality)}` : ""
+      }`;
+    }
+    case "incident_opened": {
+      const severity = str(d, "severity");
+      const priority = num(d, "priority");
+      return `${str(d, "signal_type") ?? "incident"}${severity ? ` · ${severity}` : ""}${
+        priority !== null ? ` · priority ${priority}` : ""
+      }`;
+    }
+    case "agent_run": {
+      const status = str(d, "status") ?? "—";
+      const calls = num(d, "model_call_count");
+      const cost = str(d, "estimated_model_cost_usd") ?? num(d, "estimated_model_cost_usd");
+      return `${str(d, "trigger_type") ?? "run"} · ${status}${
+        calls !== null ? ` · ${calls} model calls` : ""
+      }${cost !== null && cost !== undefined ? ` · ${formatModelCost(cost as string | number)}` : ""}`;
+    }
+    case "plans_generated":
+      return str(d, "hypothesis") ?? str(d, "plan_id") ?? "candidate plan";
+    case "plan_simulated": {
+      const sim = rec(d, "simulation");
+      if (!sim) return "simulation recorded";
+      return `revenue ${formatUsd(num(sim, "expected_incremental_revenue"))} · downside ${formatUsd(
+        num(sim, "expected_downside"),
+      )} · confidence ${formatPct(num(sim, "confidence"), 0)}`;
+    }
+    case "policy_evaluated": {
+      const policy = rec(d, "policy");
+      if (!policy) return "policy verdict recorded";
+      const allowed = policy.allowed === true;
+      const reasons = strList(policy, "reason_codes");
+      return allowed ? "ALLOWED" : `REJECTED · ${reasons.join(", ") || "see evaluated values"}`;
+    }
+    case "plan_selected":
+      return "selected for execution";
+    case "tool_executed": {
+      const tool = str(d, "tool") ?? "tool";
+      const status = str(d, "status") ?? "—";
+      const error = str(d, "error_code");
+      return `${tool} · ${status}${error ? ` (${error})` : ""}`;
+    }
+    case "verification_scheduled": {
+      const metric = str(d, "primary_metric") ?? "metric";
+      return `${metric} · window ${formatWindow(str(d, "window_type"), num(d, "window_value"))}`;
+    }
+    case "verification_result": {
+      const outcome = str(d, "outcome") ?? "—";
+      const observed = num(d, "observed_value");
+      const baseline = num(d, "baseline_value");
+      const values =
+        observed !== null || baseline !== null
+          ? ` · observed ${formatFloat(observed)} vs baseline ${formatFloat(baseline)}`
+          : "";
+      const next = str(d, "next_decision");
+      return `${outcome}${values}${next ? ` → ${next}` : ""}`;
+    }
+    case "terminal_decision": {
+      const status = str(d, "status") ?? "—";
+      const next = str(d, "next_decision");
+      return next ? `${status} · ${next}` : status;
+    }
+    default:
+      return "";
+  }
+}
+
+// --------------------------------------------------------------------------
+// Policy evaluated values (PRD 16.3: {rule: {limit, observed}})
+// --------------------------------------------------------------------------
+
+export interface PolicyRow {
+  rule: string;
+  limit: string;
+  observed: string;
+}
+
+export function policyRows(policy: LooseDoc | null): PolicyRow[] {
+  const evaluated = rec(policy ?? undefined, "evaluated_values");
+  if (!evaluated) return [];
+  return Object.entries(evaluated).map(([rule, value]) => {
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      const inner = value as LooseDoc;
+      return {
+        rule,
+        limit: compactValue(inner.limit),
+        observed: compactValue(inner.observed),
+      };
+    }
+    return { rule, limit: "—", observed: compactValue(value) };
+  });
+}
+
+// --------------------------------------------------------------------------
+// Model calls (PRD 22.4, 24.5): tokens + cost per call, per stage, per run
+// --------------------------------------------------------------------------
+
+export const USAGE_KEYS: UsageCategory[] = [
+  "prompt_tokens",
+  "candidate_tokens",
+  "cached_content_tokens",
+  "tool_use_prompt_tokens",
+  "thought_tokens",
+  "total_tokens",
+];
+
+export function usageOf(call: LooseDoc): Record<UsageCategory, number> {
+  const usage = rec(call, "usage");
+  const out = {} as Record<UsageCategory, number>;
+  for (const key of USAGE_KEYS) out[key] = usage ? (num(usage, key) ?? 0) : 0;
+  return out;
+}
+
+export function sumCosts(docs: LooseDoc[], key = "estimated_cost_usd"): number {
+  let total = 0;
+  for (const doc of docs) {
+    const value = toNumber(doc[key]);
+    if (value !== null) total += value;
+  }
+  return total;
+}
+
+export function sumUsage(docs: LooseDoc[]): Record<UsageCategory, number> {
+  const out = {} as Record<UsageCategory, number>;
+  for (const key of USAGE_KEYS) out[key] = 0;
+  for (const doc of docs) {
+    const usage = usageOf(doc);
+    for (const key of USAGE_KEYS) out[key] += usage[key];
+  }
+  return out;
+}
+
+export interface ModelCallGroup {
+  workflowRunId: string;
+  calls: LooseDoc[];
+  cost: number;
+  totalTokens: number;
+}
+
+export function groupModelCallsByRun(calls: LooseDoc[]): ModelCallGroup[] {
+  const groups = new Map<string, LooseDoc[]>();
+  for (const call of calls) {
+    const runId = str(call, "workflow_run_id") ?? "unknown-run";
+    const bucket = groups.get(runId);
+    if (bucket) bucket.push(call);
+    else groups.set(runId, [call]);
+  }
+  return Array.from(groups.entries()).map(([workflowRunId, runCalls]) => ({
+    workflowRunId,
+    calls: runCalls,
+    cost: sumCosts(runCalls),
+    totalTokens: sumUsage(runCalls).total_tokens,
+  }));
+}
+
+// --------------------------------------------------------------------------
+// Before/after state diff (PRD 22.4)
+// --------------------------------------------------------------------------
+
+export interface DiffRow {
+  key: string;
+  before: string;
+  after: string;
+  changed: boolean;
+}
+
+export function diffRows(before: LooseDoc | null, after: LooseDoc | null): DiffRow[] {
+  const keys = new Set<string>([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
+  const rows: DiffRow[] = [];
+  for (const key of Array.from(keys).sort()) {
+    if (key.startsWith("_")) continue; // store bookkeeping fields
+    const beforeValue = compactValue(before?.[key]);
+    const afterValue = compactValue(after?.[key]);
+    rows.push({ key, before: beforeValue, after: afterValue, changed: beforeValue !== afterValue });
+  }
+  return rows;
+}
+
+// --------------------------------------------------------------------------
+// Goal contract <-> editable form (PRD 22.1)
+// --------------------------------------------------------------------------
+
+/** The 12 registered tools (PRD section 17 table). */
+export const ALL_TOOLS: ToolName[] = [
+  "update_product_price",
+  "update_product_discount",
+  "create_bundle",
+  "pause_bundle",
+  "replace_bundle_product",
+  "reorder_storefront",
+  "set_featured_product",
+  "create_campaign",
+  "pause_campaign",
+  "update_free_shipping_threshold",
+  "update_checkout_message",
+  "rollback_action",
+];
+
+export interface ContractFormState {
+  goal_id: string | null;
+  store_id: string | null;
+  source_text: string;
+  metric: string;
+  direction: string;
+  target_value: string;
+  comparison_baseline: string;
+  start_at: string;
+  end_at: string;
+  timezone: string;
+  minimum_gross_margin_pct: string;
+  maximum_marketing_spend: string;
+  maximum_price_change_pct_per_action: string;
+  maximum_discount_pct: string;
+  maximum_stockout_probability_after_action: string;
+  maximum_expected_downside: string;
+  minimum_plan_confidence: string;
+  allowed_actions: ToolName[];
+  autonomy_mode: string;
+  version: number;
+}
+
+export function formFromContract(contract: Partial<GoalContract>): ContractFormState {
+  return {
+    goal_id: contract.goal_id ?? null,
+    store_id: contract.store_id ?? null,
+    source_text: contract.source_text ?? "",
+    metric: contract.objective?.metric ?? "",
+    direction: contract.objective?.direction ?? "",
+    target_value:
+      contract.objective?.target_value === null || contract.objective?.target_value === undefined
+        ? ""
+        : String(contract.objective.target_value),
+    comparison_baseline: contract.objective?.comparison_baseline ?? "",
+    start_at: contract.horizon?.start_at ?? "",
+    end_at: contract.horizon?.end_at ?? "",
+    timezone: contract.horizon?.timezone ?? "UTC",
+    minimum_gross_margin_pct: numToInput(contract.hard_constraints?.minimum_gross_margin_pct),
+    maximum_marketing_spend: numToInput(contract.hard_constraints?.maximum_marketing_spend),
+    maximum_price_change_pct_per_action: numToInput(
+      contract.risk_constraints?.maximum_price_change_pct_per_action,
+    ),
+    maximum_discount_pct: numToInput(contract.risk_constraints?.maximum_discount_pct),
+    maximum_stockout_probability_after_action: numToInput(
+      contract.risk_constraints?.maximum_stockout_probability_after_action,
+    ),
+    maximum_expected_downside: numToInput(contract.risk_constraints?.maximum_expected_downside),
+    minimum_plan_confidence: numToInput(contract.risk_constraints?.minimum_plan_confidence),
+    allowed_actions: [...(contract.allowed_actions ?? [])],
+    autonomy_mode: contract.autonomy_mode ?? "autonomous_within_policy",
+    version: contract.version ?? 1,
+  };
+}
+
+function numToInput(value: number | null | undefined): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function inputToNum(value: string): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
+/**
+ * Build the POST /v1/goals payload from the edited form. Numeric conversion is
+ * intentionally permissive — the deterministic PRD 10.3 validator on the server
+ * is the authority and its structured errors are surfaced in the UI.
+ */
+export function contractFromForm(form: ContractFormState): GoalContractDraft {
+  const draft: GoalContractDraft = {
+    source_text: form.source_text,
+    objective: {
+      metric: form.metric,
+      direction: form.direction,
+      target_value: form.target_value.trim() === "" ? null : inputToNum(form.target_value),
+      comparison_baseline: form.comparison_baseline,
+    },
+    horizon: {
+      start_at: form.start_at,
+      end_at: form.end_at,
+      timezone: form.timezone,
+    },
+    hard_constraints: {
+      minimum_gross_margin_pct: inputToNum(form.minimum_gross_margin_pct),
+      maximum_marketing_spend: inputToNum(form.maximum_marketing_spend),
+    },
+    risk_constraints: {
+      maximum_price_change_pct_per_action: inputToNum(form.maximum_price_change_pct_per_action),
+      maximum_discount_pct: inputToNum(form.maximum_discount_pct),
+      maximum_stockout_probability_after_action: inputToNum(
+        form.maximum_stockout_probability_after_action,
+      ),
+      maximum_expected_downside: inputToNum(form.maximum_expected_downside),
+      minimum_plan_confidence: inputToNum(form.minimum_plan_confidence),
+    },
+    allowed_actions: [...form.allowed_actions],
+    autonomy_mode: form.autonomy_mode,
+    version: form.version,
+  };
+  if (form.goal_id) draft.goal_id = form.goal_id;
+  if (form.store_id) draft.store_id = form.store_id;
+  if (form.goal_id) draft.status = "draft";
+  return draft;
+}
+
+// --------------------------------------------------------------------------
+// API error detail -> readable lines (422 returns GoalValidationError[])
+// --------------------------------------------------------------------------
+
+export function errorLines(detail: unknown): string[] {
+  if (typeof detail === "string") return [detail];
+  if (Array.isArray(detail)) {
+    return detail.map((item) => {
+      if (item !== null && typeof item === "object") {
+        const doc = item as LooseDoc;
+        const code = str(doc, "code");
+        const field = str(doc, "field");
+        const message = str(doc, "message") ?? compactValue(item);
+        return [code, field, message].filter(Boolean).join(" · ");
+      }
+      return compactValue(item);
+    });
+  }
+  if (detail !== null && typeof detail === "object") return [compactValue(detail)];
+  return ["Request failed"];
+}

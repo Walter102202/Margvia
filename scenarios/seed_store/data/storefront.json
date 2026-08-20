@@ -1,0 +1,24 @@
+{
+  "checkout_message": "Free shipping on orders over $60.",
+  "checkout_message_template_id": "free_shipping_nudge",
+  "featured_ids": [
+    "prod_hair_oil",
+    "prod_skin_serum"
+  ],
+  "featured_product_id": "prod_skin_serum",
+  "free_shipping_threshold": 60.0,
+  "product_order": [
+    "prod_hair_shampoo",
+    "prod_hair_conditioner",
+    "prod_hair_mask",
+    "prod_hair_oil",
+    "prod_skin_cleanser",
+    "prod_skin_toner",
+    "prod_skin_serum",
+    "prod_skin_cream",
+    "prod_body_wash",
+    "prod_body_lotion",
+    "prod_body_scrub",
+    "prod_body_butter"
+  ]
+}

@@ -1,0 +1,120 @@
+{
+  "average_order_value": 45.0,
+  "bundle_attach_rate_per_day": 1.5,
+  "bundle_cannibalization_pct": 0.3,
+  "bundles": {},
+  "campaign_average_order_value": 45.0,
+  "campaign_conversion_rate": 0.02,
+  "campaign_reach_per_day": 200.0,
+  "checkout_message_completion_uplift": 0.01,
+  "confidence_by_family": {
+    "bundling": 0.7,
+    "checkout": 0.7,
+    "marketing": 0.6,
+    "merchandising": 0.65,
+    "no_action": 0.95,
+    "pricing": 0.75,
+    "rollback": 0.5
+  },
+  "current_free_shipping_threshold": 60.0,
+  "default_blended_margin_pct": 0.4,
+  "default_checkout_completion_rate": 0.6,
+  "default_confidence": 0.5,
+  "default_elasticity": -1.5,
+  "hero_featured_factor": 1.25,
+  "mc_draws": 500,
+  "newly_free_order_share_per_usd": 0.01,
+  "pessimism_factor": 0.25,
+  "placement_featured_factor": 1.15,
+  "product_id_to_sku": {
+    "prod_body_butter": "BODY-BUTTER-200",
+    "prod_body_lotion": "BODY-LOTION-300",
+    "prod_body_scrub": "BODY-SCRUB-250",
+    "prod_body_wash": "BODY-WASH-400",
+    "prod_hair_conditioner": "HAIR-CONDITIONER-250",
+    "prod_hair_mask": "HAIR-MASK-200",
+    "prod_hair_oil": "HAIR-OIL-100",
+    "prod_hair_shampoo": "HAIR-SHAMPOO-250",
+    "prod_skin_cleanser": "SKIN-CLEANSER-150",
+    "prod_skin_cream": "SKIN-CREAM-50",
+    "prod_skin_serum": "SKIN-SERUM-30",
+    "prod_skin_toner": "SKIN-TONER-200"
+  },
+  "promo_visibility_uplift": 1.1,
+  "shipping_completion_uplift_per_10_usd": 0.02,
+  "shipping_cost_per_order": 6.0,
+  "sku_economics": {
+    "BODY-BUTTER-200": {
+      "discount_pct": 0.0,
+      "elasticity": -2.5,
+      "unit_cost": 21.0,
+      "unit_price": 58.0
+    },
+    "BODY-LOTION-300": {
+      "discount_pct": 0.0,
+      "elasticity": -1.5,
+      "unit_cost": 7.0,
+      "unit_price": 21.0
+    },
+    "BODY-SCRUB-250": {
+      "discount_pct": 0.0,
+      "elasticity": -1.8,
+      "unit_cost": 8.5,
+      "unit_price": 24.0
+    },
+    "BODY-WASH-400": {
+      "discount_pct": 0.0,
+      "elasticity": -1.2,
+      "unit_cost": 5.5,
+      "unit_price": 11.0
+    },
+    "HAIR-CONDITIONER-250": {
+      "discount_pct": 0.0,
+      "elasticity": -1.7,
+      "unit_cost": 6.8,
+      "unit_price": 19.0
+    },
+    "HAIR-MASK-200": {
+      "discount_pct": 0.0,
+      "elasticity": -1.9,
+      "unit_cost": 9.0,
+      "unit_price": 26.0
+    },
+    "HAIR-OIL-100": {
+      "discount_pct": 0.0,
+      "elasticity": -2.1,
+      "unit_cost": 10.5,
+      "unit_price": 32.0
+    },
+    "HAIR-SHAMPOO-250": {
+      "discount_pct": 0.0,
+      "elasticity": -1.6,
+      "unit_cost": 6.5,
+      "unit_price": 18.0
+    },
+    "SKIN-CLEANSER-150": {
+      "discount_pct": 0.0,
+      "elasticity": -1.4,
+      "unit_cost": 7.0,
+      "unit_price": 14.0
+    },
+    "SKIN-CREAM-50": {
+      "discount_pct": 0.0,
+      "elasticity": -2.0,
+      "unit_cost": 12.5,
+      "unit_price": 34.0
+    },
+    "SKIN-SERUM-30": {
+      "discount_pct": 0.0,
+      "elasticity": -2.3,
+      "unit_cost": 16.0,
+      "unit_price": 42.0
+    },
+    "SKIN-TONER-200": {
+      "discount_pct": 0.0,
+      "elasticity": -1.5,
+      "unit_cost": 6.0,
+      "unit_price": 16.0
+    }
+  }
+}

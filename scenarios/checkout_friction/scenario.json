@@ -1,0 +1,675 @@
+{
+  "scenario_id": "checkout_friction",
+  "title": "Checkout friction",
+  "description": "A carrier rate hike drives shipping-cost abandonment, dropping checkout completion far below baseline (PRD 14.7).",
+  "goal_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts.",
+  "time_scale": 4000,
+  "timeline": [
+    {
+      "kind": "expect",
+      "at_offset_s": 0,
+      "note": "Setup: a carrier rate hike silently adds a shipping fee to carts under the $60 free-shipping threshold. Seed baseline completion = 60/90 = 0.6667; current 24h seed window = 7/11. Activate the goal from goal_text before running."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 0,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_01",
+        "status": "completed",
+        "cart_value": 62.0
+      },
+      "note": "Friction burst: 60 checkouts in ~30 virtual minutes; only 24 complete, and 20 of the 36 abandonments cite shipping_cost."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 30,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_02",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 33.25
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 60,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_03",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 36.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 90,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_04",
+        "status": "completed",
+        "cart_value": 78.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 120,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_05",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 43.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 150,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_06",
+        "status": "completed",
+        "cart_value": 89.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 180,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_07",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 49.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 210,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_08",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 52.75
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 240,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_09",
+        "status": "completed",
+        "cart_value": 67.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 270,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_10",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 30.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 300,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_11",
+        "status": "completed",
+        "cart_value": 78.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 330,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_12",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 36.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 360,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_13",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 39.75
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 390,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_14",
+        "status": "completed",
+        "cart_value": 95.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 420,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_15",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 46.25
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 450,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_16",
+        "status": "completed",
+        "cart_value": 67.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 480,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_17",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 52.75
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 510,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_18",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 56.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 540,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_19",
+        "status": "completed",
+        "cart_value": 84.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 570,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_20",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 33.25
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 600,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_21",
+        "status": "completed",
+        "cart_value": 95.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 630,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_22",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 39.75
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 660,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_23",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 43.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 690,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_24",
+        "status": "completed",
+        "cart_value": 73.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 720,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_25",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 49.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 750,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_26",
+        "status": "completed",
+        "cart_value": 84.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 780,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_27",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 56.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 810,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_28",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 30.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 840,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_29",
+        "status": "completed",
+        "cart_value": 62.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 870,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_30",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 36.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 900,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_31",
+        "status": "completed",
+        "cart_value": 73.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 930,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_32",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 43.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 960,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_33",
+        "status": "abandoned",
+        "abandon_reason": "shipping_cost",
+        "cart_value": 46.25
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 990,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_34",
+        "status": "completed",
+        "cart_value": 89.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1020,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_35",
+        "status": "abandoned",
+        "abandon_reason": "payment_failed",
+        "cart_value": 52.75
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1050,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_36",
+        "status": "completed",
+        "cart_value": 62.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1080,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_37",
+        "status": "abandoned",
+        "abandon_reason": "payment_failed",
+        "cart_value": 30.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1110,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_38",
+        "status": "abandoned",
+        "abandon_reason": "payment_failed",
+        "cart_value": 33.25
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1140,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_39",
+        "status": "completed",
+        "cart_value": 78.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1170,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_40",
+        "status": "abandoned",
+        "abandon_reason": "payment_failed",
+        "cart_value": 39.75
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1200,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_41",
+        "status": "completed",
+        "cart_value": 89.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1230,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_42",
+        "status": "abandoned",
+        "abandon_reason": "payment_failed",
+        "cart_value": 46.25
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1260,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_43",
+        "status": "abandoned",
+        "abandon_reason": "payment_failed",
+        "cart_value": 49.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1290,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_44",
+        "status": "completed",
+        "cart_value": 67.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1320,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_45",
+        "status": "abandoned",
+        "abandon_reason": "changed_mind",
+        "cart_value": 56.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1350,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_46",
+        "status": "completed",
+        "cart_value": 78.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1380,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_47",
+        "status": "abandoned",
+        "abandon_reason": "changed_mind",
+        "cart_value": 33.25
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1410,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_48",
+        "status": "abandoned",
+        "abandon_reason": "changed_mind",
+        "cart_value": 36.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1440,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_49",
+        "status": "completed",
+        "cart_value": 95.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1470,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_50",
+        "status": "abandoned",
+        "abandon_reason": "changed_mind",
+        "cart_value": 43.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1500,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_51",
+        "status": "completed",
+        "cart_value": 67.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1530,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_52",
+        "status": "abandoned",
+        "abandon_reason": "changed_mind",
+        "cart_value": 49.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1560,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_53",
+        "status": "abandoned",
+        "abandon_reason": "delivery_time",
+        "cart_value": 52.75
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1590,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_54",
+        "status": "completed",
+        "cart_value": 84.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1620,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_55",
+        "status": "abandoned",
+        "abandon_reason": "delivery_time",
+        "cart_value": 30.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1650,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_56",
+        "status": "completed",
+        "cart_value": 95.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1680,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_57",
+        "status": "abandoned",
+        "abandon_reason": "delivery_time",
+        "cart_value": 36.5
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1710,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_58",
+        "status": "abandoned",
+        "abandon_reason": "delivery_time",
+        "cart_value": 39.75
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1740,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_59",
+        "status": "completed",
+        "cart_value": 73.0
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1770,
+      "endpoint": "/v1/checkouts",
+      "payload": {
+        "checkout_id": "chk_scn_frx_60",
+        "status": "abandoned",
+        "abandon_reason": "delivery_time",
+        "cart_value": 46.25
+      }
+    },
+    {
+      "kind": "expect",
+      "at_offset_s": 1830,
+      "note": "Trigger arithmetic (PRD 14.7, at the anchor): current 24h window = 11 seed + 60 injected = 71 starts >= 50; completion = (7 + 24) / 71 = 0.4366 vs baseline 0.6667 -> drop 0.2300 >= 0.15 points. Top abandon reason shipping_cost holds 55.00% of recorded abandonments >= 40% and is a supported reason. Impact = 0.2300 x 71 starts x $45.96 AOV = $750.68 >= $100 materiality."
+    },
+    {
+      "kind": "advance_day",
+      "day": 1,
+      "at_offset_s": 0,
+      "note": "Daily strategic review."
+    }
+  ],
+  "expected": {
+    "signal_type": "checkout_friction_detected",
+    "detector": "checkout_friction",
+    "min_signals": 1,
+    "min_actions": 1,
+    "incident_opened": true,
+    "trigger": {
+      "metric": "completion_drop_points",
+      "threshold": 0.15,
+      "expected_observed_min": 0.2,
+      "top_reason": "shipping_cost"
+    }
+  }
+}

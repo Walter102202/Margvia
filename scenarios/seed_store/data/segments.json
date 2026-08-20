@@ -1,0 +1,23 @@
+[
+  {
+    "allowlisted": true,
+    "description": "Opted-in email subscribers with at least one open in 90 days.",
+    "name": "Newsletter subscribers",
+    "segment_id": "seg_newsletter",
+    "size": 1800
+  },
+  {
+    "allowlisted": true,
+    "description": "Customers with three or more orders in the last year.",
+    "name": "VIP repeat buyers",
+    "segment_id": "seg_vip",
+    "size": 240
+  },
+  {
+    "allowlisted": false,
+    "description": "Imported leads that never consented to marketing.",
+    "name": "Cold prospects",
+    "segment_id": "seg_prospects",
+    "size": 3100
+  }
+]

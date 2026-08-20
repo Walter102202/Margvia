@@ -1,0 +1,127 @@
+[
+  {
+    "inbound": [],
+    "on_hand": 160,
+    "reserved": 0,
+    "safety_stock": 16,
+    "schema_version": 1,
+    "sku": "HAIR-SHAMPOO-250",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [],
+    "on_hand": 140,
+    "reserved": 0,
+    "safety_stock": 14,
+    "schema_version": 1,
+    "sku": "HAIR-CONDITIONER-250",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [],
+    "on_hand": 70,
+    "reserved": 0,
+    "safety_stock": 8,
+    "schema_version": 1,
+    "sku": "HAIR-MASK-200",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [],
+    "on_hand": 58,
+    "reserved": 0,
+    "safety_stock": 6,
+    "schema_version": 1,
+    "sku": "HAIR-OIL-100",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [],
+    "on_hand": 120,
+    "reserved": 0,
+    "safety_stock": 12,
+    "schema_version": 1,
+    "sku": "SKIN-CLEANSER-150",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [],
+    "on_hand": 90,
+    "reserved": 0,
+    "safety_stock": 10,
+    "schema_version": 1,
+    "sku": "SKIN-TONER-200",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [],
+    "on_hand": 110,
+    "reserved": 0,
+    "safety_stock": 10,
+    "schema_version": 1,
+    "sku": "SKIN-SERUM-30",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [],
+    "on_hand": 120,
+    "reserved": 0,
+    "safety_stock": 12,
+    "schema_version": 1,
+    "sku": "SKIN-CREAM-50",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [
+      {
+        "eta": "2026-08-29",
+        "quantity": 120
+      }
+    ],
+    "on_hand": 180,
+    "reserved": 0,
+    "safety_stock": 18,
+    "schema_version": 1,
+    "sku": "BODY-WASH-400",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [],
+    "on_hand": 130,
+    "reserved": 0,
+    "safety_stock": 12,
+    "schema_version": 1,
+    "sku": "BODY-LOTION-300",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [],
+    "on_hand": 140,
+    "reserved": 0,
+    "safety_stock": 10,
+    "schema_version": 1,
+    "sku": "BODY-SCRUB-250",
+    "stocked_at": "2026-08-07T00:00:00Z",
+    "store_id": "demo_store"
+  },
+  {
+    "inbound": [],
+    "on_hand": 48,
+    "reserved": 0,
+    "safety_stock": 6,
+    "schema_version": 1,
+    "sku": "BODY-BUTTER-200",
+    "stocked_at": "2026-07-05T00:00:00Z",
+    "store_id": "demo_store"
+  }
+]

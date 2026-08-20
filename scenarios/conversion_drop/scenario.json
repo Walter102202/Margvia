@@ -1,0 +1,2238 @@
+{
+  "scenario_id": "conversion_drop",
+  "title": "Conversion drop",
+  "description": "A burst of low-intent referral traffic drags storefront conversion far below its baseline (PRD 14.2).",
+  "goal_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts.",
+  "time_scale": 4000,
+  "timeline": [
+    {
+      "kind": "expect",
+      "at_offset_s": 0,
+      "note": "Setup: a viral coupon aggregator sends a burst of low-intent traffic that converts far below the store baseline. Seed baseline conversion = 60/352 = 0.1705; current 24h seed window = 7/46. Activate the goal from goal_text before running."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 0,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_001",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      },
+      "note": "Low-intent burst: 120 sessions in ~30 virtual minutes, only 4 convert (0.033)."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 15,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_002",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 30,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_003",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 45,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_004",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 60,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_005",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 75,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_006",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 90,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_007",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 105,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_008",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 120,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_009",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 135,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_010",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 150,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_011",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 165,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_012",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 180,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_013",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 195,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_014",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 210,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_015",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 225,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_016",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 240,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_017",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 255,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_018",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 270,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_019",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 285,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_020",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 300,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_021",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 305,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_conv_01",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 1
+          }
+        ],
+        "session_id": "ses_scn_conv_021"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 315,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_022",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 330,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_023",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 345,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_024",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 360,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_025",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 375,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_026",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 390,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_027",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 405,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_028",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 420,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_029",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 435,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_030",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 450,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_031",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 465,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_032",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 480,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_033",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 495,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_034",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 510,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_035",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 525,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_036",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 540,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_037",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 555,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_038",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 570,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_039",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 585,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_040",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 600,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_041",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 615,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_042",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 630,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_043",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 645,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_044",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 660,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_045",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 675,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_046",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 690,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_047",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 705,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_048",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 720,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_049",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 735,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_050",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 750,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_051",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 755,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_conv_02",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 1
+          }
+        ],
+        "session_id": "ses_scn_conv_051"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 765,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_052",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 780,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_053",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 795,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_054",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 810,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_055",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 825,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_056",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 840,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_057",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 855,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_058",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 870,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_059",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 885,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_060",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 900,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_061",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 915,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_062",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 930,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_063",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 945,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_064",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 960,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_065",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 975,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_066",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 990,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_067",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1005,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_068",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1020,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_069",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1035,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_070",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1050,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_071",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1065,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_072",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1080,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_073",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1095,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_074",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1110,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_075",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1125,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_076",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1140,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_077",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1155,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_078",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1170,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_079",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1185,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_080",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1200,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_081",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1205,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_conv_03",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 1
+          }
+        ],
+        "session_id": "ses_scn_conv_081"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1215,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_082",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1230,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_083",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1245,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_084",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1260,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_085",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1275,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_086",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1290,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_087",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1305,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_088",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1320,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_089",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1335,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_090",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1350,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_091",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1365,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_092",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1380,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_093",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1395,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_094",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1410,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_095",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1425,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_096",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1440,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_097",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1455,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_098",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1470,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_099",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1485,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_100",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1500,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_101",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1515,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_102",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1530,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_103",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1545,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_104",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1560,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_105",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1575,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_106",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": true,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1580,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_conv_04",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 1
+          }
+        ],
+        "session_id": "ses_scn_conv_106"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1590,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_107",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1605,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_108",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1620,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_109",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1635,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_110",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1650,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_111",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1665,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_112",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1680,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_113",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1695,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_114",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1710,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_115",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1725,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_116",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1740,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_117",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1755,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_118",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1770,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_119",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1785,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_conv_120",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false,
+        "source": "storefront",
+        "source_context": {
+          "referrer": "coupon-aggregator"
+        }
+      }
+    },
+    {
+      "kind": "expect",
+      "at_offset_s": 1830,
+      "note": "Trigger arithmetic (PRD 14.2, at the anchor): current 24h window = 46 seed + 120 injected = 166 sessions >= 100; conversion = (7 + 4) / 166 = 0.0663 vs baseline 0.1705 -> relative drop 0.6112 >= 0.25. Estimated impact = (0.1705 - 0.0663) x 166 sessions x $45.96 AOV = $794.90 >= $100 materiality."
+    },
+    {
+      "kind": "advance_day",
+      "day": 1,
+      "at_offset_s": 0,
+      "note": "Daily strategic review."
+    }
+  ],
+  "expected": {
+    "signal_type": "conversion_drop_detected",
+    "detector": "conversion_drop",
+    "min_signals": 1,
+    "min_actions": 1,
+    "incident_opened": true,
+    "trigger": {
+      "metric": "conversion_relative_drop",
+      "threshold": 0.25,
+      "expected_observed_min": 0.4
+    }
+  }
+}

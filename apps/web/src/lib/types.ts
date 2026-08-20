@@ -1,0 +1,577 @@
+/**
+ * Wire DTOs for the Margvia commerce API (PRD section 21).
+ *
+ * These mirror the real response shapes produced by
+ * `services/commerce_api/margvia_commerce` (routes + domain services) and the
+ * document shapes documented in `packages/tool_gateway/margvia_tools/tools/common.py`.
+ * Documents managed by the platform store also carry `_version` (optimistic
+ * concurrency) and `_updated_at` (ISO-8601 UTC).
+ */
+
+// --------------------------------------------------------------------------
+// Shared primitives
+// --------------------------------------------------------------------------
+
+export interface VersionedDoc {
+  _version?: number;
+  _updated_at?: string;
+}
+
+export type ToolName =
+  | "update_product_price"
+  | "update_product_discount"
+  | "create_bundle"
+  | "pause_bundle"
+  | "replace_bundle_product"
+  | "reorder_storefront"
+  | "set_featured_product"
+  | "create_campaign"
+  | "pause_campaign"
+  | "update_free_shipping_threshold"
+  | "update_checkout_message"
+  | "rollback_action";
+
+export type SignalType =
+  | "inventory_plan_at_risk"
+  | "conversion_drop_detected"
+  | "margin_floor_at_risk"
+  | "campaign_underperforming"
+  | "bundle_opportunity_detected"
+  | "overstock_risk_detected"
+  | "checkout_friction_detected";
+
+export type Severity = "low" | "medium" | "high" | "critical";
+
+export type IncidentStatus =
+  | "OPEN"
+  | "PLANNING"
+  | "POLICY_BLOCKED"
+  | "EXECUTING"
+  | "MONITORING"
+  | "RESOLVED"
+  | "REPLANNING"
+  | "ROLLING_BACK"
+  | "ROLLED_BACK"
+  | "FAILED";
+
+export type GoalStatus = "draft" | "active" | "paused" | "completed" | "cancelled";
+
+// --------------------------------------------------------------------------
+// Commerce documents (tool_gateway common.py shapes)
+// --------------------------------------------------------------------------
+
+export interface Product extends VersionedDoc {
+  product_id: string;
+  store_id: string;
+  sku: string;
+  name: string;
+  category: string;
+  unit_cost: number;
+  price: number;
+  /** Fraction in [0, 1): 0.15 means 15% off. */
+  discount_pct: number;
+  elasticity: number;
+  active: boolean;
+  schema_version: number;
+}
+
+export interface Bundle extends VersionedDoc {
+  bundle_id: string;
+  store_id: string;
+  name: string;
+  product_skus: string[];
+  bundle_price: number;
+  status: "active" | "paused";
+  created_at: string | null;
+  schema_version: number;
+}
+
+/** `stores/{store_id}.storefront` — the layout tools mutate exactly these fields. */
+export interface StorefrontConfig {
+  /** Promoted products, shown first. */
+  featured_ids: string[];
+  /** Full display order of product ids. */
+  product_order: string[];
+  /** Hero product. */
+  featured_product_id: string | null;
+  free_shipping_threshold: number | null;
+  checkout_message: string;
+  checkout_message_template_id: string | null;
+}
+
+export interface CustomerSegment {
+  segment_id: string;
+  name: string;
+  allowlisted: boolean;
+  size: number;
+}
+
+/**
+ * Aggregate storefront read used by the shop UI.
+ *
+ * NOTE: served by `GET /v1/storefront` on the commerce API — a read companion
+ * to the PRD 22.5 requirement that the storefront reflects persisted state
+ * (products + bundles + `stores/{store_id}.storefront`). See lib/api.ts.
+ */
+export interface StorefrontView {
+  store_id: string;
+  storefront: StorefrontConfig;
+  products: Product[];
+  bundles: Bundle[];
+  as_of?: string;
+}
+
+// --------------------------------------------------------------------------
+// Goals (PRD section 10.2)
+// --------------------------------------------------------------------------
+
+export interface Objective {
+  metric: string;
+  direction: string;
+  target_value: number | null;
+  comparison_baseline: string;
+}
+
+export interface Horizon {
+  start_at: string;
+  end_at: string;
+  timezone: string;
+}
+
+export interface HardConstraints {
+  minimum_gross_margin_pct: number;
+  maximum_marketing_spend: number;
+}
+
+export interface RiskConstraints {
+  maximum_price_change_pct_per_action: number;
+  maximum_discount_pct: number;
+  maximum_stockout_probability_after_action: number;
+  maximum_expected_downside: number;
+  minimum_plan_confidence: number;
+}
+
+export interface GoalContract extends VersionedDoc {
+  goal_id: string;
+  store_id: string;
+  source_text: string;
+  objective: Objective;
+  horizon: Horizon;
+  hard_constraints: HardConstraints;
+  risk_constraints: RiskConstraints;
+  allowed_actions: ToolName[];
+  autonomy_mode: string;
+  status: GoalStatus;
+  version: number;
+  activated_at?: string;
+  /** Present on the activate response only. */
+  activation_event_id?: string;
+}
+
+/** Draft payload accepted by POST /v1/goals (ids/status are server-managed). */
+export type GoalContractDraft = Omit<
+  GoalContract,
+  "goal_id" | "store_id" | "status" | "_version" | "_updated_at"
+> &
+  Partial<Pick<GoalContract, "goal_id" | "store_id" | "status">>;
+
+export interface GoalValidationError {
+  code: string;
+  field: string | null;
+  message: string;
+  details: Record<string, unknown>;
+}
+
+export interface CompileError {
+  error: string;
+  explanation: string;
+}
+
+/** POST /v1/goals/compile returns a draft contract or a structured error. */
+export type CompileGoalResponse = (Partial<GoalContract> & Record<string, unknown>) | CompileError;
+
+export function isCompileError(res: CompileGoalResponse): res is CompileError {
+  return typeof (res as CompileError).error === "string";
+}
+
+// --------------------------------------------------------------------------
+// Cost roll-ups (PRD section 24.7; dashboard_service.aggregate_goal_costs)
+// --------------------------------------------------------------------------
+
+export type UsageCategory =
+  | "prompt_tokens"
+  | "candidate_tokens"
+  | "cached_content_tokens"
+  | "tool_use_prompt_tokens"
+  | "thought_tokens"
+  | "total_tokens";
+
+export interface CostBucket {
+  model_call_count: number;
+  /** Decimal serialized as string, USD. */
+  estimated_cost_usd: string;
+  tokens: Record<UsageCategory, number>;
+}
+
+export interface GoalCosts {
+  goal_id: string;
+  total: CostBucket & { agent_run_count: number };
+  by_day: Array<CostBucket & { date: string }>;
+  by_run: Array<
+    CostBucket & {
+      workflow_run_id: string;
+      incident_id: string | null;
+      status: string | null;
+      trigger_type: string | null;
+    }
+  >;
+  by_incident: Array<CostBucket & { incident_id: string | null }>;
+}
+
+// --------------------------------------------------------------------------
+// Dashboard (PRD section 22.2; dashboard_service.build_dashboard)
+// --------------------------------------------------------------------------
+
+export interface StockoutRiskSku {
+  sku: string;
+  available: number;
+  safety_stock: number;
+  days_of_supply: number;
+}
+
+export interface IncidentSummary {
+  incident_id: string;
+  signal_type: SignalType;
+  severity: Severity;
+  status: IncidentStatus;
+  priority: number;
+  opened_at: string;
+}
+
+export interface Dashboard {
+  store_id: string;
+  as_of: string;
+  state_version: number;
+  revenue_realized: number;
+  baseline_forecast: number;
+  current_forecast: number;
+  revenue_lift: number;
+  gross_margin_current: number | null;
+  gross_margin_projected: number | null;
+  marketing_spend: number;
+  remaining_budget: number | null;
+  stockout_risk: { at_risk_count: number; skus: StockoutRiskSku[] };
+  autonomy: { mode: string; goal_status: GoalStatus } | null;
+  next_daily_review: string | null;
+  active_incidents: IncidentSummary[];
+  active_incident_count: number;
+  goal: {
+    goal_id: string;
+    source_text: string;
+    status: GoalStatus;
+    horizon: Horizon;
+  } | null;
+  model_call_count: number;
+  estimated_model_cost_usd: string;
+}
+
+// --------------------------------------------------------------------------
+// Incidents + business trace (PRD sections 18, 22.3)
+// --------------------------------------------------------------------------
+
+export interface Incident extends VersionedDoc {
+  incident_id: string;
+  store_id: string;
+  goal_id: string | null;
+  signal_id: string | null;
+  signal_type: SignalType;
+  severity: Severity;
+  status: IncidentStatus;
+  priority: number;
+  deduplication_key: string;
+  entity_ids: string[];
+  locked_entity_ids: string[];
+  replan_count: number;
+  workflow_run_ids: string[];
+  correlation_id: string;
+  root_trigger_id: string;
+  causation_ref: { artifact_type: string; artifact_id: string } | null;
+  evidence: Record<string, unknown>;
+  opened_at: string;
+  resolved_at: string | null;
+  human_interventions?: Array<Record<string, unknown>>;
+  schema_version: number;
+}
+
+export interface IncidentList {
+  incidents: Incident[];
+  count: number;
+}
+
+/** PRD 22.3 stage sequence as assembled by trace_service.STAGE_ORDER. */
+export type TraceStage =
+  | "raw_event"
+  | "state_updated"
+  | "detector_run"
+  | "signal"
+  | "incident_opened"
+  | "agent_run"
+  | "plans_generated"
+  | "plan_simulated"
+  | "policy_evaluated"
+  | "plan_selected"
+  | "tool_executed"
+  | "event_generated"
+  | "verification_scheduled"
+  | "verification_result"
+  | "terminal_decision";
+
+export interface TraceEntry {
+  stage: TraceStage;
+  occurred_at: string;
+  artifact_type: string;
+  artifact_id: string | null;
+  data: Record<string, unknown>;
+  trace_id: string | null;
+  span_id: string | null;
+}
+
+export interface TraceRef {
+  trace_id: string;
+  artifact_id: string;
+}
+
+export interface IncidentTrace {
+  incident_id: string;
+  correlation_id: string;
+  root_trigger_id: string | null;
+  goal_id: string | null;
+  status: IncidentStatus;
+  timeline: TraceEntry[];
+  artifacts: {
+    incident: Incident;
+    events: Array<Record<string, unknown>>;
+    detector_runs: Array<Record<string, unknown>>;
+    signals: Array<Record<string, unknown>>;
+    agent_runs: Array<Record<string, unknown>>;
+    model_calls: Array<Record<string, unknown>>;
+    plans: Array<Record<string, unknown>>;
+    actions: ActionRecord[];
+    generated_events: Array<Record<string, unknown>>;
+    verifications: Array<Record<string, unknown>>;
+  };
+  trace_refs: TraceRef[];
+}
+
+// --------------------------------------------------------------------------
+// Actions (PRD sections 17, 18)
+// --------------------------------------------------------------------------
+
+/** Immutable action-ledger record; loosely typed beyond the stable core fields. */
+export interface ActionRecord extends VersionedDoc {
+  action_id: string;
+  tool: ToolName;
+  status: string;
+  incident_id?: string | null;
+  plan_id?: string | null;
+  goal_id?: string | null;
+  signal_id?: string | null;
+  workflow_run_id?: string | null;
+  tool_call_id?: string;
+  correlation_id?: string;
+  root_trigger_id?: string;
+  idempotency_key?: string;
+  parameters?: Record<string, unknown>;
+  before_state?: Record<string, unknown>;
+  after_state?: Record<string, unknown>;
+  rollback_payload?: Record<string, unknown>;
+  generated_event_ids?: string[];
+  started_at?: string;
+  latency_ms?: number;
+  error_code?: string | null;
+  trace_id?: string | null;
+  span_id?: string | null;
+  [key: string]: unknown;
+}
+
+/** Wire shape of margvia_tools ToolCallResult (PRD section 17 response fields). */
+export interface ToolCallResult {
+  status: "SUCCESS" | "FAILED" | "SKIPPED_IDEMPOTENT";
+  tool_call_id: string;
+  before_state: Record<string, unknown>;
+  after_state: Record<string, unknown>;
+  resource_version: number;
+  emitted_event_ids: string[];
+  rollback_payload: Record<string, unknown>;
+  latency_ms: number;
+  error_code: string | null;
+  trace_id: string | null;
+  span_id: string | null;
+}
+
+/** Wire shape of margvia_tools ToolCallRequest for POST /internal/actions/{tool}. */
+export interface ToolCallRequest {
+  tool: ToolName;
+  parameters: Record<string, unknown>;
+  action_id: string;
+  plan_id: string;
+  goal_id: string;
+  incident_id: string;
+  signal_id: string | null;
+  workflow_run_id: string;
+  tool_call_id: string;
+  correlation_id: string;
+  root_trigger_id: string;
+  idempotency_key: string;
+  expected_resource_version: number | null;
+}
+
+// --------------------------------------------------------------------------
+// Commerce event ingestion (PRD section 21 "Commerce events")
+// --------------------------------------------------------------------------
+
+/** Optional causal-envelope fields any commerce event POST may carry (PRD 12.4). */
+export interface EventEnvelopeIn {
+  event_id?: string;
+  occurred_at?: string;
+  correlation_id?: string;
+  root_trigger_id?: string;
+  causation_ref?: { artifact_type: string; artifact_id: string };
+}
+
+export interface OrderItemIn {
+  sku: string;
+  quantity: number;
+  unit_price?: number;
+  unit_cost?: number;
+  item_discount?: number;
+}
+
+export interface OrderIn extends EventEnvelopeIn {
+  order_id?: string;
+  session_id?: string;
+  campaign_id?: string;
+  status?: "created" | "cancelled";
+  items?: OrderItemIn[];
+}
+
+export interface InventoryAdjustmentIn extends EventEnvelopeIn {
+  sku: string;
+  delta: number;
+  reason?: string;
+}
+
+export interface InventoryInboundIn extends EventEnvelopeIn {
+  sku: string;
+  quantity: number;
+  eta?: string;
+}
+
+export interface CostChangeIn extends EventEnvelopeIn {
+  new_unit_cost: number;
+}
+
+export interface SessionIn extends EventEnvelopeIn {
+  session_id?: string;
+  started_at?: string;
+  completed_at?: string;
+  viewed_product_ids?: string[];
+  cart_updates?: number;
+  converted?: boolean;
+  order_id?: string;
+  segment_id?: string;
+}
+
+export interface CheckoutIn extends EventEnvelopeIn {
+  checkout_id?: string;
+  session_id?: string;
+  status?: "started" | "completed" | "abandoned";
+  cart_value?: number;
+  abandon_reason?: string;
+  order_id?: string;
+}
+
+export interface CampaignMetricsIn extends EventEnvelopeIn {
+  spend?: number;
+  attributable_revenue?: number;
+  recipients?: number;
+  conversions?: number;
+}
+
+/** Every ingestion endpoint answers with the persisted event id + dedup flag. */
+export interface IngestResult {
+  event_id: string | null;
+  deduplicated: boolean;
+  [key: string]: unknown;
+}
+
+// --------------------------------------------------------------------------
+// Scenario Lab (PRD section 23; scenario_engine)
+// --------------------------------------------------------------------------
+
+export interface ScenarioSummary {
+  scenario_id: string;
+  title: string;
+  description: string;
+  goal_text: string;
+  time_scale: number;
+  timeline_entries: number;
+  expected: Record<string, unknown>;
+}
+
+export interface ScenarioList {
+  scenarios: ScenarioSummary[];
+  count: number;
+}
+
+export type ScenarioRunStatus = "ready" | "running" | "paused" | "completed" | "failed";
+
+export interface ScenarioRun extends VersionedDoc {
+  scenario_run_id: string;
+  scenario_id: string;
+  store_id: string;
+  status: ScenarioRunStatus;
+  current_index: number;
+  total_entries: number;
+  injected_events: string[];
+  notes: Array<{ index: number; note: string; expect?: boolean }>;
+  errors: Array<{ index: number; error: string }>;
+  virtual_day: number;
+  virtual_start: string;
+  started_at: string | null;
+  completed_at: string | null;
+  time_scale: number;
+  seed_counts: Record<string, number>;
+}
+
+// --------------------------------------------------------------------------
+// Cross-service internal wire shapes (PRD 21 "Internal"; WF3 addendum)
+// --------------------------------------------------------------------------
+
+/** Pub/Sub-push-compatible envelope used by the local bus (build plan). */
+export interface PubSubPushEnvelope {
+  message: { data: string; attributes: Record<string, string> };
+  subscription: string;
+}
+
+/** business-signals payload consumed by agent_runtime (WF3 addendum item 1). */
+export interface AgentRunTrigger {
+  trigger_type: "signal" | "daily_review" | "goal_activated";
+  store_id: string;
+  goal_id: string | null;
+  signal_id: string | null;
+  incident_id: string | null;
+  correlation_id: string;
+  root_trigger_id: string;
+  occurred_at: string;
+}
+
+// --------------------------------------------------------------------------
+// Health
+// --------------------------------------------------------------------------
+
+export interface Health {
+  status: string;
+  service: string;
+  mode: string;
+}

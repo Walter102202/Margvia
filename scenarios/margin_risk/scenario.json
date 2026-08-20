@@ -1,0 +1,387 @@
+{
+  "scenario_id": "margin_risk",
+  "title": "Margin floor at risk",
+  "description": "Supplier cost increases plus a stale clearance promo push the projected gross margin below the goal minimum (PRD 14.3).",
+  "goal_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts.",
+  "time_scale": 4000,
+  "timeline": [
+    {
+      "kind": "expect",
+      "at_offset_s": 0,
+      "note": "Setup: supplier cost increases land while a pre-scheduled clearance promo keeps selling three SKUs at old promo prices. Seed rolling-7d: net revenue $2661.00, COGS $991.60, gross margin 0.6274. Goal floor 0.30 + 0.01 activation buffer (PRD 14.3). Activate the goal from goal_text before running (without a goal the margin detector suppresses with GOAL_NOT_AFFECTED)."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 0,
+      "endpoint": "/v1/products/prod_skin_serum/cost",
+      "payload": {
+        "new_unit_cost": 33.0
+      },
+      "note": "Supplier increase: SKIN-SERUM-30 unit cost $16.00 -> $33.00. Future order lines resolve the new cost from the product document."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 60,
+      "endpoint": "/v1/products/prod_skin_cream/cost",
+      "payload": {
+        "new_unit_cost": 31.0
+      },
+      "note": "Supplier increase: SKIN-CREAM-50 unit cost $12.50 -> $31.00. Future order lines resolve the new cost from the product document."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 120,
+      "endpoint": "/v1/products/prod_body_scrub/cost",
+      "payload": {
+        "new_unit_cost": 22.0
+      },
+      "note": "Supplier increase: BODY-SCRUB-250 unit cost $8.50 -> $22.00. Future order lines resolve the new cost from the product document."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 240,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_01",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 6,
+            "unit_price": 30.0
+          }
+        ],
+        "source": "clearance_promo"
+      },
+      "note": "Clearance promo honored: 6 orders x 6 units of SKIN-SERUM-30 at $30.00, below the new $33.00 unit cost."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 300,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_02",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 6,
+            "unit_price": 30.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 360,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_03",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 6,
+            "unit_price": 30.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 420,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_04",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 6,
+            "unit_price": 30.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 480,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_05",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 6,
+            "unit_price": 30.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 540,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_06",
+        "items": [
+          {
+            "sku": "SKIN-SERUM-30",
+            "quantity": 6,
+            "unit_price": 30.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_07",
+        "items": [
+          {
+            "sku": "SKIN-CREAM-50",
+            "quantity": 6,
+            "unit_price": 28.0
+          }
+        ],
+        "source": "clearance_promo"
+      },
+      "note": "Clearance promo honored: 6 orders x 6 units of SKIN-CREAM-50 at $28.00, below the new $31.00 unit cost."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 660,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_08",
+        "items": [
+          {
+            "sku": "SKIN-CREAM-50",
+            "quantity": 6,
+            "unit_price": 28.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 720,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_09",
+        "items": [
+          {
+            "sku": "SKIN-CREAM-50",
+            "quantity": 6,
+            "unit_price": 28.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 780,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_10",
+        "items": [
+          {
+            "sku": "SKIN-CREAM-50",
+            "quantity": 6,
+            "unit_price": 28.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 840,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_11",
+        "items": [
+          {
+            "sku": "SKIN-CREAM-50",
+            "quantity": 6,
+            "unit_price": 28.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 900,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_12",
+        "items": [
+          {
+            "sku": "SKIN-CREAM-50",
+            "quantity": 6,
+            "unit_price": 28.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 960,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_13",
+        "items": [
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 5,
+            "unit_price": 20.0
+          }
+        ],
+        "source": "clearance_promo"
+      },
+      "note": "Clearance promo honored: 8 orders x 5 units of BODY-SCRUB-250 at $20.00, below the new $22.00 unit cost."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1020,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_14",
+        "items": [
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 5,
+            "unit_price": 20.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1080,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_15",
+        "items": [
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 5,
+            "unit_price": 20.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1140,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_16",
+        "items": [
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 5,
+            "unit_price": 20.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1200,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_17",
+        "items": [
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 5,
+            "unit_price": 20.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1260,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_18",
+        "items": [
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 5,
+            "unit_price": 20.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1320,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_19",
+        "items": [
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 5,
+            "unit_price": 20.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1380,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_20",
+        "items": [
+          {
+            "sku": "BODY-SCRUB-250",
+            "quantity": 5,
+            "unit_price": 20.0
+          }
+        ],
+        "source": "clearance_promo"
+      }
+    },
+    {
+      "kind": "expect",
+      "at_offset_s": 1440,
+      "note": "Trigger arithmetic (PRD 14.3, at the anchor): injected promo revenue = $2888.00 with COGS $3184.00 (sold below the raised costs). Rolling-7d margin = ((2661.00 + 2888.00) - (991.60 + 3184.00)) / (2661.00 + 2888.00) = 0.2475 < 0.31 = 0.30 goal minimum + 0.01 buffer. Impact = margin shortfall x projected weekly revenue, well above the $100 materiality gate."
+    },
+    {
+      "kind": "advance_day",
+      "day": 1,
+      "at_offset_s": 0,
+      "note": "Daily strategic review."
+    }
+  ],
+  "expected": {
+    "signal_type": "margin_floor_at_risk",
+    "detector": "margin_floor",
+    "min_signals": 1,
+    "min_actions": 1,
+    "incident_opened": true,
+    "trigger": {
+      "metric": "projected_gross_margin_pct",
+      "threshold": 0.31,
+      "expected_observed_max": 0.2475
+    }
+  }
+}

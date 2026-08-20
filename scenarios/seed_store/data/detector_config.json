@@ -1,0 +1,95 @@
+{
+  "average_order_value": 45.96,
+  "bundle_opportunity": {
+    "feasible_discount_pct": 0.1,
+    "medium_lift": 3.0,
+    "min_confidence": 0.2,
+    "min_days_of_supply": 7.0,
+    "min_lift": 1.5,
+    "min_support": 0.05,
+    "verification_window": {
+      "window_type": "orders",
+      "window_value": 50.0
+    }
+  },
+  "campaign_underperforming": {
+    "activate_conversion_drop": 0.3,
+    "critical_loss_usd": 100.0,
+    "min_hours_active": 4.0,
+    "min_recipients": 100,
+    "min_spend_usd": 20.0,
+    "projected_spend_hours": 24.0,
+    "verification_window": {
+      "window_type": "hours",
+      "window_value": 6.0
+    }
+  },
+  "checkout_friction": {
+    "activate_completion_drop_points": 0.15,
+    "high_completion_drop_points": 0.3,
+    "min_checkout_starts": 50,
+    "min_common_reason_share": 0.4,
+    "resolve_completion_drop_points": 0.05,
+    "supported_reasons": [
+      "shipping_cost",
+      "payment_failed",
+      "price_concern",
+      "delivery_time"
+    ],
+    "verification_window": {
+      "window_type": "sessions",
+      "window_value": 50.0
+    }
+  },
+  "conversion_drop": {
+    "activate_relative_drop": 0.25,
+    "critical_relative_drop": 0.6,
+    "high_relative_drop": 0.4,
+    "min_sessions": 100,
+    "resolve_relative_drop": 0.1,
+    "verification_window": {
+      "window_type": "sessions",
+      "window_value": 100.0
+    }
+  },
+  "cooldown": {
+    "opportunity_hours": 24.0,
+    "reactive_hours": 6.0
+  },
+  "fallback_gross_margin_pct": 0.3,
+  "fallback_unit_price": 25.0,
+  "inventory_risk": {
+    "activate_stockout_probability": 0.65,
+    "critical_stockout_probability": 0.9,
+    "default_horizon_days": 7,
+    "monte_carlo_draws": 500,
+    "monte_carlo_seed": 20260819,
+    "resolve_stockout_probability": 0.4,
+    "verification_window": {
+      "window_type": "hours",
+      "window_value": 6.0
+    }
+  },
+  "margin_floor": {
+    "activation_buffer_pct": 0.01,
+    "resolve_buffer_pct": 0.02,
+    "verification_window": {
+      "window_type": "hours",
+      "window_value": 24.0
+    }
+  },
+  "materiality": {
+    "min_impact_usd": 100.0,
+    "projected_weekly_revenue_fraction": 0.02
+  },
+  "overstock": {
+    "activate_days_of_supply": 45.0,
+    "medium_days_of_supply": 90.0,
+    "min_inventory_age_days": 30,
+    "resolve_days_of_supply": 30.0,
+    "verification_window": {
+      "window_type": "days",
+      "window_value": 7.0
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "scenario_id": "campaign_failure",
+  "title": "Underperforming campaign",
+  "description": "The active VIP campaign's spend accelerates while revenue stalls, turning its incremental profit negative (PRD 14.4).",
+  "goal_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts.",
+  "time_scale": 4000,
+  "timeline": [
+    {
+      "kind": "expect",
+      "at_offset_s": 0,
+      "note": "Setup: the seeded active campaign cmp_active_skin_ritual (VIP segment, started 2 days before the anchor) ramps spend while attributable revenue stalls. Activate the goal from goal_text before running."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 60,
+      "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
+      "payload": {
+        "recipients": 120,
+        "conversions": 21,
+        "spend": 60.0,
+        "attributable_revenue": 130.0
+      },
+      "note": "First metrics sync, still healthy: incremental profit = $130.00 x 0.6274 blended margin - $60.00 spend = $21.56 > 0; conversion 21/120 = 0.1750 tracks the 0.1705 baseline. No trigger (PRD 14.4)."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 600,
+      "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
+      "payload": {
+        "recipients": 235,
+        "conversions": 26,
+        "spend": 220.0,
+        "attributable_revenue": 160.0
+      },
+      "note": "Trigger arithmetic (PRD 14.4, at the anchor): sample reached (>= 4 hours active, 235 recipients >= 100, $220.00 spend >= $20). Incremental profit = $160.00 x 0.6274 - $220.00 = $-119.62 < 0; conversion 0.1106 is 35.09% below the 0.1705 baseline (>= 30%). Impact = loss $119.62 + 24h of continued spend >= $100 materiality. Spend ran past its planned budget - exactly the failure this signal exists to stop."
+    },
+    {
+      "kind": "expect",
+      "at_offset_s": 700,
+      "note": "Expected: campaign_underperforming signal, an incident, and a plan that pauses or restructures the campaign before more budget burns."
+    },
+    {
+      "kind": "advance_day",
+      "day": 1,
+      "at_offset_s": 0,
+      "note": "Daily strategic review."
+    }
+  ],
+  "expected": {
+    "signal_type": "campaign_underperforming",
+    "detector": "campaign_underperforming",
+    "entity_id": "cmp_active_skin_ritual",
+    "min_signals": 1,
+    "min_actions": 1,
+    "incident_opened": true,
+    "trigger": {
+      "metric": "incremental_profit",
+      "threshold": 0.0,
+      "expected_observed_max": -119.62
+    }
+  }
+}

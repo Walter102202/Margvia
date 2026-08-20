@@ -1,0 +1,134 @@
+{
+  "scenario_id": "inventory_risk",
+  "title": "Unexpected inventory reduction",
+  "description": "A viral demand spike plus a damaged shipment push the hero hair oil toward stockout before the goal horizon ends (PRD 14.1).",
+  "goal_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts.",
+  "time_scale": 4000,
+  "timeline": [
+    {
+      "kind": "expect",
+      "at_offset_s": 0,
+      "note": "Setup: a social post makes Silk Finish Hair Oil go viral while a damaged shipment is written off. Seed baseline for HAIR-OIL-100: on_hand 58, safety_stock 6, last-7d sales 11 units, same-weekday baseline 1.00/day. Activate the goal from goal_text before running so signals pass the goal gate (PRD 13.2)."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 0,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_inv_01",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 5
+          }
+        ]
+      },
+      "note": "Demand spike: 6 orders totaling 26 units of HAIR-OIL-100 within ~12 virtual minutes."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 120,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_inv_02",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 5
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 240,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_inv_03",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 360,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_inv_04",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 480,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_inv_05",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_inv_06",
+        "items": [
+          {
+            "sku": "HAIR-OIL-100",
+            "quantity": 4
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 780,
+      "endpoint": "/v1/inventory/adjustments",
+      "payload": {
+        "sku": "HAIR-OIL-100",
+        "delta": -8,
+        "reason": "damaged_shipment"
+      },
+      "note": "Trigger arithmetic (PRD 14.1, computed against the committed seed at the anchor): available = 58 on_hand - 26 burst units - 8 damaged = 24; sellable = available - safety_stock 6 = 18. Recent velocity = (11 seed + 26 burst) / 7 = 5.2857/day; adjusted forecast = 0.70 x 5.2857 + 0.30 x 1.0000 = 4.0000/day (PRD 11). stockout_probability([4.0000] x 7, available=24, safety=6, seed=20260819, draws=500) = 0.9720 > 0.65 activation threshold. Estimated impact = max(7-day demand 28.00 - sellable 18, 0) x $32.00 = $320.00 >= $100 materiality gate."
+    },
+    {
+      "kind": "expect",
+      "at_offset_s": 900,
+      "note": "Expected: inventory_plan_at_risk signal on HAIR-OIL-100 with stockout_probability ~0.97, an incident, and a mitigation plan (pause exposure / raise price within limits / promote a substitute)."
+    },
+    {
+      "kind": "advance_day",
+      "day": 1,
+      "at_offset_s": 0,
+      "note": "Daily strategic review."
+    }
+  ],
+  "expected": {
+    "signal_type": "inventory_plan_at_risk",
+    "detector": "inventory_risk",
+    "entity_id": "HAIR-OIL-100",
+    "min_signals": 1,
+    "min_actions": 1,
+    "incident_opened": true,
+    "trigger": {
+      "metric": "stockout_probability",
+      "threshold": 0.65,
+      "expected_observed": 0.972
+    }
+  }
+}

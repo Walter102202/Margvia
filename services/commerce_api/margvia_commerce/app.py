@@ -35,6 +35,7 @@ from .routes import (
     incidents,
     internal_actions,
     scenario,
+    storefront,
 )
 
 logger = logging.getLogger(__name__)
@@ -96,6 +97,7 @@ def create_app(
     app.include_router(actions.router)
     app.include_router(commerce.router)
     app.include_router(scenario.router)
+    app.include_router(storefront.router)
     app.include_router(internal_actions.router)
 
     @app.get("/healthz", tags=["health"])

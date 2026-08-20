@@ -1,0 +1,399 @@
+{
+  "scenario_id": "bundle_opportunity",
+  "title": "Bundle opportunity",
+  "description": "A co-purchase burst pushes the shampoo+conditioner affinity past every PRD 14.5 threshold with inventory and margin headroom.",
+  "goal_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts.",
+  "time_scale": 4000,
+  "timeline": [
+    {
+      "kind": "expect",
+      "at_offset_s": 0,
+      "note": "Setup: back-to-school routine sets drive shampoo+conditioner co-purchases. Seed 60d affinity for HAIR-SHAMPOO-250 -> HAIR-CONDITIONER-250: 41 co-orders of 531 -> support 0.0772, confidence 0.4059, lift 2.7994 - already over the PRD 14.5 thresholds but below the $100 materiality gate, so no signal yet. Activate the goal from goal_text before running."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 0,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_01",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      },
+      "note": "Co-purchase burst: 20 orders, each 2x HAIR-SHAMPOO-250 + 1x HAIR-CONDITIONER-250, within ~20 virtual minutes."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 60,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_02",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 120,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_03",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 180,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_04",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 240,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_05",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 300,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_06",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 360,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_07",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 420,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_08",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 480,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_09",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 540,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_10",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 600,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_11",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 660,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_12",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 720,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_13",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 780,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_14",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 840,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_15",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 900,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_16",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 960,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_17",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1020,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_18",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1080,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_19",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 1140,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_bnd_20",
+        "items": [
+          {
+            "sku": "HAIR-SHAMPOO-250",
+            "quantity": 2
+          },
+          {
+            "sku": "HAIR-CONDITIONER-250",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "expect",
+      "at_offset_s": 1230,
+      "note": "Trigger arithmetic (PRD 14.5, at the anchor): after the burst, co-orders = 41 + 20 = 61 of 551 -> support 0.1107 >= 0.05, confidence 0.5041 >= 0.20, lift 2.8637 >= 1.5. Shampoo adjusted velocity = 0.70 x (9 + 40) / 7 + 0.30 x 1.8750 = 5.4625/day. Impact = 38.24 weekly shampoo units x (confidence - conditioner share) 0.3281 x discounted conditioner price $17.10 = $214.52 >= $100 materiality. Both SKUs hold >= 7 days of supply and a 10% bundle discount keeps margin ~0.60 >= the 0.30 goal minimum."
+    },
+    {
+      "kind": "advance_day",
+      "day": 1,
+      "at_offset_s": 0,
+      "note": "Daily strategic review (PRD 14.5 raw input)."
+    }
+  ],
+  "expected": {
+    "signal_type": "bundle_opportunity_detected",
+    "detector": "bundle_opportunity",
+    "entity_id": "HAIR-CONDITIONER-250+HAIR-SHAMPOO-250",
+    "min_signals": 1,
+    "min_actions": 1,
+    "incident_opened": true,
+    "trigger": {
+      "metric": "lift",
+      "threshold": 1.5,
+      "expected_observed": 2.8637
+    }
+  }
+}

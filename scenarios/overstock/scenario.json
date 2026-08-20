@@ -1,0 +1,86 @@
+{
+  "scenario_id": "overstock",
+  "title": "Overstock risk",
+  "description": "A warehouse recount surfaces a misplaced pallet of aged body butter, blowing days-of-supply past the 45-day gate (PRD 14.6).",
+  "goal_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts.",
+  "time_scale": 4000,
+  "timeline": [
+    {
+      "kind": "expect",
+      "at_offset_s": 0,
+      "note": "Setup: BODY-BUTTER-200 was stocked 45 days before the anchor (inventory age 45 >= 30) and sells a steady 2.00 units/day -> 48 on hand is ~24 days of supply, under the 45-day gate. A warehouse recount then finds a misplaced pallet. Activate the goal from goal_text before running."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 60,
+      "endpoint": "/v1/inventory/adjustments",
+      "payload": {
+        "sku": "BODY-BUTTER-200",
+        "delta": 150,
+        "reason": "warehouse_recount"
+      },
+      "note": "Trigger arithmetic (PRD 14.6, at the anchor): available = 48 + 150 recount = 198; adjusted velocity = 0.70 x 2.0000 + 0.30 x 2.0000 = 2.0000/day -> days of supply = 198 / 2.0000 = 99.0 > 45; inventory age 45 days >= 30. Capital at risk = (198 - ceil(45 x 2.0000)) x $21.00 unit cost = $2268.00 >= $100 materiality."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 300,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_ovs_01",
+        "items": [
+          {
+            "sku": "BODY-WASH-400",
+            "quantity": 1
+          },
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 1
+          }
+        ]
+      },
+      "note": "Normal background sales continue on the rest of the body range."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 420,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_ovs_02",
+        "items": [
+          {
+            "sku": "SKIN-CLEANSER-150",
+            "quantity": 1
+          },
+          {
+            "sku": "SKIN-TONER-200",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "expect",
+      "at_offset_s": 600,
+      "note": "Expected: overstock_risk_detected signal (opportunity, 24h cooldown class) and a sell-through plan: feature the product, bundle it, or apply a bounded discount within the margin floor."
+    },
+    {
+      "kind": "advance_day",
+      "day": 1,
+      "at_offset_s": 0,
+      "note": "Daily strategic review (PRD 14.6 raw input)."
+    }
+  ],
+  "expected": {
+    "signal_type": "overstock_risk_detected",
+    "detector": "overstock",
+    "entity_id": "BODY-BUTTER-200",
+    "min_signals": 1,
+    "min_actions": 1,
+    "incident_opened": true,
+    "trigger": {
+      "metric": "days_of_supply",
+      "threshold": 45.0,
+      "expected_observed": 99.0
+    }
+  }
+}

@@ -1,0 +1,334 @@
+/**
+ * Typed fetch client + SWR hooks for the Margvia commerce API (PRD section 21).
+ *
+ * Every merchant, commerce-event and Scenario Lab endpoint is covered, plus the
+ * commerce API's internal tool endpoints (demo-only from the browser — they
+ * require the X-Margvia-Internal token). Live views poll with SWR at a 2s
+ * refresh interval so agent tool mutations are visibly reflected (PRD 22.5).
+ */
+
+import useSWR from "swr";
+import type { SWRConfiguration, SWRResponse } from "swr";
+import type {
+  ActionRecord,
+  AgentRunTrigger,
+  CampaignMetricsIn,
+  CheckoutIn,
+  CompileGoalResponse,
+  CostChangeIn,
+  Dashboard,
+  GoalContract,
+  GoalContractDraft,
+  GoalCosts,
+  Health,
+  Incident,
+  IncidentList,
+  IncidentTrace,
+  IngestResult,
+  InventoryAdjustmentIn,
+  InventoryInboundIn,
+  OrderIn,
+  PubSubPushEnvelope,
+  ScenarioList,
+  ScenarioRun,
+  SessionIn,
+  StorefrontView,
+  ToolCallRequest,
+  ToolCallResult,
+} from "./types";
+
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: unknown;
+
+  constructor(status: number, detail: unknown, path: string) {
+    super(`API ${status} on ${path}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function requestUrl<T>(
+  url: string,
+  path: string,
+  init: RequestInit = {},
+  extraHeaders: Record<string, string> = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        Accept: "application/json",
+        ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...extraHeaders,
+      },
+      cache: "no-store",
+    });
+  } catch (cause) {
+    // Network-level failure: the commerce API is unreachable.
+    throw new ApiError(0, cause instanceof Error ? cause.message : String(cause), path);
+  }
+  const text = await response.text();
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
+  if (!response.ok) {
+    const detail =
+      body !== null && typeof body === "object" && "detail" in body
+        ? (body as { detail: unknown }).detail
+        : body;
+    throw new ApiError(response.status, detail, path);
+  }
+  return body as T;
+}
+
+const request = <T>(
+  path: string,
+  init: RequestInit = {},
+  extraHeaders: Record<string, string> = {},
+): Promise<T> => requestUrl<T>(`${API_BASE}${path}`, path, init, extraHeaders);
+
+const post = <T>(path: string, body?: unknown): Promise<T> =>
+  request<T>(path, { method: "POST", body: body !== undefined ? JSON.stringify(body) : "{}" });
+
+const get = <T>(path: string): Promise<T> => request<T>(path);
+
+export const api = {
+  // -- Merchant: goals (PRD 21) -------------------------------------------
+  compileGoal: (sourceText: string) =>
+    post<CompileGoalResponse>("/v1/goals/compile", { source_text: sourceText }),
+  createGoal: (contract: GoalContractDraft) => post<GoalContract>("/v1/goals", contract),
+  activateGoal: (goalId: string) =>
+    post<GoalContract>(`/v1/goals/${encodeURIComponent(goalId)}/activate`),
+  pauseGoal: (goalId: string) =>
+    post<GoalContract>(`/v1/goals/${encodeURIComponent(goalId)}/pause`),
+  resumeGoal: (goalId: string) =>
+    post<GoalContract>(`/v1/goals/${encodeURIComponent(goalId)}/resume`),
+  cancelGoal: (goalId: string) =>
+    post<GoalContract>(`/v1/goals/${encodeURIComponent(goalId)}/cancel`),
+  /** Resolves to null when no goal is active or paused (the API answers 404). */
+  currentGoal: async (): Promise<GoalContract | null> => {
+    try {
+      return await get<GoalContract>("/v1/goals/current");
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  },
+  goalCosts: (goalId: string) => get<GoalCosts>(`/v1/goals/${encodeURIComponent(goalId)}/costs`),
+
+  // -- Merchant: dashboard, incidents, actions (PRD 21) --------------------
+  dashboard: () => get<Dashboard>("/v1/dashboard"),
+  listIncidents: (options: { status?: string; limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (options.status) params.set("status", options.status);
+    if (options.limit) params.set("limit", String(options.limit));
+    const query = params.toString();
+    return get<IncidentList>(`/v1/incidents${query ? `?${query}` : ""}`);
+  },
+  incident: (incidentId: string) =>
+    get<Incident>(`/v1/incidents/${encodeURIComponent(incidentId)}`),
+  incidentTrace: (incidentId: string) =>
+    get<IncidentTrace>(`/v1/incidents/${encodeURIComponent(incidentId)}/trace`),
+  action: (actionId: string) => get<ActionRecord>(`/v1/actions/${encodeURIComponent(actionId)}`),
+  rollbackAction: (actionId: string) =>
+    post<ToolCallResult>(`/v1/actions/${encodeURIComponent(actionId)}/rollback`),
+
+  // -- Commerce events (PRD 21) --------------------------------------------
+  postOrder: (body: OrderIn) => post<IngestResult>("/v1/orders", body),
+  postInventoryAdjustment: (body: InventoryAdjustmentIn) =>
+    post<IngestResult>("/v1/inventory/adjustments", body),
+  postInventoryInbound: (body: InventoryInboundIn) =>
+    post<IngestResult>("/v1/inventory/inbound", body),
+  postProductCost: (productId: string, body: CostChangeIn) =>
+    post<IngestResult>(`/v1/products/${encodeURIComponent(productId)}/cost`, body),
+  postSession: (body: SessionIn) => post<IngestResult>("/v1/sessions", body),
+  postCheckout: (body: CheckoutIn) => post<IngestResult>("/v1/checkouts", body),
+  postCampaignMetrics: (campaignId: string, body: CampaignMetricsIn) =>
+    post<IngestResult>(`/v1/campaigns/${encodeURIComponent(campaignId)}/metrics`, body),
+
+  // -- Scenario Lab (PRD 21, 23) ---------------------------------------------
+  listScenarios: () => get<ScenarioList>("/v1/scenarios"),
+  resetScenario: (scenarioId: string) =>
+    post<ScenarioRun>(`/v1/scenarios/${encodeURIComponent(scenarioId)}/reset`),
+  runScenario: (scenarioId: string) =>
+    post<ScenarioRun>(`/v1/scenarios/${encodeURIComponent(scenarioId)}/run`),
+  stepScenario: (scenarioId: string) =>
+    post<ScenarioRun>(`/v1/scenarios/${encodeURIComponent(scenarioId)}/step`),
+  pauseScenario: (scenarioId: string) =>
+    post<ScenarioRun>(`/v1/scenarios/${encodeURIComponent(scenarioId)}/pause`),
+  scenarioRun: (runId: string) => get<ScenarioRun>(`/v1/scenarios/runs/${encodeURIComponent(runId)}`),
+
+  // -- Storefront read --------------------------------------------------------
+  /**
+   * Aggregate storefront view: products + bundles + `stores/{id}.storefront`
+   * config (the exact documents mutated by the layout/pricing tools).
+   *
+   * Companion read endpoint to PRD 22.5 ("the storefront must visibly reflect
+   * real state changes made by tools"); the write-side shapes are documented in
+   * `packages/tool_gateway/margvia_tools/tools/common.py`.
+   */
+  storefront: () => get<StorefrontView>("/v1/storefront"),
+
+  // -- Internal (PRD 21 "Internal"; demo-only token auth in local mode) -------
+  /** POST /internal/actions/{tool_name} through the ToolGateway. */
+  internalExecuteTool: (internalToken: string, body: ToolCallRequest) =>
+    request<ToolCallResult>(
+      `/internal/actions/${encodeURIComponent(body.tool)}`,
+      { method: "POST", body: JSON.stringify(body) },
+      { "X-Margvia-Internal": internalToken },
+    ),
+  /** POST /internal/actions/rollback (WF3 addendum item 2). */
+  internalRollback: (internalToken: string, actionId: string, requestedBy: string) =>
+    request<ToolCallResult>(
+      "/internal/actions/rollback",
+      { method: "POST", body: JSON.stringify({ action_id: actionId, requested_by: requestedBy }) },
+      { "X-Margvia-Internal": internalToken },
+    ),
+
+  // -- Health ------------------------------------------------------------------
+  health: () => get<Health>("/healthz"),
+};
+
+/**
+ * Internal endpoints hosted by the OTHER services (PRD 21 "Internal" spans the
+ * whole system). Not reachable from the storefront in normal operation — they
+ * require the demo internal token — but typed here so the full PRD 21 surface
+ * has one client. PRD 21's `POST /internal/signals/process` was realized as the
+ * Pub/Sub-push-compatible `POST /internal/events/push` on the signal worker
+ * (build plan WF3 addendum); the push variant is what exists on the wire.
+ */
+export const internalServices = {
+  /** signal_worker: deliver a commerce event push envelope. */
+  pushCommerceEvent: (
+    envelope: PubSubPushEnvelope,
+    internalToken: string,
+    baseUrl = "http://localhost:8002",
+  ) =>
+    requestUrl<Record<string, unknown>>(
+      `${baseUrl}/internal/events/push`,
+      "/internal/events/push",
+      { method: "POST", body: JSON.stringify(envelope) },
+      { "X-Margvia-Internal": internalToken },
+    ),
+  /** agent_runtime: POST /internal/agent-runs (direct trigger). */
+  triggerAgentRun: (
+    trigger: AgentRunTrigger,
+    internalToken: string,
+    baseUrl = "http://localhost:8003",
+  ) =>
+    requestUrl<Record<string, unknown>>(
+      `${baseUrl}/internal/agent-runs`,
+      "/internal/agent-runs",
+      { method: "POST", body: JSON.stringify(trigger) },
+      { "X-Margvia-Internal": internalToken },
+    ),
+  /** agent_runtime: POST /internal/verifications/{verification_id}/run. */
+  runVerification: (
+    verificationId: string,
+    internalToken: string,
+    baseUrl = "http://localhost:8003",
+  ) =>
+    requestUrl<Record<string, unknown>>(
+      `${baseUrl}/internal/verifications/${encodeURIComponent(verificationId)}/run`,
+      "/internal/verifications/run",
+      { method: "POST", body: "{}" },
+      { "X-Margvia-Internal": internalToken },
+    ),
+};
+
+// --------------------------------------------------------------------------
+// SWR hooks — 2s polling so live views track agent mutations (PRD 22.5, 23)
+// --------------------------------------------------------------------------
+
+/** Poll fast enough that tool mutations land on screen within ~2 seconds. */
+export const LIVE_REFRESH_MS = 2000;
+
+const live: SWRConfiguration = {
+  refreshInterval: LIVE_REFRESH_MS,
+  keepPreviousData: true,
+  revalidateOnFocus: true,
+  dedupingInterval: 500,
+};
+
+export function useStorefront(): SWRResponse<StorefrontView, ApiError> {
+  return useSWR<StorefrontView, ApiError>("storefront", () => api.storefront(), live);
+}
+
+export function useDashboard(): SWRResponse<Dashboard, ApiError> {
+  return useSWR<Dashboard, ApiError>("dashboard", () => api.dashboard(), live);
+}
+
+export function useCurrentGoal(): SWRResponse<GoalContract | null, ApiError> {
+  return useSWR<GoalContract | null, ApiError>("goals/current", () => api.currentGoal(), live);
+}
+
+export function useGoalCosts(goalId: string | null | undefined): SWRResponse<GoalCosts, ApiError> {
+  return useSWR<GoalCosts, ApiError>(
+    goalId ? `goals/${goalId}/costs` : null,
+    () => api.goalCosts(goalId as string),
+    live,
+  );
+}
+
+export function useIncidents(status?: string): SWRResponse<IncidentList, ApiError> {
+  return useSWR<IncidentList, ApiError>(
+    ["incidents", status ?? "all"],
+    () => api.listIncidents({ status }),
+    live,
+  );
+}
+
+export function useIncident(incidentId: string | null | undefined): SWRResponse<Incident, ApiError> {
+  return useSWR<Incident, ApiError>(
+    incidentId ? `incidents/${incidentId}` : null,
+    () => api.incident(incidentId as string),
+    live,
+  );
+}
+
+export function useIncidentTrace(
+  incidentId: string | null | undefined,
+): SWRResponse<IncidentTrace, ApiError> {
+  return useSWR<IncidentTrace, ApiError>(
+    incidentId ? `incidents/${incidentId}/trace` : null,
+    () => api.incidentTrace(incidentId as string),
+    live,
+  );
+}
+
+export function useAction(actionId: string | null | undefined): SWRResponse<ActionRecord, ApiError> {
+  return useSWR<ActionRecord, ApiError>(
+    actionId ? `actions/${actionId}` : null,
+    () => api.action(actionId as string),
+    live,
+  );
+}
+
+export function useScenarios(): SWRResponse<ScenarioList, ApiError> {
+  // Scenario definitions are static files; no need to poll aggressively.
+  return useSWR<ScenarioList, ApiError>("scenarios", () => api.listScenarios(), {
+    revalidateOnFocus: true,
+  });
+}
+
+export function useScenarioRun(runId: string | null | undefined): SWRResponse<ScenarioRun, ApiError> {
+  return useSWR<ScenarioRun, ApiError>(
+    runId ? `scenarios/runs/${runId}` : null,
+    () => api.scenarioRun(runId as string),
+    live,
+  );
+}
+
+export function useHealth(): SWRResponse<Health, ApiError> {
+  return useSWR<Health, ApiError>("healthz", () => api.health(), live);
+}
