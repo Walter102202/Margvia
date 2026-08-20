@@ -345,16 +345,18 @@ Phase 3 gate: service tests green; `scripts/dev_all.py` runs and `curl localhost
 **Tests:** generator determinism (hash of outputs stable); seed loads into memory store; each scenario.json validates against schema.
 
 ### Task 4.2: Web app — storefront + API client (sequential base)
-**Files:** `apps/web/src/lib/api.ts` (typed client for every §21 endpoint), `src/lib/types.ts` (mirror of wire DTOs), `src/app/(storefront)/page.tsx`, `product/[id]/page.tsx`, `src/components/storefront/*`; layout/nav.
+**Files:** `apps/web/src/lib/api.ts` (typed client for every §21 endpoint), `src/lib/types.ts` (mirror of wire DTOs), `src/app/(storefront)/page.tsx`, `product/[id]/page.tsx`, `src/components/storefront/*`, `src/components/motion/SmoothScrollProvider.tsx`; layout/nav.
 **Behavior:** §22.5 — grid ordered by storefront config, featured hero, bundle cards with pricing, discount badges, free-shipping banner + checkout message from config; SWR polling (2s) so tool mutations are visibly live.
+**Motion (locked decision):** deps `gsap`, `@gsap/react`, `lenis` are already installed. Lenis smooth scroll applies to the **storefront route group ONLY** via `SmoothScrollProvider` ('use client', `lenis/react`), synced to GSAP's ticker (`gsap.ticker.add(t => lenis.raf(t * 1000))`; `lenis.on('scroll', ScrollTrigger.update)`; `gsap.ticker.lagSmoothing(0)`). Use `useGSAP` for lifecycle. Hero/bundle reveals with ScrollTrigger; product reorder and featured swap animate with GSAP FLIP when SWR data changes. Call `ScrollTrigger.refresh()` after data-driven height changes. Respect `prefers-reduced-motion`: disable Lenis and collapse tweens to instant. Inner `overflow` containers get `data-lenis-prevent`.
 
 ### Task 4.3: Web app — Merchant Console (after 4.2)
 **Files:** `src/app/console/{page,goal/page,incidents/page,incidents/[id]/page,actions/[id]/page}.tsx`, `src/components/console/*`.
+**Motion:** NO Lenis on Console routes (native scroll; data-dense operational UI). GSAP micro-animations only: dashboard counter ticks on value change, sequential stage reveal in the incident timeline, subtle status-badge transitions. All gated by `prefers-reduced-motion`.
 **Behavior:** Goal page §22.1 (NL objective, parsed editable contract fields, confirm-to-activate, pause/resume/cancel); Dashboard §22.2 (all 12 items incl. model calls + estimated cost); Incident timeline §22.3 (exact stage sequence rendered from `/v1/incidents/{id}/trace`); Plan detail §22.4 (root trigger, evidence, candidates + sims + rejections w/ reason codes + evaluated values, model calls per stage w/ tokens+cost, before/after, generated events, verification, rollback button, Cloud Trace deep-link `https://console.cloud.google.com/traces/list?tid={trace_id}` rendered whenever trace_id exists). Concise rationales only — no CoT (§22.4).
 
 ### Task 4.4: Web app — Scenario Lab (after 4.2, parallel w/ 4.3)
 **Files:** `src/app/lab/{page,runs/[id]/page}.tsx`, `src/components/lab/*`.
-**Behavior:** §23 controls: scenario list, reset/run/step/pause buttons, live run view (injected raw events w/ payload viewer, current state, DetectorRuns incl. suppressions w/ reason codes, signals, incident links, model calls/tokens/cost totals, tool calls, business trace + technical trace refs). Developer-level detail lives here (§22.4 note).
+**Behavior:** §23 controls: scenario list, reset/run/step/pause buttons, live run view (injected raw events w/ payload viewer, current state, DetectorRuns incl. suppressions w/ reason codes, signals, incident links, model calls/tokens/cost totals, tool calls, business trace + technical trace refs). Developer-level detail lives here (§22.4 note). Motion: same rule as Console — no Lenis, GSAP micro-animations only (e.g. new-event slide-in on the live feed), gated by `prefers-reduced-motion`.
 
 Phase 4 gate: `pnpm --dir apps/web build` passes; manual smoke via dev_all + pnpm dev. Commit.
 
