@@ -94,6 +94,73 @@ async def test_rollback_of_failed_action_fails(gateway, platform):
     assert result.error_code == "PRECONDITION_FAILED"
 
 
+async def test_restore_operations_merge_instead_of_replacing_the_document(platform):
+    """A restore payload names only the fields to put back; the rest survive."""
+    from margvia_tools.tools.rollback_action import apply_restore_operations
+
+    results = await apply_restore_operations(
+        platform.store,
+        [{"collection": "campaigns", "doc_id": "cmp_loyal", "restore": {"status": "paused"}}],
+    )
+
+    campaign = await platform.store.get("campaigns", "cmp_loyal")
+    assert campaign["status"] == "paused"
+    assert campaign["spend"] == 12.0
+    assert campaign["attributable_revenue"] == 80.0
+    assert campaign["name"] == "Loyalty push"
+    assert results[0].after["spend"] == 12.0
+
+
+async def test_rollback_of_created_campaign_keeps_the_spend_it_incurred(gateway, platform):
+    """Rolling back ``create_campaign`` pauses it; it does not erase real spend.
+
+    ``marketing_spend_total`` is recomputed live from the campaign documents, so
+    restoring the creation-time zeros would reset the goal's
+    ``maximum_marketing_spend`` hard constraint and let the same money be spent
+    twice (PRD sections 10.2, 16.3).
+    """
+    req = make_request(
+        "create_campaign",
+        {
+            "campaign_id": "cmp_new",
+            "segment_id": "seg_loyal",
+            "product_or_bundle_id": "p_shampoo",
+            "offer_pct": 0.1,
+            "daily_budget": 50.0,
+        },
+    )
+    executed = await gateway.execute(req)
+    assert executed.status == "SUCCESS"
+
+    # Spend accrues on the created campaign the way the commerce API records it.
+    created = await platform.store.get("campaigns", "cmp_new")
+    await platform.store.patch(
+        "campaigns",
+        "cmp_new",
+        {
+            "spend": 180.0,
+            "attributable_revenue": 240.0,
+            "recipients": 400,
+            "conversions": 6,
+        },
+        expected_version=created["_version"],
+    )
+
+    result = await gateway.rollback_action(req.action_id, requested_by="merchant")
+    assert result.status == "SUCCESS"
+
+    campaign = await platform.store.get("campaigns", "cmp_new")
+    assert campaign["status"] == "paused"
+    assert campaign["paused_at"] is not None
+    assert campaign["spend"] == 180.0
+    assert campaign["attributable_revenue"] == 240.0
+    assert campaign["recipients"] == 400
+    assert campaign["conversions"] == 6
+    # the campaign document itself is otherwise intact
+    assert campaign["budget"] == 50.0
+    assert campaign["offer"]["daily_budget"] == 50.0
+
+
 async def test_rollback_of_campaign_pause_emits_campaign_started(gateway, platform):
     req = make_request("pause_campaign", {"campaign_id": "cmp_loyal"})
     await gateway.execute(req)

@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any
 
 from ..settings import Settings
+
+logger = logging.getLogger(__name__)
 
 
 class PubSubEventBus:
@@ -19,6 +22,11 @@ class PubSubEventBus:
 
     Payloads are published as compact JSON bytes with the causal/trace
     attributes as Pub/Sub message attributes (PRD section 19.6).
+
+    Publish failures are logged and swallowed, exactly like
+    :class:`margvia_platform.local.bus.LocalEventBus`: the ``EventBus`` port
+    contract is that publishers are decoupled from delivery, so a bus outage
+    must never propagate into the caller's business transaction.
     """
 
     def __init__(self, settings: Settings, *, publisher: Any | None = None) -> None:
@@ -32,8 +40,14 @@ class PubSubEventBus:
         self._project: str = settings.google_cloud_project
 
     async def publish(self, topic: str, payload: dict, attributes: dict[str, str]) -> None:
-        topic_path = self._publisher.topic_path(self._project, topic)
-        data = json.dumps(payload, separators=(",", ":"), default=str).encode("utf-8")
-        future = self._publisher.publish(topic_path, data, **attributes)
-        # The publisher returns a concurrent future; resolve it off the event loop.
-        await asyncio.to_thread(future.result)
+        try:
+            topic_path = self._publisher.topic_path(self._project, topic)
+            data = json.dumps(payload, separators=(",", ":"), default=str).encode("utf-8")
+            future = self._publisher.publish(topic_path, data, **attributes)
+            # The publisher returns a concurrent future; resolve it off the event loop.
+            await asyncio.to_thread(future.result)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # Publishers never see delivery failures (Pub/Sub decoupling).
+            logger.exception("pubsub: publish to topic %r failed", topic)

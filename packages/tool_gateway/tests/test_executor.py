@@ -1,5 +1,7 @@
 """Executor cross-cutting behavior: idempotency, versions, ledger, event causation."""
 
+import logging
+
 from margvia_domain.action import ActionRecord
 
 from .conftest import make_request
@@ -162,6 +164,55 @@ async def test_emitted_event_has_prd_12_5_causation(gateway, platform, bus):
     payload = bus.published[0][1]
     assert payload["event_id"] == event_id
     assert payload["causation_ref"]["artifact_id"] == req.action_id
+
+
+async def test_publish_failure_still_writes_the_action_ledger_record(
+    gateway, platform, bus, caplog
+):
+    """A GCP-only failure mode: the bus raises after the mutation is applied.
+
+    PRD section 25 item 15 requires an immutable ledger entry for every applied
+    tool call, so the ledger write must precede (and survive) publication.
+    """
+
+    async def exploding_publish(topic, payload, attributes):
+        bus.published.append((topic, payload, dict(attributes)))
+        raise ConnectionError("pubsub unavailable")
+
+    bus.publish = exploding_publish  # type: ignore[method-assign]
+
+    req = make_request("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": 12.5})
+    with caplog.at_level(logging.ERROR, logger="margvia_tools.executor"):
+        result = await gateway.execute(req)
+
+    assert result.status == "SUCCESS"
+    # The mutation landed...
+    product = await platform.store.get("products", "p_shampoo")
+    assert product["price"] == 12.5
+    # ...and so did its audit row, naming the events it minted.
+    record = await platform.store.get("actions", req.action_id)
+    assert record is not None
+    assert record["status"] == "SUCCESS"
+    assert record["generated_event_ids"] == result.emitted_event_ids
+    assert "event publish failed after ledger write" in caplog.text
+
+
+async def test_publish_happens_after_the_ledger_write(gateway, platform, bus):
+    """Ordering guarantee: the bus can never observe an unrecorded mutation."""
+    seen: list[bool] = []
+
+    original_publish = bus.publish
+
+    async def observing_publish(topic, payload, attributes):
+        req_id = payload["causation_ref"]["artifact_id"]
+        seen.append(await platform.store.get("actions", req_id) is not None)
+        await original_publish(topic, payload, attributes)
+
+    bus.publish = observing_publish  # type: ignore[method-assign]
+
+    req = make_request("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": 12.5})
+    await gateway.execute(req)
+    assert seen == [True]
 
 
 async def test_unknown_tool_fails_gracefully(gateway, platform):

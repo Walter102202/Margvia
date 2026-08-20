@@ -107,7 +107,7 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 | `MARGVIA_TASKS` | `local` | `cloudtasks` | agent_runtime — TaskQueue adapter |
 | `MARGVIA_MODEL_BACKEND` | `fake` | `vertex` | agent_runtime — FakeGeminiLlm vs `gemini-3.7-flash` |
 | `MARGVIA_TELEMETRY` | `off` | `gcp` | all — OTLP/Cloud Trace export |
-| `MARGVIA_TIME_SCALE` | `1.0` | `1.0` | keep 1.0: Cloud Tasks applies real delays |
+| `MARGVIA_TIME_SCALE` | `4000.0` | `4000.0` | both task queues divide delays by it; keeps verification callbacks inside the demo. Set `1.0` for real-time delays |
 | `MARGVIA_STORE_ID` | `demo_store` | `demo_store` | all |
 | `MARGVIA_COMMERCE_API_URL` | `http://localhost:8001` | Cloud Run URL | agent_runtime tool execution |
 | `MARGVIA_SIGNAL_WORKER_URL` | `http://localhost:8002` | Cloud Run URL | local bus only; harmless in GCP |

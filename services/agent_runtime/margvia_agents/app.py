@@ -12,6 +12,11 @@ All ``/internal`` routes require ``X-Margvia-Internal == settings.internal_token
 (401 otherwise); in GCP mode a bearer token from Cloud Run service-to-service
 OIDC is also accepted (PRD section 21). Telemetry setup is best-effort and can
 never affect business behavior (PRD section 26).
+
+The push handler honors the Pub/Sub status-code contract — only 2xx
+acknowledges, so permanently undecodable envelopes get 204 rather than 400 —
+and is idempotent on the delivery's ``messageId`` (PRD section 26 Reliability:
+retries must not duplicate business actions).
 """
 
 from __future__ import annotations
@@ -22,13 +27,15 @@ import json
 import logging
 import os
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from margvia_obs import attrs_extract, setup_json_logging, setup_telemetry
 from margvia_platform import Platform, Settings, build_platform
+from margvia_platform.ports import VersionConflictError
 from opentelemetry import context as otel_context
 
 from .context import MissingContextError
@@ -41,6 +48,26 @@ logger = logging.getLogger(__name__)
 SERVICE_NAME = "agent_runtime"
 
 SIGNALS = "signals"
+
+#: One document per Pub/Sub ``messageId`` claimed by this handler (PRD 26
+#: Reliability: "Cloud Tasks and Pub/Sub retries cannot duplicate business
+#: actions or state transitions"). Mirrors signal_worker's processed-event
+#: marker on ``events/{event_id}``.
+DELIVERY_MARKERS = "agent_run_deliveries"
+
+#: How long a claim stays exclusive. Must exceed the Cloud Run request timeout
+#: (infra/terraform/run.tf: 300s) so a slow-but-live run is never re-executed,
+#: while an instance evicted mid-run does not suppress its retry forever.
+DELIVERY_LEASE_SECONDS = 900.0
+
+
+def _parse_claimed_at(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
 
 
 def create_app(
@@ -92,24 +119,124 @@ def create_app(
     async def healthz() -> dict[str, str]:
         return {"status": "ok", "service": SERVICE_NAME}
 
+    def _reclaimable(marker: dict) -> bool:
+        """True when a prior claim on this message id may be taken over."""
+        claim_status = marker.get("claim_status")
+        if claim_status == "COMPLETED":
+            return False
+        if claim_status == "FAILED":
+            # The previous delivery raised; this redelivery IS its retry.
+            return True
+        claimed_at = _parse_claimed_at(marker.get("claimed_at"))
+        if claimed_at is None:
+            return True
+        age = (platform.clock.now() - claimed_at).total_seconds()
+        return age >= DELIVERY_LEASE_SECONDS
+
+    async def _claim_delivery(message_id: str, trigger: TriggerPayload) -> dict | None:
+        """Claim ``message_id``; returns ``None`` on success, else the winner.
+
+        The claim is a create-only ``put`` (``expected_version=0``), so two
+        Cloud Run instances handling the same redelivery concurrently cannot
+        both win — a read-then-write check would let both through.
+        """
+        claim = {
+            "message_id": message_id,
+            "store_id": settings.store_id,
+            "claim_status": "IN_PROGRESS",
+            "claimed_at": platform.clock.now().isoformat(),
+            "trigger_type": trigger.trigger_type,
+            "signal_id": trigger.signal_id,
+            "incident_id": trigger.incident_id,
+            "correlation_id": trigger.correlation_id,
+        }
+        try:
+            await platform.store.put(
+                DELIVERY_MARKERS, message_id, claim, expected_version=0
+            )
+            return None
+        except VersionConflictError:
+            existing = await platform.store.get(DELIVERY_MARKERS, message_id) or {}
+        if not _reclaimable(existing):
+            return existing
+        try:
+            await platform.store.put(
+                DELIVERY_MARKERS,
+                message_id,
+                claim,
+                expected_version=int(existing.get("_version") or 0),
+            )
+            return None
+        except VersionConflictError:
+            return await platform.store.get(DELIVERY_MARKERS, message_id) or existing
+
+    async def _close_delivery(message_id: str, summary: dict | None) -> None:
+        """Finalize the marker so replays can echo it (best-effort)."""
+        fields: dict[str, Any] = {
+            "claim_status": "COMPLETED" if summary is not None else "FAILED",
+            "closed_at": platform.clock.now().isoformat(),
+        }
+        if summary is not None:
+            fields["workflow_run_id"] = summary["workflow_run_id"]
+            fields["run_status"] = summary["status"]
+            fields["selected_plan_id"] = summary.get("selected_plan_id")
+        try:
+            await platform.store.patch(DELIVERY_MARKERS, message_id, fields)
+        except Exception:  # pragma: no cover - defensive: never fail the run
+            logger.exception("delivery marker finalization failed")
+
     @app.post("/internal/agent-runs/push")
-    async def agent_runs_push(body: dict[str, Any]) -> JSONResponse:
+    async def agent_runs_push(body: dict[str, Any]) -> Response:
         """Pub/Sub push envelope: decode, extract trace context, run bounded workflow."""
         message = body.get("message") or {}
+        # 204 (an ack), not 400: Pub/Sub push acknowledges only 2xx, so a 400
+        # would redeliver a message that can never decode — and every
+        # redelivery here starts a whole bounded agent run (PRD section 26).
         try:
             data = json.loads(base64.b64decode(message.get("data", "")).decode("utf-8"))
         except (ValueError, binascii.Error):
-            return JSONResponse(status_code=400, content={"error": "invalid push envelope"})
+            logger.error("push envelope dropped: invalid push envelope")
+            return Response(status_code=204)
         if not isinstance(data, dict):
-            return JSONResponse(status_code=400, content={"error": "invalid push payload"})
+            logger.error("push envelope dropped: invalid push payload")
+            return Response(status_code=204)
         attributes = message.get("attributes") or {}
         trigger = TriggerPayload.from_payload(data, default_store_id=settings.store_id)
+
+        # Pub/Sub is at-least-once: a redelivery must not re-run the bounded
+        # workflow, because the ToolGateway idempotency key embeds a freshly
+        # minted workflow_run_id and would therefore never match (PRD 26
+        # Reliability). ``messageId`` is absent on the local bus envelope, so
+        # this guard is inert in local mode.
+        message_id = str(message.get("messageId") or "")
+        if message_id:
+            winner = await _claim_delivery(message_id, trigger)
+            if winner is not None:
+                logger.warning("duplicate push delivery suppressed")
+                return JSONResponse(
+                    status_code=200,
+                    content={
+                        "workflow_run_id": winner.get("workflow_run_id") or "",
+                        "status": winner.get("run_status") or "IN_PROGRESS",
+                        "selected_plan_id": winner.get("selected_plan_id"),
+                        "duplicate": True,
+                    },
+                )
+
         # Continue the delivery's trace (PRD 19.6); deferred work starts new traces.
         token = otel_context.attach(attrs_extract(dict(attributes)))
         try:
             summary = await engine.run(trigger)
+        except Exception:
+            # Release the claim: this delivery will be redelivered (non-2xx)
+            # and the retry must be allowed to run.
+            if message_id:
+                await _close_delivery(message_id, None)
+            raise
         finally:
             otel_context.detach(token)
+        if message_id:
+            await _close_delivery(message_id, summary)
         return JSONResponse(
             status_code=200,
             content={

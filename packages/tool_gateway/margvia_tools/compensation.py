@@ -1,7 +1,7 @@
 """Rollback payload construction and compensation identity helpers.
 
-Every mutating tool captures the full before-state of the document it changes
-and stores an inverse operation in its action-ledger record so the effect can
+Every mutating tool captures the before-state of the document it changes and
+stores an inverse operation in its action-ledger record so the effect can
 be undone later — either by :meth:`margvia_tools.executor.ToolGateway.rollback_action`
 (manual / verifier-driven rollback) or by plan compensation when a later step
 fails (PRD section 17 "Multi-step execution").
@@ -11,16 +11,19 @@ Rollback payload shape (persisted on the ``actions`` ledger record)::
     {
         "kind": "restore_state",
         "operations": [
-            {"collection": "<collection>", "doc_id": "<doc id>", "restore": {<full doc>}}
+            {"collection": "<collection>", "doc_id": "<doc id>", "restore": {<fields>}}
         ],
         "note": "<human-readable summary of the inverse operation>"
     }
 
-``restore`` is the document exactly as it should be written back, WITHOUT the
-store-managed ``_version`` / ``_updated_at`` fields (the store re-stamps them
-on write). Creations (``create_bundle``, ``create_campaign``) are reversed by
-restoring the created document with ``status: "paused"`` — the catalog has no
-delete operation, and pausing is the PRD section 17 reversal for created resources.
+``restore`` holds the fields to merge back, WITHOUT the store-managed
+``_version`` / ``_updated_at`` fields (the store re-stamps them on write).
+:func:`margvia_tools.tools.rollback_action.apply_restore_operations` applies it
+with ``patch``, so a payload only needs to name what the action changed and any
+field it omits keeps whatever value the document holds at rollback time.
+Creations (``create_bundle``, ``create_campaign``) are reversed by pausing the
+created resource — the catalog has no delete operation, and pausing is the PRD
+section 17 reversal for created resources.
 """
 
 from typing import Any

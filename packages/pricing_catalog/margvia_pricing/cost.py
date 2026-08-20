@@ -69,10 +69,24 @@ def _category_cost(tokens: int | None, usd_per_1m: Decimal) -> Decimal:
 
 
 def compute_cost_usd(usage: UsageBreakdown, version: PricingVersion) -> Decimal:
-    """Exact Decimal cost of the billable categories under one pricing version."""
+    """Exact Decimal cost of the billable categories under one pricing version.
+
+    ``cached_content_tokens`` is NOT an additive bucket: the genai contract is that
+    ``prompt_token_count`` already *includes* the cached-content tokens when
+    ``cached_content`` is set (``google.genai.types``: "When ``cached_content`` is
+    set, this also includes the number of tokens in the cached content", and
+    total = prompt + candidates + tool_use_prompt + thoughts). Billing the raw
+    ``prompt_tokens`` at the prompt rate *and* the cached tokens at the cached rate
+    would charge every cache hit twice, so only the non-cached remainder of the
+    prompt is billed at the prompt rate. Do not "restore" the plain sum here.
+    """
     prices = version.usd_per_1m
+    cached = usage.cached_content_tokens or 0
+    billable_prompt = (
+        None if usage.prompt_tokens is None else max(0, usage.prompt_tokens - cached)
+    )
     return (
-        _category_cost(usage.prompt_tokens, prices.prompt)
+        _category_cost(billable_prompt, prices.prompt)
         + _category_cost(usage.candidate_tokens, prices.candidate)
         + _category_cost(usage.cached_content_tokens, prices.cached_content)
         + _category_cost(usage.tool_use_prompt_tokens, prices.tool_use_prompt)

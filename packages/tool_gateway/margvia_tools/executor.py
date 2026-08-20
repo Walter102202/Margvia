@@ -8,13 +8,19 @@ Execution pipeline per tool call (PRD section 17):
 4. mutate via ``store.put(expected_version=...)`` (optimistic concurrency —
    a conflict yields a ``FAILED`` result with ``error_code="VERSION_CONFLICT"``);
 5. build the rollback payload (inverse operation + before values);
-6. emit child event(s) via :func:`margvia_events.action_caused_event`,
-   append them to the immutable ``events`` log and publish them on
-   ``settings.topic_commerce_events`` with ``envelope_attributes`` merged with
-   the active trace context (``attrs_inject``);
+6. mint the child event(s) via :func:`margvia_events.action_caused_event` and
+   reserve their ids;
 7. write the immutable action-ledger record
    (:class:`margvia_domain.ActionRecord`, ``actions`` collection, PRD section
-   18 field list) — failed attempts are recorded too;
+   18 field list) — failed attempts are recorded too — and only THEN append
+   the events to the immutable ``events`` log and publish them on
+   ``settings.topic_commerce_events`` with ``envelope_attributes`` merged with
+   the active trace context (``attrs_inject``). Event persistence/publication
+   is best-effort and logged on failure: a bus outage must never leave an
+   applied mutation without its ledger row (PRD section 25 item 15). The
+   ledger row's ``generated_event_ids`` therefore names events whose publish
+   may have failed — the correct trade, since the audit row is the artifact
+   that must never go missing;
 8. everything wrapped in ``business_span("tool.execute", ids)``.
 
 Idempotency: the ``actions`` collection is queried by ``idempotency_key``; a
@@ -28,6 +34,7 @@ Commerce documents live in ``products`` / ``inventory`` / ``bundles`` /
 documented in :mod:`margvia_tools.tools.common`.
 """
 
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -49,6 +56,8 @@ from .compensation import compensation_idempotency_key, rollback_idempotency_key
 from .params import RollbackActionParams
 from .tools.common import ApplyInput, ApplyOutput, EventDraft, PreconditionError
 from .tools.rollback_action import apply_restore_operations, event_type_for_restore
+
+logger = logging.getLogger(__name__)
 
 ACTIONS_COLLECTION = "actions"
 EVENTS_COLLECTION = "events"
@@ -250,12 +259,16 @@ class ToolGateway:
                     "message": f"{type(exc).__name__}: {exc}",
                 }
 
+            # Mint the child events (ids only) here; they are persisted and
+            # published AFTER the ledger write below, so a bus failure can
+            # never cost the action its audit row (PRD section 25 item 15).
+            emitted_events: list[RawEvent] = []
             emitted_event_ids: list[str] = []
             if status == "SUCCESS" and out is not None:
                 for draft in out.events:
                     event = self._build_event(req, draft)
                     emitted_event_ids.append(event.event_id)
-                    await self._persist_and_publish(event)
+                    emitted_events.append(event)
 
             completed_at = self._clock.now()
             latency_ms = max(0, int((time.perf_counter() - t0) * 1000))
@@ -296,6 +309,12 @@ class ToolGateway:
             await self._store.put(
                 ACTIONS_COLLECTION, req.action_id, record.model_dump(mode="json")
             )
+
+            for event in emitted_events:
+                try:
+                    await self._persist_and_publish(event)
+                except Exception:
+                    logger.exception("event publish failed after ledger write")
 
             result = ToolCallResult(
                 status=status,
@@ -413,13 +432,21 @@ class ToolGateway:
 
     # ---------------------------------------------------------------- rollback
 
-    async def rollback_action(self, action_id: str, *, requested_by: str) -> ToolCallResult:
+    async def rollback_action(
+        self, action_id: str, *, requested_by: str, workflow_run_id: str | None = None
+    ) -> ToolCallResult:
         """Apply the stored rollback payload of ``action_id`` as its own tool call.
 
-        The rollback inherits the original action's causal identity
-        (correlation, root trigger, plan/goal/incident/run ids) and is
-        idempotent per original action: a second request returns
-        ``SKIPPED_IDEMPOTENT``.
+        The rollback inherits the original action's causal identity (correlation,
+        root trigger, plan/goal/incident ids) and is idempotent per original
+        action: a second request returns ``SKIPPED_IDEMPOTENT``.
+
+        ``workflow_run_id`` is the run that *requested* the rollback. A
+        verification run counts this compensating call on its own
+        ``tool_call_count``, so the ledger row must be filed under that same run
+        for PRD 27's "tool-call count matches action-ledger records" to hold.
+        It defaults to the original action's run for callers with no agent run of
+        their own (e.g. a merchant-initiated manual rollback).
         """
         original = await self._store.get(ACTIONS_COLLECTION, action_id)
         if original is None:
@@ -442,7 +469,7 @@ class ToolGateway:
             goal_id=str(original["goal_id"]),
             incident_id=str(original["incident_id"]),
             signal_id=original.get("signal_id"),
-            workflow_run_id=str(original["workflow_run_id"]),
+            workflow_run_id=workflow_run_id or str(original["workflow_run_id"]),
             tool_call_id=new_id("tc"),
             correlation_id=str(original["correlation_id"]),
             root_trigger_id=str(original["root_trigger_id"]),

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import httpx
 import pytest
 from margvia_platform import Platform, Settings
@@ -120,18 +122,23 @@ async def test_healthz_open_get_and_post(client):
         assert response.json() == {"status": "ok", "service": "signal-worker"}
 
 
-async def test_push_rejects_non_envelope_body(client):
+# Pub/Sub push acknowledges only 102/200/201/202/204; every other status is a
+# nack that redelivers the message for the whole retention window. A message
+# that can never decode must therefore be ACKED (204) after being logged.
+
+
+async def test_push_acks_non_envelope_body(client):
     response = await client.post("/internal/events/push", json={"not": "an envelope"}, headers=AUTH)
-    assert response.status_code == 400
+    assert response.status_code == 204
 
 
-async def test_push_rejects_invalid_base64(client):
+async def test_push_acks_invalid_base64(client):
     envelope = {"message": {"data": "!!! not base64 !!!", "attributes": {}}, "subscription": "local"}
     response = await client.post("/internal/events/push", json=envelope, headers=AUTH)
-    assert response.status_code == 400
+    assert response.status_code == 204
 
 
-async def test_push_rejects_invalid_raw_event(client):
+async def test_push_acks_invalid_raw_event(client):
     envelope = push_envelope(make_event("cart.updated"))
     import base64
     import json
@@ -139,7 +146,36 @@ async def test_push_rejects_invalid_raw_event(client):
     broken = base64.b64encode(json.dumps({"event_id": "evt_x"}).encode()).decode()
     envelope["message"]["data"] = broken
     response = await client.post("/internal/events/push", json=envelope, headers=AUTH)
-    assert response.status_code == 400
+    assert response.status_code == 204
+
+
+async def test_push_acks_non_json_body(client):
+    response = await client.post(
+        "/internal/events/push",
+        content=b"not json at all",
+        headers={**AUTH, "Content-Type": "application/json"},
+    )
+    assert response.status_code == 204
+
+
+async def test_undecodable_push_is_logged_and_ingests_nothing(client, platform, caplog):
+    """204 is an ack, not a silent success: the failure must still be visible."""
+    with caplog.at_level(logging.ERROR, logger="margvia_signals.app"):
+        response = await client.post(
+            "/internal/events/push", json={"not": "an envelope"}, headers=AUTH
+        )
+    assert response.status_code == 204
+    assert response.content == b""
+    assert "push envelope dropped" in caplog.text
+    assert await platform.store.query("detector_runs") == []
+
+
+async def test_auth_failure_is_still_a_nack(client):
+    """Missing credentials are retryable (config drift), so NOT a 2xx ack."""
+    response = await client.post(
+        "/internal/events/push", json=push_envelope(make_event("cart.updated"))
+    )
+    assert response.status_code == 401
 
 
 async def test_valid_push_processes_event(client, platform):

@@ -74,13 +74,21 @@ class RollbackIn(BaseModel):
 
     action_id: str = Field(min_length=1)
     requested_by: str = Field(min_length=1)
+    #: Run that requested the rollback; the compensating ledger row is filed under
+    #: it so the requester's tool-call count matches the ledger (PRD 27). Optional
+    #: and additive: omitting it keeps the original action's run id.
+    workflow_run_id: str | None = Field(default=None, min_length=1)
 
 
 # NOTE: declared before "/actions/{tool_name}" so "rollback" is not captured
 # as a tool name (FastAPI matches routes in declaration order).
 @router.post("/actions/rollback")
 async def internal_rollback(body: RollbackIn, gateway: Gateway) -> dict:
-    result = await gateway.rollback_action(body.action_id, requested_by=body.requested_by)
+    result = await gateway.rollback_action(
+        body.action_id,
+        requested_by=body.requested_by,
+        workflow_run_id=body.workflow_run_id,
+    )
     return asdict(result)
 
 

@@ -13,8 +13,13 @@ spend limits are enforced upstream by the policy gate (PRD section 16.3).
 Creates ``campaigns/{campaign_id}`` (shape:
 :class:`margvia_domain.entities.Campaign`, with the offer configuration under
 ``offer = {product_or_bundle_id, offer_pct, daily_budget}``) and emits
-``campaign.started``. The inverse operation restores the created campaign with
-``status: "paused"``.
+``campaign.started``. The inverse operation pauses the created campaign — it
+restores ``status``/``paused_at`` only. A created campaign cannot be
+un-created, and the ``spend`` / ``attributable_revenue`` / ``recipients`` /
+``conversions`` it accrued between creation and rollback really happened, so
+they are deliberately left intact (restoring the creation-time zeros would
+reset ``marketing_spend_total`` and reopen the goal's marketing-budget hard
+constraint, PRD section 10.2).
 """
 
 from margvia_domain.entities import Campaign
@@ -113,7 +118,11 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         after_state=after,
         resource_version=version,
         rollback_payload=build_rollback_payload(
-            restore_operation(CAMPAIGNS, campaign_id, {**doc, "status": "paused"}),
+            restore_operation(
+                CAMPAIGNS,
+                campaign_id,
+                {"status": "paused", "paused_at": inp.clock.now().isoformat()},
+            ),
             note=f"pause created campaign {campaign_id}",
         ),
         events=[

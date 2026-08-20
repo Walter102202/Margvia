@@ -7,7 +7,15 @@ After the policy gate filters infeasible plans, every candidate receives:
     risk_adjusted_score =
         expected_incremental_revenue × confidence
       − downside_weight × expected_downside      (default 0.50)
+      − spend_saving_weight × expected_marketing_spend  (default 1.00)
       − operational_action_cost                  (action_cost_per_step × step count)
+
+``expected_marketing_spend`` is the plan's *net new* committed spend over the
+horizon (PRD section 16.2), so it is negative when a plan frees budget. It is
+subtracted rather than ignored because ``expected_incremental_revenue`` is a
+revenue figure: without this term a plan that buys revenue is scored as if the
+budget were free, and a purely cost-saving plan (pausing a non-incremental
+campaign) can never score above zero no matter how much it saves.
 
 The coefficients are configurable arguments. ``Ranking.selected`` is ``None``
 — meaning ``NO_ACTION`` — when no plan is feasible or the best feasible score
@@ -57,6 +65,7 @@ def rank_plans(
     scored: list[tuple[CandidatePlan, SimulationResult, PolicyResult]],
     *,
     downside_weight: float = 0.5,
+    spend_saving_weight: float = 1.0,
     action_cost_per_step: float = 5.0,
 ) -> Ranking:
     """Score and order candidate plans per PRD 16.4.
@@ -72,6 +81,7 @@ def rank_plans(
         score = (
             sim.expected_incremental_revenue * sim.confidence
             - downside_weight * sim.expected_downside
+            - spend_saving_weight * sim.expected_marketing_spend
             - operational_action_cost
         )
         entries.append(

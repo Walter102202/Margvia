@@ -140,6 +140,10 @@ def _make_sim(*, plan_id: str = "plan_001", **overrides: Any) -> SimulationResul
     return SimulationResult.model_validate(data)
 
 
+#: Authoritative store prices the gate measures price changes against.
+DEFAULT_CURRENT_PRICES: dict[str, float] = {"sku_A": 100.0, "sku_B": 40.0, "sku_C": 25.0}
+
+
 def _run_gate(
     plan: CandidatePlan | None = None,
     sim: SimulationResult | None = None,
@@ -149,6 +153,7 @@ def _run_gate(
     locked_entity_ids: set[str] | None = None,
     registered_tools: set[str] | None = None,
     rollback_available: bool = True,
+    current_prices: dict[str, float] | None = DEFAULT_CURRENT_PRICES,
 ) -> PolicyResult:
     return evaluate_plan(
         plan if plan is not None else _make_plan(),
@@ -160,6 +165,7 @@ def _run_gate(
             registered_tools if registered_tools is not None else set(REGISTERED_TOOLS)
         ),
         rollback_available=rollback_available,
+        current_prices=current_prices,
     )
 
 

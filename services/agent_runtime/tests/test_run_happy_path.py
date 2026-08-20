@@ -175,12 +175,11 @@ async def test_storefront_actually_mutated_by_selected_plan(
 ) -> None:
     store_doc = await platform.store.get("stores", "demo_store")
     assert store_doc is not None
-    # The reorder plan features the best-stocked products first (deterministic).
-    assert store_doc["storefront"]["featured_ids"] == [
-        "p_soap",
-        "p_conditioner",
-        "p_shampoo",
-    ]
+    # The reorder plan rotates the featured block that failed to convert
+    # (``p_shampoo``, the seeded layout) out for the best-stocked products
+    # shoppers have not just been shown — PRD 14.2 "remove an underperforming
+    # featured offer". Deterministic, and a real change to the storefront.
+    assert store_doc["storefront"]["featured_ids"] == ["p_soap", "p_conditioner"]
 
 
 async def test_deterministic_stages_recorded_on_summary(run_summary: dict) -> None:

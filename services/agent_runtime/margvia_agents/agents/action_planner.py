@@ -26,9 +26,17 @@ Rules:
 - Parameters must be typed and concrete (skus, product ids, prices, fractions).
 - Price steps carry sku, old_price and new_price; discounts carry discount_pct
   as a fraction in [0, 1).
-- Every plan defines expected_effect and a verification policy.
+- Every plan defines expected_effect and a verification policy whose
+  primary_metric is one of: conversion_rate, checkout_completion_rate,
+  gross_margin_pct, net_revenue, campaign_incremental_profit,
+  stockout_probability, days_of_supply.
 - Include a NO_ACTION plan (zero steps) when acting is not clearly beneficial.
 - Never touch entities listed in locked_entity_ids.
+- Never propose a step whose target state already equals the current state in
+  the context (storefront, catalog, campaigns, bundles): a call that changes
+  nothing is NO_ACTION, not a plan.
+- Never re-issue a step listed in rolled_back_steps: a verification already
+  reversed that exact call for this incident, so a replan must differ from it.
 Respond with ONLY a JSON object matching the CandidatePlanSet schema.
 """
 

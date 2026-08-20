@@ -157,6 +157,35 @@ resource "google_pubsub_topic_iam_member" "signal_publishes_business_signals" {
   member  = "serviceAccount:${google_service_account.signal_worker.email}"
 }
 
+# --- Dead lettering ----------------------------------------------------------
+
+# Forwarding to a dead-letter topic is done BY the Pub/Sub service agent, not
+# by the subscriber: it needs publisher on the dead-letter topic and subscriber
+# on every subscription that forwards to it. Without both grants Pub/Sub
+# silently keeps redelivering instead of dead-lettering.
+locals {
+  pubsub_service_agent = "serviceAccount:service-${data.google_project.current.number}@gcp-sa-pubsub.iam.gserviceaccount.com"
+}
+
+resource "google_pubsub_topic_iam_member" "pubsub_agent_publishes_dead_letter" {
+  project = var.project_id
+  topic   = google_pubsub_topic.dead_letter.name
+  role    = "roles/pubsub.publisher"
+  member  = local.pubsub_service_agent
+}
+
+resource "google_pubsub_subscription_iam_member" "pubsub_agent_subscribes" {
+  for_each = {
+    commerce_events  = google_pubsub_subscription.commerce_events_to_signal_worker.name
+    business_signals = google_pubsub_subscription.business_signals_to_agent_runtime.name
+  }
+
+  project      = var.project_id
+  subscription = each.value
+  role         = "roles/pubsub.subscriber"
+  member       = local.pubsub_service_agent
+}
+
 # --- OIDC minting ------------------------------------------------------------
 
 # The Pub/Sub service agent must be able to mint OIDC tokens for the push SA.

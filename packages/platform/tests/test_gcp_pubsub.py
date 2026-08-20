@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 from margvia_platform.gcp.pubsub_bus import PubSubEventBus
@@ -70,13 +71,35 @@ def test_missing_project_raises(settings):
         PubSubEventBus(settings, publisher=FakePublisher())
 
 
-async def test_publisher_errors_propagate(gcp_settings):
-    """Unlike local delivery, a GCP publish failure is a real publisher error."""
+async def test_publisher_errors_are_logged_not_raised(gcp_settings, caplog):
+    """Port parity with the local bus: publishers never see delivery failures."""
 
     class ExplodingPublisher(FakePublisher):
         def publish(self, topic_path, data, **attributes):
             raise ConnectionError("pubsub unavailable")
 
     bus = PubSubEventBus(gcp_settings, publisher=ExplodingPublisher())
-    with pytest.raises(ConnectionError):
-        await bus.publish("commerce-events", {}, {})
+    with caplog.at_level(logging.ERROR, logger="margvia_platform.gcp.pubsub_bus"):
+        assert await bus.publish("commerce-events", {}, {}) is None
+    assert "publish to topic 'commerce-events' failed" in caplog.text
+
+
+async def test_future_result_errors_are_logged_not_raised(gcp_settings, caplog):
+    """A failed publish future (the real GCP failure mode) is swallowed too."""
+
+    class FailingFuture(FakeFuture):
+        def result(self, timeout: float | None = None) -> str:
+            raise RuntimeError("publish timed out")
+
+    class FailingFuturePublisher(FakePublisher):
+        def publish(self, topic_path, data, **attributes):
+            future = FailingFuture()
+            self.published.append((topic_path, data, attributes, future))
+            return future
+
+    publisher = FailingFuturePublisher()
+    bus = PubSubEventBus(gcp_settings, publisher=publisher)
+    with caplog.at_level(logging.ERROR, logger="margvia_platform.gcp.pubsub_bus"):
+        assert await bus.publish("commerce-events", {"event_id": "evt_1"}, {}) is None
+    assert len(publisher.published) == 1
+    assert "publish to topic 'commerce-events' failed" in caplog.text

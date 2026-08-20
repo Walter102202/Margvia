@@ -380,3 +380,51 @@ async def test_stockout_probability_metric_is_recomputed_deterministically(
     doc = await platform.store.get("verifications", VER_ID)
     assert doc["observed_value"] is not None
     assert doc["observed_value"] <= 0.40
+
+
+async def test_rollback_ledger_row_is_filed_under_the_requesting_run(
+    client: httpx.AsyncClient, platform: Platform, client_factory
+) -> None:
+    """PRD 27: per-run tool-call count matches the action-ledger records.
+
+    The verification run counts the compensating call on its own summary, so the
+    ledger row must carry the verification run's ``workflow_run_id`` — not the
+    planning run's, whose summary was finalized before the rollback existed.
+    """
+    action_id = await execute_price_action(client_factory, platform)
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform, action_ids=[action_id])
+    await patch_conversion(platform, 0.015)
+
+    result = await run_verification(client)
+    assert result["outcome"] == "HARMFUL"
+
+    # Every agent run's counter matches the ledger rows filed under it.
+    runs = await platform.store.query("agent_runs")
+    assert runs
+    for candidate in runs:
+        candidate_rows = await platform.store.query(
+            "actions", [("workflow_run_id", "==", candidate["workflow_run_id"])]
+        )
+        assert candidate["tool_call_count"] == len(candidate_rows), candidate[
+            "workflow_run_id"
+        ]
+
+    run = next(r for r in runs if "Rollback" in r["agents_visited"])
+    assert run["tool_call_count"] == 1
+    rows = await platform.store.query(
+        "actions", [("workflow_run_id", "==", run["workflow_run_id"])]
+    )
+    assert [row["tool"] for row in rows] == ["rollback_action"]
+
+    # The planning run keeps exactly the rows its own summary counted.
+    planning_rows = await platform.store.query(
+        "actions", [("workflow_run_id", "==", "run_original0001")]
+    )
+    assert [row["tool"] for row in planning_rows] == ["update_product_price"]
+
+    # Causality is untouched: the rollback still hangs off the original chain.
+    assert rows[0]["incident_id"] == VER_INCIDENT
+    assert rows[0]["plan_id"] == "plan_ver00000001"
+    assert rows[0]["correlation_id"] == "corr_ver00000001"
+    assert rows[0]["root_trigger_id"] == "evt_ver000000001"

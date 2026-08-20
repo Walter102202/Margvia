@@ -16,6 +16,7 @@ on deterministic virtual time with every deferred task drained (see
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -512,6 +513,33 @@ def test_dod_23_console_trace_complete(outcome: ScenarioResult) -> None:
 # --- weekly_autopilot: PRD section 5 demo success goals ----------------------------------------------
 
 
+def business_state(value):
+    """A ledger before/after state without any store-managed metadata field.
+
+    ``before_state``/``after_state`` are whole documents, so ``_version`` and
+    ``_updated_at`` alone make them differ on every successful write. Comparing
+    the metadata-free projection is what proves BUSINESS state moved.
+    """
+    if isinstance(value, dict):
+        return {
+            key: business_state(item)
+            for key, item in value.items()
+            if not str(key).startswith("_")
+        }
+    if isinstance(value, list):
+        return [business_state(item) for item in value]
+    return value
+
+
+def step_fingerprint(tool: str, parameters: dict) -> str:
+    """Identity of one tool call: the tool plus its normalized parameters."""
+    return f"{tool}:{json.dumps(parameters, sort_keys=True, default=str)}"
+
+
+def action_fingerprint(action: dict) -> str:
+    return step_fingerprint(str(action["tool"]), dict(action.get("parameters") or {}))
+
+
 def _weekly_final(weekly: ScenarioResult) -> dict:
     docs = [
         doc
@@ -557,6 +585,29 @@ def test_weekly_replans_at_least_once(weekly: ScenarioResult) -> None:
     assert replans >= weekly.expected["replans_min"] == 1
 
 
+def test_weekly_every_executed_action_changes_business_state(
+    weekly: ScenarioResult,
+) -> None:
+    """Every executed tool call moved real business state (PRD 25 point 14).
+
+    A call that rewrites the state already in place produces a ledger record, a
+    generated event and a verification while changing nothing a merchant could
+    see; only the store's ``_version``/``_updated_at`` bookkeeping differs. The
+    demo's "materially different action plans" claim is empty unless every
+    executed action survives that metadata-free comparison.
+    """
+    executed = [a for a in weekly.actions if a["tool"] != "rollback_action"]
+    assert executed
+    for action in executed:
+        assert action["status"] == "SUCCESS"
+        before = business_state(action["before_state"])
+        after = business_state(action["after_state"])
+        assert before != after, (
+            f"{action['action_id']} ({action['tool']}) changed no business state: "
+            f"{json.dumps(action['parameters'], sort_keys=True, default=str)}"
+        )
+
+
 def test_weekly_rolls_back_a_harmful_action(weekly: ScenarioResult) -> None:
     """>= 1 verification-driven rollback of an underperforming/harmful action."""
     harmful = [
@@ -578,6 +629,83 @@ def test_weekly_rolls_back_a_harmful_action(weekly: ScenarioResult) -> None:
         if incident["incident_id"] in incident_ids:
             assert incident["replan_count"] >= 1
             assert incident["status"] == "RESOLVED"
+
+
+def test_weekly_rollback_reverses_a_real_change_and_the_replan_differs(
+    weekly: ScenarioResult,
+) -> None:
+    """The PRD section 5 rollback goal, asserted on business state, not bookkeeping.
+
+    "Roll back or replace at least one underperforming action" is only met when
+    (a) the rolled-back action really changed the store, (b) the rollback really
+    put that change back, and (c) the replan proposes a DIFFERENT call — a
+    replan that re-issues the byte-identical tool call has replaced nothing.
+    """
+    actions_by_id = {a["action_id"]: a for a in weekly.actions}
+    harmful = [
+        v
+        for v in weekly.verifications
+        if v.get("outcome") == "HARMFUL" and v.get("incident_id")
+    ]
+    assert harmful, "a HARMFUL verification outcome occurred"
+
+    checked = 0
+    for verification in harmful:
+        incident_id = str(verification["incident_id"])
+        incident_actions = weekly.incident_actions(incident_id)
+        rollbacks = [
+            a
+            for a in incident_actions
+            if a["tool"] == "rollback_action"
+            and a["status"] == "SUCCESS"
+            and str((a.get("parameters") or {}).get("action_id"))
+            in set(verification.get("action_ids") or [])
+        ]
+        assert rollbacks, f"{incident_id}: the harmful action was rolled back"
+
+        rolled_back_prints: set[str] = set()
+        for rollback in rollbacks:
+            target = actions_by_id[str(rollback["parameters"]["action_id"])]
+            rolled_back_prints.add(action_fingerprint(target))
+
+            # (a) the rolled-back action was not a business no-op.
+            target_before = business_state(target["before_state"])
+            target_after = business_state(target["after_state"])
+            assert target_before != target_after, (
+                f"{target['action_id']} was rolled back but had changed nothing"
+            )
+
+            # (b) the rollback restored that document's pre-action business state.
+            restored = business_state(rollback["after_state"])
+            assert restored, "the rollback names the documents it restored"
+            reverted = business_state(rollback["before_state"])
+            assert reverted != restored, "the rollback itself changed business state"
+            for key, after_doc in restored.items():
+                assert after_doc == target_before, (
+                    f"rollback of {target['action_id']} did not restore {key} "
+                    "to its pre-action business state"
+                )
+
+            # (c) the replan executed a genuinely different call.
+            later = [
+                a
+                for a in incident_actions
+                if a["tool"] != "rollback_action"
+                and str(a.get("started_at")) >= str(rollback.get("started_at"))
+                and a["action_id"] != target["action_id"]
+            ]
+            assert later, (
+                f"{incident_id}: the rollback was followed by a replanned action"
+            )
+            for action in later:
+                assert action_fingerprint(action) not in rolled_back_prints, (
+                    f"{action['action_id']} re-executes the call just rolled back"
+                )
+                assert business_state(action["before_state"]) != business_state(
+                    action["after_state"]
+                ), f"{action['action_id']} (the replan) changed no business state"
+            checked += 1
+    assert checked >= weekly.expected["rollbacks_min"] == 1
 
 
 def test_weekly_margin_and_budget_hold(weekly: ScenarioResult) -> None:

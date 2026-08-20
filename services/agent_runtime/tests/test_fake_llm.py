@@ -161,6 +161,101 @@ def test_planner_derives_candidates_from_eligible_actions_only() -> None:
     assert any(not plan.steps for plan in output.plans), "NO_ACTION is included"
 
 
+def _conversion_drop_context(**overrides) -> dict:
+    context = {
+        "signal": {
+            "type": "conversion_drop_detected",
+            "entity_ids": ["demo_store"],
+            "evidence": {},
+        },
+        "eligible_actions": ["reorder_storefront", "set_featured_product"],
+        "catalog": [
+            {"product_id": "p_a", "sku": "SKU-A", "price": 10.0, "available": 90, "velocity": 1},
+            {"product_id": "p_b", "sku": "SKU-B", "price": 12.0, "available": 80, "velocity": 2},
+            {"product_id": "p_c", "sku": "SKU-C", "price": 14.0, "available": 70, "velocity": 3},
+            {"product_id": "p_d", "sku": "SKU-D", "price": 16.0, "available": 60, "velocity": 4},
+        ],
+        "conversion": {"rate": 0.03, "baseline": 0.05},
+        "storefront": {"featured_ids": [], "featured_product_id": None},
+        "include_no_action": True,
+        "constraints": {},
+    }
+    context.update(overrides)
+    return context
+
+
+def _steps(output: CandidatePlanSet) -> list[tuple[str, dict]]:
+    return [(step.tool, step.parameters) for plan in output.plans for step in plan.steps]
+
+
+def test_planner_never_proposes_a_step_that_would_change_nothing() -> None:
+    """A call whose target state is already in place is NO_ACTION, not a plan."""
+    context = _conversion_drop_context(
+        storefront={"featured_ids": ["p_a", "p_b", "p_c"], "featured_product_id": "p_a"}
+    )
+    output = CandidatePlanSet.model_validate(
+        generate_stage_output("ActionPlanner", context)
+    )
+    for tool, parameters in _steps(output):
+        if tool == "reorder_storefront":
+            assert parameters["featured_ids"] != ["p_a", "p_b", "p_c"]
+        if tool == "set_featured_product":
+            assert parameters["product_id"] != "p_a"
+    # The featured block that failed to convert is rotated out, never rewritten.
+    assert ("reorder_storefront", {"featured_ids": ["p_d"]}) in _steps(output)
+
+
+def test_planner_drops_a_no_op_review_reorder() -> None:
+    """The daily-review corrective is withheld when the layout is already that."""
+    context = {
+        "eligible_actions": ["reorder_storefront"],
+        "catalog": [
+            {"product_id": "p_a", "sku": "SKU-A", "price": 10.0, "available": 90, "velocity": 1},
+            {"product_id": "p_b", "sku": "SKU-B", "price": 12.0, "available": 80, "velocity": 2},
+        ],
+        "conversion": {"rate": 0.01, "baseline": 0.05},
+        "storefront": {"featured_ids": ["p_a", "p_b"], "featured_product_id": None},
+        "include_no_action": True,
+        "constraints": {},
+    }
+    output = CandidatePlanSet.model_validate(
+        generate_stage_output("ActionPlanner", context)
+    )
+    assert _steps(output) == [], "a reorder into the current order changes nothing"
+    # Without the current layout in context the same review DOES propose it.
+    blind = dict(context, storefront={})
+    proposed = CandidatePlanSet.model_validate(
+        generate_stage_output("ActionPlanner", blind)
+    )
+    assert ("reorder_storefront", {"featured_ids": ["p_a", "p_b"]}) in _steps(proposed)
+
+
+def test_planner_never_re_issues_a_rolled_back_step() -> None:
+    """A replan must differ from the call the verification just reversed."""
+    context = _conversion_drop_context()
+    baseline = CandidatePlanSet.model_validate(
+        generate_stage_output("ActionPlanner", context)
+    )
+    reorder = next(
+        parameters for tool, parameters in _steps(baseline) if tool == "reorder_storefront"
+    )
+    replan = CandidatePlanSet.model_validate(
+        generate_stage_output(
+            "ActionPlanner",
+            dict(
+                context,
+                rolled_back_steps=[
+                    {"tool": "reorder_storefront", "parameters": reorder}
+                ],
+            ),
+        )
+    )
+    steps = _steps(replan)
+    assert ("reorder_storefront", reorder) not in steps
+    assert steps, "a genuinely different alternative is still proposed"
+    assert {tool for tool, _ in steps} == {"set_featured_product"}
+
+
 def test_planner_includes_no_action_even_when_nothing_is_eligible() -> None:
     context = {
         "signal": {"type": "conversion_drop_detected", "entity_ids": [], "evidence": {}},

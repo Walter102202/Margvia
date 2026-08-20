@@ -544,7 +544,9 @@ class VerificationEngine:
             "rollback.execute", {"incident_id": incident.incident_id if incident else ""}
         ):
             for action_id in reversed(action_ids):
-                result = await self._run_engine.post_rollback(action_id, "verifier")
+                result = await self._run_engine.post_rollback(
+                    action_id, "verifier", recorder.workflow_run_id
+                )
                 recorder.record_tool_calls(1)
                 if result.get("status") == "FAILED":
                     recorder.record_error(f"rollback of {action_id} failed")

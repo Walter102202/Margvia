@@ -18,8 +18,11 @@ class CloudTasksQueue:
     """TaskQueue port backed by ``google.cloud.tasks_v2.CloudTasksAsyncClient``.
 
     Creates HTTP tasks with an OIDC token whose audience is the target URL
-    and a ``schedule_time`` of ``clock.now() + delay_seconds`` (Cloud Tasks
-    applies real time; ``time_scale`` acceleration is a local-mode concern).
+    and a ``schedule_time`` of ``clock.now() + delay_seconds /
+    settings.time_scale`` — the same Scenario Lab acceleration
+    :class:`margvia_platform.local.tasks.LocalTaskQueue` applies, so a demo
+    verification window (1-4 days) reaches its callback in both modes
+    (PRD section 25 items 18-21).
     ``service_account_email`` (threaded from
     ``Settings.tasks_service_account_email`` by ``build_platform``) names the
     service account the OIDC token is minted for; the Cloud Tasks API requires
@@ -52,6 +55,13 @@ class CloudTasksQueue:
         self._clock: Clock = clock
         self._service_account_email = service_account_email
 
+    def _scaled_delay(self, delay_seconds: float) -> float:
+        """Divide the requested delay by ``settings.time_scale`` (>1 accelerates)."""
+        scale = self._settings.time_scale
+        if scale <= 0:
+            return 0.0
+        return max(delay_seconds, 0.0) / scale
+
     async def enqueue(
         self,
         queue: str,
@@ -78,7 +88,8 @@ class CloudTasksQueue:
                 "body": json.dumps(payload, separators=(",", ":"), default=str).encode("utf-8"),
                 "oidc_token": oidc_token,
             },
-            "schedule_time": self._clock.now() + timedelta(seconds=max(delay_seconds, 0.0)),
+            "schedule_time": self._clock.now()
+            + timedelta(seconds=self._scaled_delay(delay_seconds)),
         }
         response = await self._client.create_task(request={"parent": parent, "task": task})
         return str(response.name)

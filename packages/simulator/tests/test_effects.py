@@ -244,6 +244,38 @@ def test_pause_campaign_saves_spend_and_loses_attributed_revenue(run_sim):
     assert result.expected_downside == approx(0.0)
 
 
+def test_pause_underperforming_campaign_is_never_revenue_positive(
+    run_sim, config_incremental_attribution, snapshot_underperforming_campaign
+):
+    """A campaign converting below the organic baseline forgoes nothing on pause.
+
+    The raw share here is ``1 - 0.03/0.01 = -2.0``; unclamped that fabricated
+    ``+2 x 490 = +980`` of horizon revenue out of a pure cost saving.
+    """
+    result = run_sim(
+        [("pause_campaign", {"campaign_id": "cmp_1"})],
+        sim_config=config_incremental_attribution,
+        sim_snapshot=snapshot_underperforming_campaign,
+    )
+    assert result.expected_incremental_revenue <= 0.0
+    assert result.expected_incremental_revenue == approx(0.0)
+    # The pause is still worth doing — through the spend it frees, not invented revenue.
+    assert result.expected_marketing_spend == approx(-294.0)
+
+
+def test_pause_incremental_campaign_forgoes_only_its_incremental_share(
+    run_sim, config_incremental_attribution, snapshot_incremental_campaign
+):
+    # share = 1 - 0.03/0.04 = 0.25 -> 0.25 x 70/day x 7 days = 122.5 forgone.
+    result = run_sim(
+        [("pause_campaign", {"campaign_id": "cmp_1"})],
+        sim_config=config_incremental_attribution,
+        sim_snapshot=snapshot_incremental_campaign,
+    )
+    assert result.expected_incremental_revenue == approx(-122.5)
+    assert result.expected_marketing_spend == approx(-294.0)
+
+
 def test_pause_campaign_twice_is_idempotent(run_sim):
     result = run_sim(
         [

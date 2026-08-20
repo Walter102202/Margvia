@@ -90,9 +90,9 @@ class EventBus(Protocol):
 class TaskQueue(Protocol):
     """Deferred HTTP task port (Cloud Tasks-equivalent).
 
-    The local adapter divides ``delay_seconds`` by ``settings.time_scale``
-    before sleeping; the Cloud Tasks adapter schedules at ``now + delay``.
-    Returns an adapter-specific task id.
+    Both adapters divide ``delay_seconds`` by ``settings.time_scale`` (the
+    Scenario Lab acceleration): the local one before sleeping, the Cloud Tasks
+    one when computing ``schedule_time``. Returns an adapter-specific task id.
     """
 
     async def enqueue(

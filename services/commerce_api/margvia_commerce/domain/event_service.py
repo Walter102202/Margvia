@@ -123,7 +123,8 @@ class OrderIn(EventEnvelopeIn):
 class InventoryAdjustmentIn(EventEnvelopeIn):
     sku: str = Field(min_length=1)
     delta: int
-    reason: str = "adjustment"
+    # Same public ingress: a short snake_case token, never free text (PRD 26).
+    reason: str = Field(default="adjustment", max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
 
 
 class InventoryInboundIn(EventEnvelopeIn):
@@ -152,7 +153,12 @@ class CheckoutIn(EventEnvelopeIn):
     session_id: str | None = None
     status: Literal["started", "completed", "abandoned"] = "started"
     cart_value: float = Field(default=0.0, ge=0)
-    abandon_reason: str | None = None
+    # Public, unauthenticated ingress (PRD 26): the reason becomes a Counter key
+    # in the checkout-friction detector evidence and travels into LLM context, so
+    # it is constrained to a short snake_case token here rather than free text.
+    abandon_reason: str | None = Field(
+        default=None, max_length=64, pattern=r"^[a-z][a-z0-9_]*$"
+    )
     order_id: str | None = None
 
 

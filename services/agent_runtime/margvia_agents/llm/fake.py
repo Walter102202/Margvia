@@ -331,6 +331,82 @@ def _top_by(context: dict[str, Any], field: str, *, exclude_skus: set[str] | Non
     return sorted(rows, key=lambda item: (-(item.get(field) or 0.0), str(item.get("sku"))))
 
 
+def _storefront(context: dict[str, Any]) -> dict[str, Any]:
+    return dict(context.get("storefront") or {})
+
+
+def _step_fingerprint(tool: Any, parameters: Any) -> str:
+    """Identity of one tool call.
+
+    Unset optional parameters are dropped so a proposal matches the ledger
+    record of the same call, where the typed parameter model has filled its
+    optional fields with ``None``.
+    """
+    if isinstance(parameters, Mapping):
+        parameters = {
+            key: value for key, value in parameters.items() if value is not None
+        }
+    return f"{tool}:{json.dumps(parameters, sort_keys=True, default=str)}"
+
+
+def _rolled_back_fingerprints(context: dict[str, Any]) -> set[str]:
+    """Fingerprints of the tool calls a verification already reversed."""
+    return {
+        _step_fingerprint(step.get("tool"), step.get("parameters"))
+        for step in context.get("rolled_back_steps") or []
+    }
+
+
+def _changes_nothing(step: dict[str, Any], context: dict[str, Any]) -> bool:
+    """True when the step's target state already equals the current state.
+
+    A tool call that writes back exactly what the store already holds produces
+    a ledger record, an event and a verification while changing no business
+    state at all — PRD 25 point 14 asks for a REAL sandbox change, so such a
+    candidate must never be proposed (NO_ACTION is the honest alternative).
+    Unknown current state is never treated as "no change".
+    """
+    tool = step.get("tool")
+    params = dict(step.get("parameters") or {})
+    storefront = _storefront(context)
+    if tool == "reorder_storefront":
+        current = storefront.get("featured_ids")
+        return current is not None and list(params.get("featured_ids") or []) == list(current)
+    if tool == "set_featured_product":
+        current = storefront.get("featured_product_id")
+        return current is not None and params.get("product_id") == current
+    if tool == "update_free_shipping_threshold":
+        current = storefront.get("free_shipping_threshold")
+        return isinstance(current, (int, float)) and float(
+            params.get("threshold", -1.0)
+        ) == float(current)
+    item = _by_sku(context).get(str(params.get("sku")))
+    if tool == "update_product_price" and item is not None and item.get("price") is not None:
+        return float(params.get("new_price", -1.0)) == float(item["price"])
+    if tool == "update_product_discount" and item is not None:
+        return float(params.get("discount_pct", -1.0)) == float(item.get("discount_pct") or 0.0)
+    if tool == "pause_campaign":
+        for campaign in context.get("campaigns") or []:
+            if str(campaign.get("campaign_id")) == str(params.get("campaign_id")):
+                return campaign.get("status") != "active"
+    if tool == "pause_bundle":
+        for bundle in context.get("bundles") or []:
+            if str(bundle.get("bundle_id")) == str(params.get("bundle_id")):
+                return not bundle.get("active")
+    return False
+
+
+def _is_material(plan: dict[str, Any], context: dict[str, Any], rolled_back: set[str]) -> bool:
+    """Keep only proposals that would change something and are not a re-issue."""
+    steps = plan.get("steps") or []
+    if not steps:  # explicit NO_ACTION / hold plans
+        return True
+    for step in steps:
+        if _step_fingerprint(step.get("tool"), step.get("parameters")) in rolled_back:
+            return False
+    return any(not _changes_nothing(step, context) for step in steps)
+
+
 def _entity_sku(context: dict[str, Any]) -> str | None:
     signal = context.get("signal") or {}
     catalog = _by_sku(context)
@@ -520,17 +596,25 @@ def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B00
         # fix instead of re-reading the burst that triggered the signal.
         verification = _verification("conversion_rate", "increase", threshold, "days", 1)
         top = [item for item in _top_by(context, "available") if item.get("product_id")]
-        if "reorder_storefront" in eligible and top:
+        # PRD 14.2 "Remove an underperforming featured offer": the block that was
+        # on display through the drop is the one that failed to convert, so the
+        # reorder rotates it out for the best-stocked products shoppers have not
+        # just been shown (and stays a real change instead of a rewrite of the
+        # ordering already in place).
+        featured_now = set(_storefront(context).get("featured_ids") or [])
+        fresh = [item for item in top if item["product_id"] not in featured_now] or top
+        if "reorder_storefront" in eligible and fresh:
             plans.append(
                 _plan(
                     "reorder-storefront",
-                    "Reordering the storefront around well-stocked movers restores "
-                    "conversion after the drop.",
+                    "Rotating the featured block out for well-stocked movers that "
+                    "shoppers have not just been shown restores conversion after "
+                    "the drop.",
                     [
                         {
                             "tool": "reorder_storefront",
                             "parameters": {
-                                "featured_ids": [item["product_id"] for item in top[:3]]
+                                "featured_ids": [item["product_id"] for item in fresh[:3]]
                             },
                         }
                     ],
@@ -856,6 +940,8 @@ def _plan_candidates(context: dict[str, Any]) -> dict[str, Any]:
         plans = _signal_plans(context)
     else:
         plans = _review_plans(context)
+    rolled_back = _rolled_back_fingerprints(context)
+    plans = [plan for plan in plans if _is_material(plan, context, rolled_back)]
     plans = plans[:3]
     include_no_action = bool(context.get("include_no_action", True))
     if include_no_action:

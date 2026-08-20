@@ -177,11 +177,12 @@ class SimulationConfig(_SimModel):
         default=False,
         description=(
             "When true, pausing a campaign forgoes only its INCREMENTAL revenue "
-            "share, 1 - baseline_conversion_rate / campaign_conversion_rate: "
-            "recipients of a campaign converting below the store baseline are "
-            "modeled as reverting to organic behavior, so pausing such a "
-            "campaign is revenue-positive. False keeps the naive model (the "
-            "full attributable revenue is lost)."
+            "share, clamp(1 - baseline_conversion_rate / campaign_conversion_rate, "
+            "0, 1): recipients of a campaign converting at or below the store "
+            "baseline are modeled as reverting to organic behavior, so pausing "
+            "such a campaign forgoes no revenue (it is never revenue-POSITIVE; "
+            "its saved spend is carried by expected_marketing_spend). False keeps "
+            "the naive model (the full attributable revenue is lost)."
         ),
     )
 
@@ -716,9 +717,12 @@ def _apply_pause_campaign(
         if conversion and baseline and conversion > 0:
             # Only the incremental share of the attributable revenue is truly
             # forgone; recipients revert to organic (baseline-rate) behavior.
-            # Negative for a campaign converting below the store baseline:
-            # pausing it is modeled as revenue-positive.
-            incremental_share = 1.0 - baseline / conversion
+            # Clamped to [0, 1]: a campaign converting at or below the organic
+            # baseline is simply not incremental, so pausing it forgoes nothing
+            # and can never be modeled as revenue-positive (PRD section 11 has
+            # no revenue upside for a pause; the saved spend is carried by
+            # ``expected_marketing_spend``).
+            incremental_share = min(1.0, max(0.0, 1.0 - baseline / conversion))
             forgone = revenue_per_day * incremental_share
             _note(
                 state,

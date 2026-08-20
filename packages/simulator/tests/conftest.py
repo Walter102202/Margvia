@@ -10,6 +10,8 @@ The fixture economy is chosen so every expected value is hand-computable:
 - Baseline horizon COGS   = (10x8 + 5x4 + 3x5) x 7 = 115 x 7 = 805.
 - Baseline daily orders = 3150 / 7 / 45 = 10; checkout completion 0.60; blended margin 0.60.
 - Campaign cmp_1: spend 84 over 48h -> 42/day; attributable revenue 140 -> 70/day.
+  No conversion rates, so incremental attribution never engages on the base
+  snapshot; ``snapshot_underperforming_campaign`` supplies them.
 """
 
 from collections.abc import Callable
@@ -71,6 +73,36 @@ def snapshot() -> BusinessSnapshot:
     )
 
 
+def _campaign(conversion: float, baseline: float) -> CampaignSnapshot:
+    """cmp_1 with the same money but explicit conversion rates."""
+    return CampaignSnapshot(
+        campaign_id="cmp_1",
+        spend=84.0,
+        attributable_revenue=140.0,
+        hours_active=48.0,
+        conversion_rate=conversion,
+        baseline_conversion_rate=baseline,
+    )
+
+
+@pytest.fixture
+def snapshot_underperforming_campaign(snapshot: BusinessSnapshot) -> BusinessSnapshot:
+    """cmp_1 converting at 0.01/recipient against a 0.03/session organic baseline.
+
+    The worker fills these two fields from structurally different denominators
+    (campaign conversions/recipients vs storefront orders/sessions), so the raw
+    ratio ``1 - 0.03/0.01`` is -2.0 — the case the incremental share is clamped
+    for. Nothing about it should make pausing look revenue-positive.
+    """
+    return snapshot.model_copy(update={"campaigns": {"cmp_1": _campaign(0.01, 0.03)}})
+
+
+@pytest.fixture
+def snapshot_incremental_campaign(snapshot: BusinessSnapshot) -> BusinessSnapshot:
+    """cmp_1 converting at 0.04 against a 0.03 baseline -> 0.25 incremental share."""
+    return snapshot.model_copy(update={"campaigns": {"cmp_1": _campaign(0.04, 0.03)}})
+
+
 @pytest.fixture
 def goal() -> GoalContract:
     start = datetime(2026, 8, 19, 0, 0, 0, tzinfo=UTC)
@@ -110,6 +142,12 @@ def config() -> SimulationConfig:
         product_id_to_sku={"prod_a": "sku_a"},
         current_free_shipping_threshold=75.0,
     )
+
+
+@pytest.fixture
+def config_incremental_attribution(config: SimulationConfig) -> SimulationConfig:
+    """Same economy with the incremental-attribution pause model switched on."""
+    return config.model_copy(update={"campaign_pause_incremental_attribution": True})
 
 
 @pytest.fixture
@@ -164,11 +202,12 @@ def run_sim(
         steps: list[tuple[str, dict[str, Any]]],
         *,
         sim_config: SimulationConfig | None = None,
+        sim_snapshot: BusinessSnapshot | None = None,
         seed: int = 42,
     ) -> SimulationResult:
         return simulate_plan(
             make_plan(steps),
-            snapshot,
+            sim_snapshot if sim_snapshot is not None else snapshot,
             goal,
             sim_config if sim_config is not None else config,
             seed=seed,

@@ -4,9 +4,11 @@ Preconditions (section 17 table "Valid rollback payload"): the referenced
 action exists, completed with status ``SUCCESS`` and carries a non-empty
 rollback payload (see :mod:`margvia_tools.compensation` for the payload shape).
 
-The tool re-writes the stored ``restore`` documents through the normal
-optimistic-concurrency ``put`` (a concurrent modification therefore fails the
-rollback with ``VERSION_CONFLICT`` instead of silently clobbering state). It
+The tool merges the stored ``restore`` fields back through the optimistic-
+concurrency ``patch``. The merge is field-scoped on purpose: a restore payload
+names only the fields the action itself changed, so state that legitimately
+moved on afterwards (accrued campaign ``spend``, for instance) survives the
+rollback instead of being clobbered by a stale whole-document snapshot. It
 is executed by :class:`margvia_tools.executor.ToolGateway` both for manual
 rollbacks (``rollback_action``) and for automatic plan compensation; each
 execution produces its own action-ledger record and span (PRD section 17
@@ -64,10 +66,13 @@ class RestoreResult:
 async def apply_restore_operations(
     store: DocumentStore, operations: list[dict[str, Any]]
 ) -> list[RestoreResult]:
-    """Write every ``restore`` document back, returning before/after per operation.
+    """Merge every ``restore`` payload back, returning before/after per operation.
 
-    Each write asserts the version read immediately before it, so a concurrent
-    change surfaces as :class:`margvia_platform.ports.VersionConflictError`.
+    ``patch`` (not ``put``) so fields absent from the payload keep their current
+    values; a restore payload is the inverse of what the action changed, not a
+    snapshot of the whole document. Each write asserts the version read
+    immediately before it, so a change racing this loop surfaces as
+    :class:`margvia_platform.ports.VersionConflictError`.
     """
     results: list[RestoreResult] = []
     for operation in operations:
@@ -75,7 +80,7 @@ async def apply_restore_operations(
         doc_id = str(operation["doc_id"])
         restore = dict(operation["restore"])
         current = await store.get(collection, doc_id)
-        version = await store.put(
+        version = await store.patch(
             collection, doc_id, restore, expected_version=doc_version(current)
         )
         after = await store.get(collection, doc_id) or restore

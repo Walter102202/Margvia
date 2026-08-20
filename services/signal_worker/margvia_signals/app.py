@@ -12,6 +12,11 @@ ingress + IAM is accepted instead), extracts the W3C
 trace context from the message attributes (PRD 19.6) and continues that trace
 around the deterministic ingestion pipeline. Observability failures never
 affect business behavior (PRD section 26).
+
+Status-code contract with Pub/Sub push: only 102/200/201/202/204 acknowledge a
+message; everything else is a nack that redelivers it. Permanently undecodable
+envelopes are therefore logged and answered with 204, and non-2xx is reserved
+for genuinely retryable failures.
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from margvia_events import RawEvent
 from margvia_obs import (
@@ -44,27 +49,34 @@ INTERNAL_HEADER = "X-Margvia-Internal"
 logger = logging.getLogger("margvia_signals.app")
 
 
+class UndecodableEnvelopeError(Exception):
+    """A push envelope no retry can ever make decodable (permanent failure)."""
+
+
 def decode_push_envelope(envelope: Any) -> tuple[RawEvent, dict[str, str]]:
     """Decode a Pub/Sub push envelope into the raw event and its attributes.
 
-    Malformed envelopes raise ``HTTPException(400)`` so bad messages are
-    acknowledged (never redelivered forever) while still surfacing the error.
+    Raises :class:`UndecodableEnvelopeError` for permanently malformed
+    envelopes. The caller turns that into ``204 No Content`` — Pub/Sub push
+    acknowledges only 102/200/201/202/204 and treats every other status as a
+    negative acknowledgement, so returning 400 here would redeliver the bad
+    message for the whole retention window instead of dropping it.
     """
     if not isinstance(envelope, dict) or not isinstance(envelope.get("message"), dict):
-        raise HTTPException(status_code=400, detail="not a Pub/Sub push envelope")
+        raise UndecodableEnvelopeError("not a Pub/Sub push envelope")
     message = envelope["message"]
     data = message.get("data")
     if not isinstance(data, str):
-        raise HTTPException(status_code=400, detail="push envelope has no message.data")
+        raise UndecodableEnvelopeError("push envelope has no message.data")
     try:
         decoded = base64.b64decode(data, validate=True)
     except (binascii.Error, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="message.data is not valid base64") from exc
+        raise UndecodableEnvelopeError("message.data is not valid base64") from exc
     try:
         event = RawEvent.model_validate_json(decoded)
     except ValidationError as exc:
-        raise HTTPException(
-            status_code=400, detail=f"message.data is not a valid RawEvent: {exc.error_count()} error(s)"
+        raise UndecodableEnvelopeError(
+            f"message.data is not a valid RawEvent: {exc.error_count()} error(s)"
         ) from exc
     attributes = message.get("attributes")
     if not isinstance(attributes, dict):
@@ -100,13 +112,22 @@ def create_app(platform: Platform | None = None) -> FastAPI:
             raise HTTPException(status_code=401, detail="missing or invalid internal token")
 
     @app.post("/internal/events/push")
-    async def events_push(request: Request) -> JSONResponse:
+    async def events_push(request: Request) -> Response:
         require_internal(request)
+        # Permanently undecodable deliveries are ACKNOWLEDGED (204) after being
+        # logged: Pub/Sub acks only 2xx, so any other status redelivers a
+        # message that can never succeed (PRD section 12.4, section 26
+        # Reliability). Non-2xx stays reserved for retryable failures.
         try:
             envelope = await request.json()
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="request body is not JSON") from exc
-        event, attributes = decode_push_envelope(envelope)
+        except ValueError:
+            logger.error("push envelope dropped: request body is not JSON")
+            return Response(status_code=204)
+        try:
+            event, attributes = decode_push_envelope(envelope)
+        except UndecodableEnvelopeError as exc:
+            logger.error("push envelope dropped: %s", exc)
+            return Response(status_code=204)
 
         # Continue the publisher's trace from the message attributes (PRD 19.6).
         token = otel_context.attach(attrs_extract(attributes))

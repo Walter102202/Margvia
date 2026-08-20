@@ -80,6 +80,11 @@ class StageCall:
     adk_invocation_id: str | None
     adk_event_id: str | None
     latency_ms: int
+    #: ``"<error_code>: <error_message>"`` when the provider flagged the response as
+    #: an error (safety/prompt block, no-content finish). Such a response is still
+    #: billed and still carries usage metadata, so it must be recorded before the
+    #: stage fails (PRD 24.5, 26 Observability).
+    error: str | None = None
 
 
 def template_hash(instruction: str) -> str:
@@ -149,7 +154,12 @@ class StageInvoker:
         return Runner(app_name=APP_NAME, agent=agent, session_service=self._session_service)
 
     async def call_once(self, spec: StageSpec, session_id: str, message: str) -> StageCall:
-        """One model turn for ``spec`` inside the shared session; returns the raw call."""
+        """One model turn for ``spec`` inside the shared session; returns the raw call.
+
+        A provider-flagged error response is returned (with its usage metadata) via
+        :attr:`StageCall.error` rather than raised, so the caller can persist the
+        billed call before failing the stage.
+        """
         runner = self._build_runner(spec)
         started = time.monotonic()
         final_text = ""
@@ -176,8 +186,6 @@ class StageInvoker:
                 if texts:
                     final_text = "".join(texts)
         latency_ms = int((time.monotonic() - started) * 1000)
-        if error is not None:
-            raise StageError(f"stage {spec.name} model error: {error}")
         return StageCall(
             text=final_text,
             usage_metadata=usage,
@@ -185,6 +193,7 @@ class StageInvoker:
             adk_invocation_id=invocation_id,
             adk_event_id=event_id,
             latency_ms=latency_ms,
+            error=error,
         )
 
     async def invoke(
@@ -208,6 +217,12 @@ class StageInvoker:
                 "llm.stage", {"stage": spec.name, "adk_session_id": session_id}
             ):
                 call = await self.call_once(spec, session_id, message)
+                if call.error is not None:
+                    # The provider billed this response (usage metadata is in hand),
+                    # so it gets a FAILED ModelCallSummary before the stage fails —
+                    # otherwise the spend is invisible to the run (PRD 24.5, 26).
+                    await recorder.record_model_call(spec, call, status="FAILED")
+                    raise StageError(f"stage {spec.name} model error: {call.error}")
                 try:
                     payload = extract_json_payload(call.text)
                     output = spec.output_schema.model_validate(payload)

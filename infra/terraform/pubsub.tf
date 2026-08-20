@@ -31,6 +31,33 @@ resource "google_pubsub_topic" "agent_run_events" {
   depends_on = [google_project_service.required]
 }
 
+# Terminal parking spot for messages the push handlers keep nacking. Without
+# it a single poison message is redelivered for the whole retention window
+# (7 days), and every business-signals redelivery starts a fresh bounded agent
+# run — unbounded model spend and repeated mutations (PRD section 26
+# Reliability). The subscriptions below bound that at 5 delivery attempts.
+resource "google_pubsub_topic" "dead_letter" {
+  project = var.project_id
+  name    = "margvia-dead-letter"
+
+  depends_on = [google_project_service.required]
+}
+
+# Operator visibility: the dead-lettered messages have to land somewhere
+# inspectable, otherwise forwarding them is a silent drop.
+resource "google_pubsub_subscription" "dead_letter_audit" {
+  project = var.project_id
+  name    = "margvia-dead-letter-audit"
+  topic   = google_pubsub_topic.dead_letter.id
+
+  ack_deadline_seconds       = 30
+  message_retention_duration = "604800s" # 7 days to triage a poison message
+
+  expiration_policy {
+    ttl = "" # never expire
+  }
+}
+
 resource "google_pubsub_subscription" "commerce_events_to_signal_worker" {
   project = var.project_id
   name    = "commerce-events-to-signal-worker"
@@ -54,6 +81,11 @@ resource "google_pubsub_subscription" "commerce_events_to_signal_worker" {
     maximum_backoff = "300s"
   }
 
+  dead_letter_policy {
+    dead_letter_topic     = google_pubsub_topic.dead_letter.id
+    max_delivery_attempts = 5
+  }
+
   expiration_policy {
     ttl = "" # never expire
   }
@@ -64,9 +96,11 @@ resource "google_pubsub_subscription" "business_signals_to_agent_runtime" {
   name    = "business-signals-to-agent-runtime"
   topic   = google_pubsub_topic.business_signals.id
 
-  # A bounded agent run targets < 30s (PRD section 26); 120s covers cold
-  # starts plus the run without triggering duplicate deliveries mid-run.
-  ack_deadline_seconds = 120
+  # A bounded agent run targets < 30s (PRD section 26), but the handler is
+  # allowed to take the full Cloud Run request timeout (run.tf: 300s). The ack
+  # deadline must be >= that, otherwise a slow-but-healthy run is redelivered
+  # WHILE the first delivery is still executing. 600s is the push maximum.
+  ack_deadline_seconds = 300
 
   push_config {
     push_endpoint = "${local.agent_runtime_url}/internal/agent-runs/push"
@@ -80,6 +114,11 @@ resource "google_pubsub_subscription" "business_signals_to_agent_runtime" {
   retry_policy {
     minimum_backoff = "30s"
     maximum_backoff = "600s"
+  }
+
+  dead_letter_policy {
+    dead_letter_topic     = google_pubsub_topic.dead_letter.id
+    max_delivery_attempts = 5
   }
 
   expiration_policy {

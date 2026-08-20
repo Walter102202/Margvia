@@ -9,6 +9,8 @@ here calls a model.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -87,6 +89,9 @@ class RunContext:
     campaigns: list[dict[str, Any]] = field(default_factory=list)
     storefront: dict[str, Any] = field(default_factory=dict)
     prior_actions: list[dict[str, Any]] = field(default_factory=list)
+    #: ``{"tool", "parameters"}`` of every action of THIS incident that a
+    #: verification already rolled back (PRD 9.5 replan input).
+    rolled_back_steps: list[dict[str, Any]] = field(default_factory=list)
     open_incident_count: int = 0
 
 
@@ -268,6 +273,12 @@ async def load_run_context(
         for doc in action_docs
     ]
 
+    # Steps this incident already rolled back: a replan that re-proposes the
+    # exact call a verification just reversed is not a replan (PRD 9.5).
+    rolled_back_steps = (
+        await _rolled_back_steps(store, incident.incident_id) if incident is not None else []
+    )
+
     return RunContext(
         goal=goal,
         snapshot=snapshot,
@@ -282,8 +293,32 @@ async def load_run_context(
         campaigns=campaigns,
         storefront=storefront,
         prior_actions=prior_actions,
+        rolled_back_steps=rolled_back_steps,
         open_incident_count=len(open_incidents),
     )
+
+
+async def _rolled_back_steps(store: Any, incident_id: str) -> list[dict[str, Any]]:
+    """Tool calls of ``incident_id`` that a rollback already reversed.
+
+    A ``rollback_action`` ledger record names the action it reversed in its
+    ``parameters.action_id``; the reversed action's own ``tool``/``parameters``
+    are what the planner must not simply re-issue after a HARMFUL verification.
+    """
+    docs = await store.query(ACTIONS, [("incident_id", "==", incident_id)])
+    by_id = {str(doc.get("action_id")): doc for doc in docs}
+    steps: list[dict[str, Any]] = []
+    for doc in docs:
+        if doc.get("tool") != "rollback_action" or doc.get("status") != "SUCCESS":
+            continue
+        target_id = str((doc.get("parameters") or {}).get("action_id") or "")
+        target = by_id.get(target_id) or await store.get(ACTIONS, target_id)
+        if target is None:
+            continue
+        steps.append(
+            {"tool": target.get("tool"), "parameters": dict(target.get("parameters") or {})}
+        )
+    return steps
 
 
 # --- per-stage structured context builders (JSON-serializable) --------------------------------
@@ -304,6 +339,119 @@ def _goal_context(ctx: RunContext) -> dict[str, Any]:
     }
 
 
+#: Evidence keys whose value must be a number, a boolean or ``None``.
+_EVIDENCE_NUMERIC_KEYS: frozenset[str] = frozenset(
+    {
+        "activation_buffer_pct",
+        "adjusted_daily_forecast",
+        "age_days",
+        "attributable_revenue",
+        "available_inventory",
+        "baseline_completion_rate",
+        "baseline_conversion_rate",
+        "capital_at_risk",
+        "checkout_starts",
+        "completed",
+        "completion_drop_points",
+        "completion_rate",
+        "confidence",
+        "constraint_at_risk",
+        "conversion_rate",
+        "conversion_relative_drop",
+        "conversions",
+        "days_of_supply",
+        "days_of_supply_a",
+        "days_of_supply_b",
+        "dominant_reason_share",
+        "estimated_lost_revenue",
+        "estimated_revenue_at_risk",
+        "excess_units",
+        "feasible_discount_pct",
+        "forecast_demand_until_goal_end",
+        "hours_active",
+        "incremental_profit",
+        "inventory_age_days",
+        "lift",
+        "margin_after_discount",
+        "margin_shortfall_pct",
+        "minimum_gross_margin_pct",
+        "orders",
+        "orders_with_both",
+        "projected_gross_margin_pct",
+        "projected_spend_next_window",
+        "projected_weekly_revenue",
+        "recipients",
+        "relative_drop",
+        "resolve_threshold",
+        "sessions",
+        "spend",
+        "stockout_probability",
+        "support",
+        "top_abandon_reason_share",
+        "total_orders",
+    }
+)
+
+#: Evidence keys whose value is an identifier-like token (or ``None``).
+_EVIDENCE_TOKEN_KEYS: frozenset[str] = frozenset(
+    {
+        "campaign_id",
+        "dominant_abandon_reason",
+        "projected_stockout_date",
+        "sku",
+        "sku_a",
+        "sku_b",
+        "top_abandon_reason",
+    }
+)
+
+#: Evidence keys holding a ``{token: count}`` tally.
+_EVIDENCE_TALLY_KEYS: frozenset[str] = frozenset({"abandon_reasons"})
+
+#: Identifier-like token accepted inside projected evidence.
+_EVIDENCE_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,63}$")
+
+
+def _numeric_or_none(value: Any) -> Any | None:
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return None
+
+
+def _token_or_none(value: Any) -> str | None:
+    if isinstance(value, str) and _EVIDENCE_TOKEN_RE.match(value):
+        return value
+    return None
+
+
+def project_evidence(evidence: Mapping[str, Any]) -> dict[str, Any]:
+    """Project detector evidence onto the keys/value shapes agents may see.
+
+    Signal evidence is derived from the public, unauthenticated commerce
+    endpoints, and it is embedded verbatim in the JSON context block handed to
+    the LLM stages. Passing it through unfiltered lets any caller write prompt
+    text (PRD 26 security / PRD 31 prompt injection). Unknown keys are dropped,
+    numeric keys must carry numbers, and every string is restricted to a short
+    identifier-like token — free text can never reach a prompt through this path.
+    """
+    projected: dict[str, Any] = {}
+    for key, value in evidence.items():
+        if key in _EVIDENCE_NUMERIC_KEYS:
+            projected[key] = _numeric_or_none(value)
+        elif key in _EVIDENCE_TOKEN_KEYS:
+            projected[key] = _token_or_none(value)
+        elif key in _EVIDENCE_TALLY_KEYS and isinstance(value, Mapping):
+            projected[key] = {
+                token: count
+                for token, count in (
+                    (_token_or_none(name), _numeric_or_none(tally))
+                    for name, tally in value.items()
+                )
+                if token is not None and count is not None
+            }
+    return projected
+
+
 def _signal_context(ctx: RunContext) -> dict[str, Any] | None:
     if ctx.signal is None:
         return None
@@ -313,7 +461,7 @@ def _signal_context(ctx: RunContext) -> dict[str, Any] | None:
         "type": signal.type,
         "severity": signal.severity.value,
         "entity_ids": list(signal.entity_ids),
-        "evidence": dict(signal.evidence),
+        "evidence": project_evidence(signal.evidence),
         "goal_impact": dict(signal.goal_impact),
         "eligible_actions": list(signal.eligible_actions),
         "materiality_score": signal.materiality_score,
@@ -381,9 +529,14 @@ def planner_context(
         "catalog": ctx.catalog,
         "bundles": ctx.bundles,
         "campaigns": ctx.campaigns,
+        # Current storefront state, so the planner can tell a real change from a
+        # call that would leave the storefront exactly as it already is.
         "storefront": {
-            "free_shipping_threshold": ctx.storefront.get("free_shipping_threshold")
+            "free_shipping_threshold": ctx.storefront.get("free_shipping_threshold"),
+            "featured_ids": list(ctx.storefront.get("featured_ids") or []),
+            "featured_product_id": ctx.storefront.get("featured_product_id"),
         },
+        "rolled_back_steps": ctx.rolled_back_steps,
         "conversion": {
             "rate": ctx.snapshot.conversion.conversion_rate,
             "baseline": ctx.snapshot.conversion.baseline_conversion_rate,

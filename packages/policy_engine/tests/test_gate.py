@@ -62,67 +62,84 @@ class TestBudgetRule:
         _assert_single_failure(result, BUDGET_EXCEEDED, limit=120.0, observed=120.01)
 
 
+def _price_plan(make_plan, **parameters):
+    return make_plan(
+        [{"step": 1, "tool": "update_product_price", "parameters": parameters}]
+    )
+
+
 class TestPriceChangeRule:
-    def test_pct_change_at_limit_passes(self, run_gate, make_plan):
-        plan = make_plan(
-            [
-                {
-                    "step": 1,
-                    "tool": "update_product_price",
-                    "parameters": {"sku": "sku_A", "price_pct_change": -0.08},
-                }
-            ]
-        )
+    """Rule 3a is measured against the STORE's price (``current_prices``).
+
+    ``sku_A`` really costs $100.00 in every case below.
+    """
+
+    def test_change_at_limit_passes(self, run_gate, make_plan):
+        plan = _price_plan(make_plan, sku="sku_A", new_price=108.0)
         assert run_gate(plan=plan).allowed is True
 
-    def test_pct_change_above_limit_fails(self, run_gate, make_plan):
-        plan = make_plan(
-            [
-                {
-                    "step": 1,
-                    "tool": "update_product_price",
-                    "parameters": {"sku": "sku_A", "price_pct_change": -0.0801},
-                }
-            ]
-        )
+    def test_change_above_limit_fails(self, run_gate, make_plan):
+        plan = _price_plan(make_plan, sku="sku_A", new_price=110.0)
         result = run_gate(plan=plan)
         assert result.reason_codes == [PRICE_CHANGE_LIMIT]
         entry = result.evaluated_values[PRICE_CHANGE_LIMIT]
         assert entry["limit"] == 0.08
-        assert entry["observed"] == pytest.approx(0.0801)
+        assert entry["observed"] == pytest.approx(0.10)
 
-    def test_change_derived_from_old_and_new_price_passes_at_limit(self, run_gate, make_plan):
-        plan = make_plan(
-            [
-                {
-                    "step": 1,
-                    "tool": "update_product_price",
-                    "parameters": {"sku": "sku_A", "old_price": 100.0, "new_price": 108.0},
-                }
-            ]
-        )
-        assert run_gate(plan=plan).allowed is True
-
-    def test_change_derived_from_old_and_new_price_fails_above_limit(self, run_gate, make_plan):
-        plan = make_plan(
-            [
-                {
-                    "step": 1,
-                    "tool": "update_product_price",
-                    "parameters": {"sku": "sku_A", "old_price": 100.0, "new_price": 110.0},
-                }
-            ]
-        )
+    def test_cut_below_limit_fails(self, run_gate, make_plan):
+        plan = _price_plan(make_plan, sku="sku_A", new_price=91.99)
         result = run_gate(plan=plan)
         assert result.reason_codes == [PRICE_CHANGE_LIMIT]
-        assert result.evaluated_values[PRICE_CHANGE_LIMIT]["observed"] == pytest.approx(0.10)
+        assert result.evaluated_values[PRICE_CHANGE_LIMIT]["observed"] == pytest.approx(0.0801)
 
-    def test_unmeasurable_price_change_fails_closed(self, run_gate, make_plan):
-        plan = make_plan(
-            [{"step": 1, "tool": "update_product_price", "parameters": {"sku": "sku_A"}}]
-        )
+    def test_planner_supplied_old_price_cannot_shrink_the_observed_change(
+        self, run_gate, make_plan
+    ):
+        """A fabricated ``old_price`` must not defeat the limit (PRD 7.4).
+
+        ``old_price`` is model-authored and stripped before execution, so the
+        gate ignores it: the real move is $100 -> $12, an 88% cut.
+        """
+        plan = _price_plan(make_plan, sku="sku_A", old_price=13.0, new_price=12.0)
+        result = run_gate(plan=plan)
+        assert result.reason_codes == [PRICE_CHANGE_LIMIT]
+        assert result.evaluated_values[PRICE_CHANGE_LIMIT]["observed"] == pytest.approx(0.88)
+
+    def test_planner_supplied_pct_change_cannot_defeat_the_limit(self, run_gate, make_plan):
+        """``price_pct_change`` is not a real tool parameter and is never trusted."""
+        plan = _price_plan(make_plan, sku="sku_A", price_pct_change=0.01, new_price=12.0)
+        result = run_gate(plan=plan)
+        assert result.reason_codes == [PRICE_CHANGE_LIMIT]
+        assert result.evaluated_values[PRICE_CHANGE_LIMIT]["observed"] == pytest.approx(0.88)
+
+    def test_truthful_old_price_does_not_change_the_verdict(self, run_gate, make_plan):
+        honest = _price_plan(make_plan, sku="sku_A", old_price=100.0, new_price=108.0)
+        assert run_gate(plan=honest).allowed is True
+
+    def test_sku_missing_from_the_catalog_fails_closed(self, run_gate, make_plan):
+        plan = _price_plan(make_plan, sku="sku_UNKNOWN", old_price=100.0, new_price=101.0)
         result = run_gate(plan=plan)
         _assert_single_failure(result, PRICE_CHANGE_LIMIT, limit=0.08, observed=None)
+
+    def test_missing_sku_fails_closed(self, run_gate, make_plan):
+        plan = _price_plan(make_plan, new_price=101.0)
+        result = run_gate(plan=plan)
+        _assert_single_failure(result, PRICE_CHANGE_LIMIT, limit=0.08, observed=None)
+
+    def test_unmeasurable_price_change_fails_closed(self, run_gate, make_plan):
+        plan = _price_plan(make_plan, sku="sku_A")
+        result = run_gate(plan=plan)
+        _assert_single_failure(result, PRICE_CHANGE_LIMIT, limit=0.08, observed=None)
+
+    def test_without_a_catalog_the_declared_old_price_is_the_reference(
+        self, run_gate, make_plan
+    ):
+        """Offline fixtures (no store) fall back to the step's declared state."""
+        plan = _price_plan(make_plan, sku="sku_A", old_price=50.0, new_price=55.0)
+        result = run_gate(plan=plan, current_prices=None)
+        assert result.reason_codes == [PRICE_CHANGE_LIMIT]
+        assert result.evaluated_values[PRICE_CHANGE_LIMIT]["observed"] == pytest.approx(0.10)
+        assert run_gate(plan=plan).reason_codes == [PRICE_CHANGE_LIMIT]  # catalog: 100 -> 55
 
 
 class TestDiscountRule:
@@ -166,6 +183,87 @@ class TestStockoutRule:
     def test_probability_above_maximum_fails(self, run_gate, make_sim):
         result = run_gate(sim=make_sim(stockout_probability=0.1001))
         _assert_single_failure(result, STOCKOUT_RISK_LIMIT, limit=0.10, observed=0.1001)
+
+    def test_new_breach_on_a_second_sku_fails_under_a_worse_pre_existing_max(
+        self, run_gate, make_sim
+    ):
+        """The store-wide max hides a NEW breach the plan creates on another SKU.
+
+        sku_A is already the worst SKU at 0.90 and the plan slightly improves it,
+        so the store-wide max never rises; meanwhile the plan drives sku_B from
+        0.02 to 0.85. The old store-wide comparison emitted no reason code.
+        """
+        sim = make_sim(
+            stockout_probability=0.89,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.90},
+                "stockout_by_sku": {"sku_A": 0.89, "sku_B": 0.85},
+                "baseline_stockout_by_sku": {"sku_A": 0.90, "sku_B": 0.02},
+            },
+        )
+        _assert_single_failure(
+            run_gate(sim=sim), STOCKOUT_RISK_LIMIT, limit=0.10, observed=0.85
+        )
+
+    def test_worsening_an_already_breaching_sku_fails(self, run_gate, make_sim):
+        sim = make_sim(
+            stockout_probability=0.82,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.78},
+                "stockout_by_sku": {"sku_A": 0.82, "sku_B": 0.02},
+                "baseline_stockout_by_sku": {"sku_A": 0.78, "sku_B": 0.02},
+            },
+        )
+        _assert_single_failure(
+            run_gate(sim=sim), STOCKOUT_RISK_LIMIT, limit=0.10, observed=0.82
+        )
+
+    def test_mitigating_an_already_breaching_sku_passes(self, run_gate, make_sim):
+        """PRD 14.1 feasibility: a real mitigation of an over-limit SKU stays selectable."""
+        sim = make_sim(
+            stockout_probability=0.61,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.78},
+                "stockout_by_sku": {"sku_A": 0.61, "sku_B": 0.02},
+                "baseline_stockout_by_sku": {"sku_A": 0.78, "sku_B": 0.02},
+            },
+        )
+        assert run_gate(sim=sim).allowed is True
+
+    def test_per_sku_diagnostics_below_the_limit_pass(self, run_gate, make_sim):
+        sim = make_sim(
+            stockout_probability=0.09,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.09},
+                "stockout_by_sku": {"sku_A": 0.09, "sku_B": 0.01},
+                "baseline_stockout_by_sku": {"sku_A": 0.09, "sku_B": 0.01},
+            },
+        )
+        assert run_gate(sim=sim).allowed is True
+
+    def test_missing_baseline_diagnostic_fails_closed(self, run_gate, make_sim):
+        """No baseline for a SKU means baseline 0.0 — the plain PRD 16.3 rule."""
+        sim = make_sim(
+            stockout_probability=0.55,
+            constraint_results={"stockout_by_sku": {"sku_A": 0.55}},
+        )
+        _assert_single_failure(
+            run_gate(sim=sim), STOCKOUT_RISK_LIMIT, limit=0.10, observed=0.55
+        )
+
+    def test_no_action_plan_is_never_rejected_for_standing_risk(
+        self, run_gate, make_sim, make_plan
+    ):
+        """A plan with no steps takes no action, so there is no post-action state."""
+        sim = make_sim(
+            stockout_probability=0.78,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.78},
+                "stockout_by_sku": {"sku_A": 0.78},
+                "baseline_stockout_by_sku": {"sku_A": 0.78},
+            },
+        )
+        assert run_gate(plan=make_plan([]), sim=sim).allowed is True
 
 
 class TestDownsideRule:

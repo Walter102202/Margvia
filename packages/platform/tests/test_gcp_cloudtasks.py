@@ -108,15 +108,39 @@ async def test_oidc_token_omits_service_account_email_when_not_configured(
     }
 
 
-async def test_schedule_time_is_now_plus_delay_without_time_scale(
-    gcp_settings, fake_client, fixed_clock
+async def test_schedule_time_is_now_plus_delay_at_unit_time_scale(
+    queue, fake_client, fixed_clock
 ):
-    """Cloud Tasks runs in real time: time_scale must NOT divide the delay."""
-    accelerated = gcp_settings.model_copy(update={"time_scale": 100.0})
-    queue = CloudTasksQueue(accelerated, client=fake_client, clock=fixed_clock)
+    """time_scale 1.0 (the default) schedules at the real requested delay."""
     await queue.enqueue("verification-tasks", "https://x.example/run", {}, 600.0, {})
     schedule_time = fake_client.requests[0]["task"]["schedule_time"]
     assert schedule_time == fixed_clock.at + timedelta(seconds=600)
+
+
+async def test_time_scale_divides_delay(gcp_settings, fake_client, fixed_clock):
+    """Scenario Lab parity with LocalTaskQueue: a 4-day window must compress.
+
+    Without this, PRD section 25 items 18-21 (verification -> outcome ->
+    terminal incident state) are unobservable on the deployed stack.
+    """
+    accelerated = gcp_settings.model_copy(update={"time_scale": 4000.0})
+    queue = CloudTasksQueue(accelerated, client=fake_client, clock=fixed_clock)
+    await queue.enqueue("verification-tasks", "https://x.example/run", {}, 345_600.0, {})
+    schedule_time = fake_client.requests[0]["task"]["schedule_time"]
+    assert schedule_time == fixed_clock.at + timedelta(seconds=86.4)
+
+
+async def test_non_positive_time_scale_schedules_immediately(
+    gcp_settings, fake_client, fixed_clock
+):
+    """Mirrors LocalTaskQueue._scaled_delay: scale <= 0 means "no delay"."""
+    queue = CloudTasksQueue(
+        gcp_settings.model_copy(update={"time_scale": 0.0}),
+        client=fake_client,
+        clock=fixed_clock,
+    )
+    await queue.enqueue("verification-tasks", "https://x.example/run", {}, 600.0, {})
+    assert fake_client.requests[0]["task"]["schedule_time"] == fixed_clock.at
 
 
 async def test_negative_delay_clamps_to_now(queue, fake_client, fixed_clock):

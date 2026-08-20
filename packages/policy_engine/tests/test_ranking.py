@@ -50,6 +50,55 @@ class TestScoreArithmetic:
         assert ranking.ordered[0].operational_action_cost == 0.0
         assert ranking.ordered[0].risk_adjusted_score == pytest.approx(85.0)
 
+    def test_committed_marketing_spend_is_charged_against_the_score(self, make_plan, make_sim):
+        # 310 x 0.82 - 0.5 x 70 - 1.0 x 200 - 5 x 3 = 254.2 - 35 - 200 - 15 = 4.2
+        plan = make_plan()  # 3 steps
+        sim = make_sim(
+            expected_incremental_revenue=310.0,
+            confidence=0.82,
+            expected_downside=70.0,
+            expected_marketing_spend=200.0,
+        )
+        ranking = rank_plans([(plan, sim, _allowed(plan.plan_id))])
+        assert ranking.ordered[0].risk_adjusted_score == pytest.approx(4.2)
+
+    def test_saved_marketing_spend_can_carry_a_pure_cost_saving_plan(self, make_plan, make_sim):
+        """Pausing a non-incremental campaign: no revenue, only freed budget.
+
+        ``expected_marketing_spend`` is negative when a plan frees budget, so
+        subtracting it credits the saving. Without that term the score is
+        ``0 x 0.60 - 0 - 5 = -5`` and the plan can never be selected.
+        """
+        plan = make_plan(
+            [{"step": 1, "tool": "pause_campaign", "parameters": {"campaign_id": "cmp_1"}}]
+        )
+        sim = make_sim(
+            expected_incremental_revenue=0.0,
+            confidence=0.60,
+            expected_downside=0.0,
+            expected_marketing_spend=-767.34,
+        )
+        ranking = rank_plans([(plan, sim, _allowed(plan.plan_id))])
+        assert ranking.ordered[0].risk_adjusted_score == pytest.approx(762.34)
+        assert ranking.selected is plan
+
+    def test_spend_saving_weight_is_configurable(self, make_plan, make_sim):
+        # 0 x 0.60 - 0 - 0.0 x -767.34 - 5 x 1 = -5.0 -> NO_ACTION
+        plan = make_plan(
+            [{"step": 1, "tool": "pause_campaign", "parameters": {"campaign_id": "cmp_1"}}]
+        )
+        sim = make_sim(
+            expected_incremental_revenue=0.0,
+            confidence=0.60,
+            expected_downside=0.0,
+            expected_marketing_spend=-767.34,
+        )
+        ranking = rank_plans(
+            [(plan, sim, _allowed(plan.plan_id))], spend_saving_weight=0.0
+        )
+        assert ranking.ordered[0].risk_adjusted_score == pytest.approx(-5.0)
+        assert ranking.selected is None
+
     def test_custom_coefficients(self, make_plan, make_sim):
         # 100 x 0.5 - 1.0 x 30 - 0 x 3 = 20.0
         plan = make_plan()

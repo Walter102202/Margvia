@@ -32,8 +32,12 @@ def make_plan(steps: list[PlanStep]) -> CandidatePlan:
     )
 
 
-class FailNthPut:
-    """Store wrapper raising VersionConflictError on the Nth put to one collection."""
+class FailNthWrite:
+    """Store wrapper raising VersionConflictError on the Nth write to one collection.
+
+    Both ``put`` and ``patch`` count: tools apply their mutation with ``put``
+    while compensation merges the restore payload back with ``patch``.
+    """
 
     def __init__(self, inner, collection: str, fail_on: int) -> None:
         self._inner = inner
@@ -44,13 +48,22 @@ class FailNthPut:
     def __getattr__(self, name):
         return getattr(self._inner, name)
 
-    async def put(self, collection, doc_id, data, *, expected_version=None):
+    def _check(self, collection: str, doc_id: str) -> None:
         if collection == self._collection:
             self._count += 1
             if self._count == self._fail_on:
                 raise VersionConflictError(f"synthetic conflict on {collection}/{doc_id}")
+
+    async def put(self, collection, doc_id, data, *, expected_version=None):
+        self._check(collection, doc_id)
         return await self._inner.put(
             collection, doc_id, data, expected_version=expected_version
+        )
+
+    async def patch(self, collection, doc_id, fields, *, expected_version=None):
+        self._check(collection, doc_id)
+        return await self._inner.patch(
+            collection, doc_id, fields, expected_version=expected_version
         )
 
 
@@ -119,8 +132,8 @@ async def test_step_two_failure_compensates_step_one(gateway, platform):
 async def test_compensation_failure_yields_failed_partial(platform, settings, bus):
     from margvia_tools.executor import ToolGateway
 
-    # products puts: 1 = step-1 update, 2 = compensation restore -> fail the restore
-    platform.store = FailNthPut(platform.store, "products", 2)
+    # products writes: 1 = step-1 update (put), 2 = compensation restore (patch)
+    platform.store = FailNthWrite(platform.store, "products", 2)
     gateway = ToolGateway(platform, "test-0.1.0")
 
     plan = make_plan(

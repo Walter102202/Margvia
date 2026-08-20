@@ -424,7 +424,9 @@ def build_commerce_stub(platform: Platform) -> FastAPI:
             return JSONResponse(status_code=401, content={"error": "unauthorized"})
         body = await request.json()
         result = await gateway.rollback_action(
-            body["action_id"], requested_by=body["requested_by"]
+            body["action_id"],
+            requested_by=body["requested_by"],
+            workflow_run_id=body.get("workflow_run_id"),
         )
         return JSONResponse(status_code=200, content=dataclasses.asdict(result))
 

@@ -89,8 +89,22 @@ class PlannedStep(StageOutput):
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
+#: The metrics ``verifier.read_metric`` can observe deterministically. Anything
+#: else would read as ``None`` -> INCONCLUSIVE twice -> a FAILED incident, so an
+#: unsupported name must fail schema validation into the PRD 15.3 repair retry.
+VerificationMetric = Literal[
+    "conversion_rate",
+    "checkout_completion_rate",
+    "gross_margin_pct",
+    "net_revenue",
+    "campaign_incremental_profit",
+    "stockout_probability",
+    "days_of_supply",
+]
+
+
 class PlannedVerification(StageOutput):
-    primary_metric: str
+    primary_metric: VerificationMetric
     expected_direction: Literal["increase", "decrease"]
     success_threshold: float
     window_type: Literal["hours", "days", "sessions", "orders"]

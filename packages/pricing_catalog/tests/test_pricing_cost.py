@@ -18,15 +18,17 @@ FULL_USAGE = UsageBreakdown(
     cached_content_tokens=400_000,
     tool_use_prompt_tokens=100_000,
     thought_tokens=40_000,
-    total_tokens=1_740_000,
+    total_tokens=1_340_000,  # genai total = prompt + candidates + tool_use + thoughts
 )
 
-# Hand-computed against the seeded demo prices:
-# v1: 1.0M*0.30 + 0.2M*2.50 + 0.4M*0.075 + 0.1M*0.30 + 0.04M*2.50 (all per 1M)
-#   = 0.30 + 0.50 + 0.03 + 0.03 + 0.10 = 0.96
-# v2: 0.35 + 0.55 + 0.036 + 0.035 + 0.11 = 1.081
-EXPECTED_V1 = Decimal("0.96")
-EXPECTED_V2 = Decimal("1.081")
+# Hand-computed against the seeded demo prices. ``prompt_tokens`` already contains
+# the 0.4M cached tokens (genai contract), so only the 0.6M non-cached remainder is
+# billed at the prompt rate; the cached tokens are billed once, at the cached rate.
+# v1: 0.6M*0.30 + 0.2M*2.50 + 0.4M*0.075 + 0.1M*0.30 + 0.04M*2.50 (all per 1M)
+#   = 0.18 + 0.50 + 0.03 + 0.03 + 0.10 = 0.84
+# v2: 0.21 + 0.55 + 0.036 + 0.035 + 0.11 = 0.941
+EXPECTED_V1 = Decimal("0.84")
+EXPECTED_V2 = Decimal("0.941")
 
 
 @pytest.fixture(scope="module")
@@ -60,6 +62,27 @@ class TestOkPath:
         result = estimate_cost(usage, MODEL, AT_V1, catalog)
         # 1 * 0.075 / 1M = 0.000000075 — nine decimal places, exact.
         assert result.estimated_cost_usd == Decimal("0.000000075")
+
+    def test_cached_tokens_are_not_billed_twice(self, catalog: PricingCatalog):
+        """PRD §24.7: cached tokens are inside prompt_tokens, so bill the remainder.
+
+        A naive additive formula would charge 1.0M*0.30 + 0.4M*0.075 = 0.33.
+        """
+        usage = UsageBreakdown(prompt_tokens=1_000_000, cached_content_tokens=400_000)
+        result = estimate_cost(usage, MODEL, AT_V1, catalog)
+        # (1.0M - 0.4M)*0.30/1M + 0.4M*0.075/1M = 0.18 + 0.03 = 0.21
+        assert result.status == "OK"
+        assert result.estimated_cost_usd == Decimal("0.21")
+
+    def test_cached_exceeding_prompt_clamps_billable_prompt_to_zero(
+        self, catalog: PricingCatalog
+    ):
+        """A provider inconsistency must never produce a negative prompt charge."""
+        usage = UsageBreakdown(prompt_tokens=100_000, cached_content_tokens=400_000)
+        result = estimate_cost(usage, MODEL, AT_V1, catalog)
+        # billable prompt clamps to 0; only 0.4M*0.075/1M = 0.03 is charged.
+        assert result.status == "OK"
+        assert result.estimated_cost_usd == Decimal("0.03")
 
     def test_zero_tokens_is_available_usage_with_zero_cost(self, catalog: PricingCatalog):
         usage = UsageBreakdown(

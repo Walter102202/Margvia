@@ -12,7 +12,7 @@ from margvia_agents.agents import (
     risk_auditor,
     verifier_summary,
 )
-from margvia_agents.agents.schemas import Diagnosis, PlannedPlan
+from margvia_agents.agents.schemas import Diagnosis, PlannedPlan, PlannedVerification
 from margvia_agents.runner import BoundedRunEngine
 from margvia_platform.ports import Platform
 from pydantic import ValidationError
@@ -72,6 +72,34 @@ def test_output_schemas_are_strict() -> None:
                 },
             }
         )
+
+
+def test_planned_verification_rejects_unobservable_metric() -> None:
+    """PRD 15.3: an unsupported metric must fail validation into the repair retry.
+
+    ``verifier.read_metric`` returns ``None`` for anything else, which becomes
+    INCONCLUSIVE twice and terminally FAILS the incident even though the action
+    succeeded.
+    """
+    base = {
+        "expected_direction": "increase",
+        "success_threshold": 0.0,
+        "window_type": "hours",
+        "window_value": 1,
+    }
+    for metric in (
+        "conversion_rate",
+        "checkout_completion_rate",
+        "gross_margin_pct",
+        "net_revenue",
+        "campaign_incremental_profit",
+        "stockout_probability",
+        "days_of_supply",
+    ):
+        assert PlannedVerification.model_validate({**base, "primary_metric": metric})
+    for metric in ("attach_rate", "average_order_value", "sell_through", ""):
+        with pytest.raises(ValidationError):
+            PlannedVerification.model_validate({**base, "primary_metric": metric})
 
 
 def test_seed_derivation_is_deterministic_per_run_id() -> None:

@@ -36,9 +36,14 @@ variable "store_id" {
 }
 
 variable "time_scale" {
-  description = "MARGVIA_TIME_SCALE for the deployed services. Keep 1.0 in GCP: Cloud Tasks applies real time; acceleration is a local-mode concern."
+  description = <<-EOT
+    MARGVIA_TIME_SCALE for the deployed services. Both task-queue adapters
+    divide the requested delay by it, so the demo default compresses a
+    verification window into demo time: 4000 turns the 4-day stockout window
+    into ~86s and the 1-day windows into ~22s. Set 1.0 for real-time delays.
+  EOT
   type        = string
-  default     = "1.0"
+  default     = "4000.0"
 }
 
 variable "internal_token_secret_id" {

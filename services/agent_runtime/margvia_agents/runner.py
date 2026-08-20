@@ -83,6 +83,17 @@ PRODUCER_VERSION = "0.1.0"
 POLICY_ONLY_PRICE_KEYS = ("old_price", "price_pct_change")
 
 
+def _catalog_prices(catalog: list[dict[str, Any]]) -> dict[str, float]:
+    """``sku -> current price`` read from the store catalog, for the policy gate."""
+    prices: dict[str, float] = {}
+    for item in catalog:
+        sku = item.get("sku")
+        price = item.get("price")
+        if isinstance(sku, str) and isinstance(price, int | float) and not isinstance(price, bool):
+            prices[sku] = float(price)
+    return prices
+
+
 @dataclass
 class TriggerPayload:
     """WF3 addendum item 1 trigger payload (plus the internal ``ref_id``)."""
@@ -281,6 +292,9 @@ class BoundedRunEngine:
 
         # PolicyGate (deterministic; runs BEFORE the auditor — PRD 16.3).
         policies: dict[str, PolicyResult] = {}
+        # Rule 3a must measure a price change against the STORE's current price,
+        # never the ``old_price`` the planner wrote into the step (PRD 7.4).
+        current_prices = _catalog_prices(ctx.catalog)
         with business_span("policy.gate", {"workflow_run_id": recorder.workflow_run_id}):
             for plan in candidates:
                 policies[plan.plan_id] = evaluate_plan(
@@ -291,6 +305,7 @@ class BoundedRunEngine:
                     locked_entity_ids=set(ctx.locked_entity_ids),
                     registered_tools=set(TOOL_NAMES),
                     rollback_available=True,
+                    current_prices=current_prices,
                 )
         recorder.record_stage("PolicyGate")
         for plan in candidates:
@@ -562,13 +577,23 @@ class BoundedRunEngine:
         logger.info("tool.completed" if result.get("status") == "SUCCESS" else "tool.failed")
         return result
 
-    async def post_rollback(self, action_id: str, requested_by: str) -> dict[str, Any]:
-        """POST one rollback request to the commerce API (WF3 addendum item 2)."""
+    async def post_rollback(
+        self, action_id: str, requested_by: str, workflow_run_id: str | None = None
+    ) -> dict[str, Any]:
+        """POST one rollback request to the commerce API (WF3 addendum item 2).
+
+        ``workflow_run_id`` (additive, optional) is the run that requested the
+        rollback; the compensating ledger row is filed under it so that run's
+        ``tool_call_count`` matches the action ledger (PRD 27).
+        """
         url = f"{self._settings.commerce_api_url.rstrip('/')}/internal/actions/rollback"
+        body: dict[str, Any] = {"action_id": action_id, "requested_by": requested_by}
+        if workflow_run_id is not None:
+            body["workflow_run_id"] = workflow_run_id
         async with self._client_factory() as client:
             response = await client.post(
                 url,
-                json={"action_id": action_id, "requested_by": requested_by},
+                json=body,
                 headers=self._internal_headers(),
                 timeout=30.0,
             )
