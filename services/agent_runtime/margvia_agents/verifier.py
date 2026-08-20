@@ -488,6 +488,15 @@ class VerificationEngine:
         from_status: str,
     ) -> None:
         """Bounded replan run, respecting the max-2-replans cap (PRD section 8)."""
+        if incident is None:
+            # The replan budget is defined per incident (PRD section 8); a
+            # verification of an incident-less strategic run has no budget to
+            # spend, so replanning here would be unbounded (each replan would
+            # schedule another verification forever). The daily strategic
+            # review (PRD 9.3) is the sanctioned revisit path instead.
+            recorder.record_stage("ReplanSkippedNoIncident")
+            logger.info("verification.replan_skipped_no_incident")
+            return
         if incident is not None:
             try:
                 if incident.status is not IncidentStatus.REPLANNING:

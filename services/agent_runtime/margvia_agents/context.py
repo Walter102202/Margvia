@@ -57,8 +57,17 @@ def strip_meta(doc: dict[str, Any]) -> dict[str, Any]:
 
 
 def parse_model[TModel: BaseModel](model_type: type[TModel], doc: dict[str, Any]) -> TModel:
-    """Validate a stored document against a strict domain model."""
-    return model_type.model_validate(strip_meta(doc))
+    """Validate a stored document against a strict domain model.
+
+    Stored documents carry store-managed metadata and additive service-side
+    fields (e.g. ``goals.activated_at`` written by the commerce API); strict
+    models forbid extras, so only declared model fields are passed through —
+    same contract as ``margvia_signals.state.parse_model``.
+    """
+    allowed = model_type.model_fields.keys()
+    return model_type.model_validate(
+        {key: value for key, value in strip_meta(doc).items() if key in allowed}
+    )
 
 
 @dataclass

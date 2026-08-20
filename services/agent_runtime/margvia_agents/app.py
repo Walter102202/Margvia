@@ -149,12 +149,18 @@ def create_app(
         """Deferred verification callback (Cloud Tasks / local queue target).
 
         Deliberately does NOT join the caller's trace: each verification is a
-        new bounded trace linked by ids (PRD 24.3).
+        new bounded trace linked by ids (PRD 24.3). The empty context attach
+        severs any ambient in-process context (the local task queue delivers
+        in-process, so the enqueuer's span context would otherwise leak in —
+        real Cloud Tasks delivery arrives with no ambient context).
         """
+        token = otel_context.attach(otel_context.Context())
         try:
             result = await verifier.run(verification_id)
         except MissingContextError as exc:
             return JSONResponse(status_code=404, content={"error": str(exc)})
+        finally:
+            otel_context.detach(token)
         return JSONResponse(status_code=200, content=result)
 
     return app
