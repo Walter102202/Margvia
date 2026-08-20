@@ -1,0 +1,233 @@
+"""Audit and observability summaries (PRD sections 13.1, 13.3, 24.5, 24.6).
+
+Contains the persisted signal-engine artifacts (``DetectorRun``, ``BusinessSignal``),
+the model-cost observability records (``ModelCallSummary``, ``AgentRunSummary``) and
+the deterministic ``BusinessSnapshot`` aggregate the signal worker maintains.
+"""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from pydantic import Field
+
+from ._base import CausationRef, DomainModel
+from .entities import InboundLot
+from .enums import (
+    CooldownStatus,
+    DetectorDecision,
+    DetectorReasonCode,
+    Severity,
+    SignalType,
+    ToolName,
+    TriggerType,
+)
+from .plan import VerificationWindow
+
+
+class DetectorRun(DomainModel):
+    """Persisted deterministic detector evaluation (PRD 13.3, field names verbatim)."""
+
+    detector_run_id: str
+    detector_name: SignalType
+    store_id: str
+    goal_id: str | None = None
+    correlation_id: str
+    root_trigger_id: str
+    causation_ref: CausationRef | None = None
+    input_event_ids: list[str] = Field(default_factory=list)
+    input_state_version: int
+    observed_value: float | None = None
+    threshold_value: float | None = None
+    estimated_impact: float | None = None
+    eligible_actions_count: int = Field(default=0, ge=0)
+    cooldown_status: CooldownStatus = CooldownStatus.CLEAR
+    decision: DetectorDecision
+    reason_code: DetectorReasonCode
+    evaluated_at: datetime
+
+
+class BusinessSignal(DomainModel):
+    """Material business signal emitted by a detector (PRD 13.1, field names verbatim).
+
+    ``incident_id`` is an additive optional field: PRD 13.1 requires the signal to
+    reference "the generated or updated incident" even though the JSON example
+    omits the field; the signal worker fills it after opening/updating the incident.
+    """
+
+    signal_id: str
+    store_id: str
+    goal_id: str | None = None
+    type: SignalType
+    severity: Severity
+    entity_ids: list[str] = Field(default_factory=list)
+    detected_at: datetime
+    detector_run_id: str
+    correlation_id: str
+    root_trigger_id: str
+    causation_ref: CausationRef | None = None
+    input_state_version: int
+    evidence: dict[str, Any] = Field(default_factory=dict)
+    goal_impact: dict[str, Any] = Field(default_factory=dict)
+    eligible_actions: list[ToolName] = Field(default_factory=list)
+    materiality_score: float
+    deduplication_key: str
+    cooldown_until: datetime | None = None
+    verification_policy: VerificationWindow
+    incident_id: str | None = None
+    schema_version: int = 1
+
+
+class ModelUsage(DomainModel):
+    """Billable usage categories from response ``usage_metadata`` (PRD 24.5)."""
+
+    prompt_tokens: int = Field(default=0, ge=0)
+    candidate_tokens: int = Field(default=0, ge=0)
+    cached_content_tokens: int = Field(default=0, ge=0)
+    tool_use_prompt_tokens: int = Field(default=0, ge=0)
+    thought_tokens: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+
+
+class ModelCallSummary(DomainModel):
+    """Compact per-model-response record (PRD 24.5, field names verbatim).
+
+    ``usage``, ``pricing_catalog_version`` and ``estimated_cost_usd`` are ``None``
+    when the provider returned no usage metadata (cost status ``USAGE_UNAVAILABLE``
+    in the pricing package). ``status`` carries the call status (e.g. ``SUCCESS``,
+    ``FAILED``, ``SCHEMA_INVALID``); no chain-of-thought or prompt bodies are
+    persisted (PRD 24.8).
+    """
+
+    model_call_id: str
+    workflow_run_id: str
+    goal_id: str | None = None
+    incident_id: str | None = None
+    agent_stage: str
+    adk_session_id: str | None = None
+    adk_invocation_id: str | None = None
+    adk_event_id: str | None = None
+    model: str
+    model_version: str | None = None
+    prompt_template_id: str
+    prompt_template_version: str
+    prompt_template_hash: str
+    started_at: datetime
+    latency_ms: int = Field(ge=0)
+    status: str = "SUCCESS"
+    usage: ModelUsage | None = None
+    pricing_catalog_version: str | None = None
+    estimated_cost_usd: Decimal | None = None
+    trace_id: str | None = None
+    span_id: str | None = None
+    store_id: str = "demo_store"
+    schema_version: int = 1
+
+
+class AgentRunSummary(DomainModel):
+    """Roll-up of one bounded workflow run (PRD 24.6 bullet list).
+
+    ``selected_plan_id`` is ``None`` when the run selected ``NO_ACTION``. A workflow
+    run cannot be marked complete until this summary is finalized (PRD 15.5).
+    """
+
+    workflow_run_id: str
+    store_id: str = "demo_store"
+    goal_id: str | None = None
+    incident_id: str | None = None
+    trigger_type: TriggerType
+    trigger_ref: str
+    correlation_id: str | None = None
+    root_trigger_id: str | None = None
+    adk_session_id: str | None = None
+    adk_invocation_id: str | None = None
+    started_at: datetime
+    completed_at: datetime | None = None
+    status: str = "RUNNING"
+    agents_visited: list[str] = Field(default_factory=list)
+    model_call_count: int = Field(default=0, ge=0)
+    schema_repair_count: int = Field(default=0, ge=0)
+    tool_call_count: int = Field(default=0, ge=0)
+    token_totals: ModelUsage = Field(default_factory=ModelUsage)
+    estimated_model_cost_usd: Decimal | None = None
+    errors: list[str] = Field(default_factory=list)
+    retry_count: int = Field(default=0, ge=0)
+    selected_plan_id: str | None = None
+    trace_id: str | None = None
+    schema_version: int = 1
+
+
+# --- Business snapshot (deterministic aggregate state, PRD 13 / signal worker) -------------------
+
+
+class SkuVelocity(DomainModel):
+    """Per-SKU demand inputs for the PRD 11 forecast formula."""
+
+    recent_daily_velocity: float = 0.0
+    same_weekday_baseline: float = 0.0
+    adjusted_daily_forecast: float | None = None
+
+
+class SkuStock(DomainModel):
+    """Per-SKU stock view inside a snapshot (available = on_hand - reserved)."""
+
+    on_hand: int = Field(default=0, ge=0)
+    reserved: int = Field(default=0, ge=0)
+    available: int = 0
+    safety_stock: int = Field(default=0, ge=0)
+    inbound: list[InboundLot] = Field(default_factory=list)
+    age_days: int = Field(default=0, ge=0)
+
+
+class ConversionWindow(DomainModel):
+    sessions: int = Field(default=0, ge=0)
+    orders: int = Field(default=0, ge=0)
+    conversion_rate: float | None = None
+    baseline_conversion_rate: float | None = None
+
+
+class CheckoutWindow(DomainModel):
+    started: int = Field(default=0, ge=0)
+    completed: int = Field(default=0, ge=0)
+    completion_rate: float | None = None
+    baseline_completion_rate: float | None = None
+    abandon_reasons: dict[str, int] = Field(default_factory=dict)
+
+
+class CampaignSnapshot(DomainModel):
+    campaign_id: str
+    spend: float = 0.0
+    attributable_revenue: float = 0.0
+    recipients: int = Field(default=0, ge=0)
+    conversions: int = Field(default=0, ge=0)
+    conversion_rate: float | None = None
+    baseline_conversion_rate: float | None = None
+    incremental_profit: float | None = None
+    hours_active: float = 0.0
+
+
+class BusinessSnapshot(DomainModel):
+    """Deterministic aggregate business state the detectors evaluate against.
+
+    Maintained transactionally by the signal worker (build plan Task 3.2):
+    rolling 7-day revenue/COGS/margin, per-SKU sales velocity, conversion and
+    checkout windows, campaign metrics, marketing spend and inventory state.
+    ``extras`` is an explicit escape hatch for scenario-specific derived metrics.
+    """
+
+    snapshot_id: str
+    store_id: str
+    state_version: int = Field(ge=0)
+    as_of: datetime
+    rolling_7d_net_revenue: float = 0.0
+    rolling_7d_cogs: float = 0.0
+    rolling_7d_gross_margin_pct: float | None = None
+    projected_weekly_revenue: float = 0.0
+    marketing_spend_total: float = 0.0
+    sku_velocity: dict[str, SkuVelocity] = Field(default_factory=dict)
+    stock: dict[str, SkuStock] = Field(default_factory=dict)
+    conversion: ConversionWindow = Field(default_factory=ConversionWindow)
+    checkout: CheckoutWindow = Field(default_factory=CheckoutWindow)
+    campaigns: dict[str, CampaignSnapshot] = Field(default_factory=dict)
+    extras: dict[str, Any] = Field(default_factory=dict)
+    schema_version: int = 1

@@ -1,0 +1,30 @@
+{
+  "catalog_id": "margvia-demo-pricing",
+  "note": "DEMO PRICES ONLY. Synthetic, configurable values for the Margvia local-first demo; not real Google Cloud list prices (PRD section 24.7).",
+  "versions": [
+    {
+      "pricing_version_id": "pricing_v1",
+      "model_pattern": "gemini-3.7-flash*",
+      "effective_from": "2026-08-01T00:00:00Z",
+      "usd_per_1m": {
+        "prompt": "0.30",
+        "candidate": "2.50",
+        "cached_content": "0.075",
+        "tool_use_prompt": "0.30",
+        "thought": "2.50"
+      }
+    },
+    {
+      "pricing_version_id": "pricing_v2",
+      "model_pattern": "gemini-3.7-flash*",
+      "effective_from": "2026-09-15T00:00:00Z",
+      "usd_per_1m": {
+        "prompt": "0.35",
+        "candidate": "2.75",
+        "cached_content": "0.09",
+        "tool_use_prompt": "0.35",
+        "thought": "2.75"
+      }
+    }
+  ]
+}

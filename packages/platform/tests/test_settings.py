@@ -1,0 +1,68 @@
+"""Tests for margvia_platform.settings.Settings."""
+
+import pytest
+from margvia_platform import Settings
+from pydantic import ValidationError
+
+
+def test_defaults_are_local_first():
+    settings = Settings(_env_file=None)
+    assert settings.mode == "local"
+    assert settings.store == "memory"
+    assert settings.bus == "local"
+    assert settings.tasks == "local"
+    assert settings.model_backend == "fake"
+    assert settings.telemetry == "off"
+    assert settings.time_scale == 1.0
+    assert settings.store_id == "demo_store"
+    assert settings.commerce_api_url == "http://localhost:8001"
+    assert settings.signal_worker_url == "http://localhost:8002"
+    assert settings.agent_runtime_url == "http://localhost:8003"
+    assert settings.google_cloud_project is None
+    assert settings.google_cloud_location == "us-central1"
+    assert settings.topic_commerce_events == "commerce-events"
+    assert settings.topic_business_signals == "business-signals"
+    assert settings.topic_agent_run_events == "agent-run-events"
+    assert settings.queue_verification == "verification-tasks"
+    assert settings.queue_retry == "retry-tasks"
+    assert settings.internal_token == "local-dev-token"
+    assert settings.full_content_capture is False
+
+
+def test_env_prefix_margvia_overrides(monkeypatch):
+    monkeypatch.setenv("MARGVIA_MODE", "gcp")
+    monkeypatch.setenv("MARGVIA_STORE", "firestore")
+    monkeypatch.setenv("MARGVIA_BUS", "pubsub")
+    monkeypatch.setenv("MARGVIA_TASKS", "cloudtasks")
+    monkeypatch.setenv("MARGVIA_TIME_SCALE", "25.5")
+    monkeypatch.setenv("MARGVIA_GOOGLE_CLOUD_PROJECT", "margvia-demo")
+    monkeypatch.setenv("MARGVIA_INTERNAL_TOKEN", "secret-token")
+    settings = Settings(_env_file=None)
+    assert settings.mode == "gcp"
+    assert settings.store == "firestore"
+    assert settings.bus == "pubsub"
+    assert settings.tasks == "cloudtasks"
+    assert settings.time_scale == 25.5
+    assert settings.google_cloud_project == "margvia-demo"
+    assert settings.internal_token == "secret-token"
+
+
+def test_unprefixed_env_vars_are_ignored(monkeypatch):
+    monkeypatch.delenv("MARGVIA_MODE", raising=False)
+    monkeypatch.setenv("MODE", "gcp")
+    assert Settings(_env_file=None).mode == "local"
+
+
+def test_invalid_literal_rejected():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, store="postgres")
+
+
+def test_full_content_capture_forbidden_outside_local_mode():
+    with pytest.raises(ValidationError, match="full_content_capture"):
+        Settings(_env_file=None, mode="gcp", full_content_capture=True)
+
+
+def test_full_content_capture_allowed_in_local_mode():
+    settings = Settings(_env_file=None, mode="local", full_content_capture=True)
+    assert settings.full_content_capture is True
