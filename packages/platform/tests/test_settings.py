@@ -25,6 +25,7 @@ def test_defaults_are_local_first():
     assert settings.topic_agent_run_events == "agent-run-events"
     assert settings.queue_verification == "verification-tasks"
     assert settings.queue_retry == "retry-tasks"
+    assert settings.tasks_service_account_email is None
     assert settings.internal_token == "local-dev-token"
     assert settings.full_content_capture is False
 
@@ -37,6 +38,10 @@ def test_env_prefix_margvia_overrides(monkeypatch):
     monkeypatch.setenv("MARGVIA_TIME_SCALE", "25.5")
     monkeypatch.setenv("MARGVIA_GOOGLE_CLOUD_PROJECT", "margvia-demo")
     monkeypatch.setenv("MARGVIA_INTERNAL_TOKEN", "secret-token")
+    monkeypatch.setenv(
+        "MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL",
+        "margvia-agent-runtime@margvia-demo.iam.gserviceaccount.com",
+    )
     settings = Settings(_env_file=None)
     assert settings.mode == "gcp"
     assert settings.store == "firestore"
@@ -45,6 +50,9 @@ def test_env_prefix_margvia_overrides(monkeypatch):
     assert settings.time_scale == 25.5
     assert settings.google_cloud_project == "margvia-demo"
     assert settings.internal_token == "secret-token"
+    assert settings.tasks_service_account_email == (
+        "margvia-agent-runtime@margvia-demo.iam.gserviceaccount.com"
+    )
 
 
 def test_unprefixed_env_vars_are_ignored(monkeypatch):

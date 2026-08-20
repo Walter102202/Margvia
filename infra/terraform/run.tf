@@ -49,6 +49,11 @@ locals {
     MARGVIA_TOPIC_AGENT_RUN_EVENTS = google_pubsub_topic.agent_run_events.name
     MARGVIA_QUEUE_VERIFICATION     = google_cloud_tasks_queue.verification.name
     MARGVIA_QUEUE_RETRY            = google_cloud_tasks_queue.retry.name
+    # Service account named in the OIDC token of every HTTP task the enqueuer
+    # creates (the Cloud Tasks API requires one). agent_runtime is the only
+    # enqueuer and its callbacks target agent_runtime itself, so it acts as its
+    # own SA -- iam.tf grants the actAs and run.invoker bindings.
+    MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL = google_service_account.agent_runtime.email
     # Full prompt/response capture is forbidden outside local mode
     # (PRD section 24.8; enforced by a settings validator too).
     MARGVIA_FULL_CONTENT_CAPTURE = "false"

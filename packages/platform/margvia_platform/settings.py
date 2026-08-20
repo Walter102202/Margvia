@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     topic_agent_run_events: str = "agent-run-events"
     queue_verification: str = "verification-tasks"
     queue_retry: str = "retry-tasks"
+    # Service account the Cloud Tasks HTTP-target OIDC token is minted for (the
+    # Cloud Tasks API requires one on real GCP): infra/terraform/iam.tf provisions
+    # margvia-agent-runtime@<PROJECT_ID>.iam.gserviceaccount.com and grants it
+    # actAs on itself. Unset (None) in local mode; the local queue ignores it.
+    tasks_service_account_email: str | None = None
     internal_token: str = "local-dev-token"  # demo-only signed token, local mode (PRD §21)
     full_content_capture: bool = False  # PRD §24.8; may only be true when mode == "local"
     model_config = SettingsConfigDict(env_prefix="MARGVIA_", env_file=".env")

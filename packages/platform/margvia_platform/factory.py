@@ -59,6 +59,10 @@ def build_platform(
         case "cloudtasks":
             from .gcp.cloudtasks_queue import CloudTasksQueue
 
-            tasks = CloudTasksQueue(settings, clock=clock)
+            tasks = CloudTasksQueue(
+                settings,
+                clock=clock,
+                service_account_email=settings.tasks_service_account_email,
+            )
 
     return Platform(settings=settings, store=store, bus=bus, tasks=tasks, clock=clock)

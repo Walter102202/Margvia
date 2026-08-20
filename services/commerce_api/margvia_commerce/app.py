@@ -27,6 +27,7 @@ from margvia_tools.executor import ToolGateway
 from .domain.event_service import EventService
 from .domain.goal_service import GoalService
 from .domain.scenario_engine import ScenarioEngine
+from .idtoken import GoogleIdTokenProvider
 from .routes import (
     actions,
     commerce,
@@ -49,6 +50,7 @@ def create_app(
     *,
     http_client_factory: Callable[[], httpx.AsyncClient] | None = None,
     scenarios_dir: Path | None = None,
+    id_token_provider: GoogleIdTokenProvider | None = None,
 ) -> FastAPI:
     """Build the commerce API around ``platform`` (default: from the environment).
 
@@ -56,6 +58,9 @@ def create_app(
     inject an ``httpx.ASGITransport`` client bound to a stub agent runtime.
     ``scenarios_dir`` overrides the Scenario Lab directory (tests use tmp
     fixtures; production resolves ``MARGVIA_SCENARIOS_DIR``).
+    ``id_token_provider`` overrides the Google ID token source used by the
+    compile proxy in gcp mode (tests inject a fake fetcher; production mints
+    tokens from Application Default Credentials).
     """
     if platform is None:
         platform = build_platform(Settings())
@@ -86,7 +91,9 @@ def create_app(
     app.state.platform = platform
     app.state.gateway = ToolGateway(platform, PRODUCER_VERSION)
     app.state.event_service = event_service
-    app.state.goal_service = GoalService(platform, PRODUCER_VERSION, client_factory)
+    app.state.goal_service = GoalService(
+        platform, PRODUCER_VERSION, client_factory, id_token_provider=id_token_provider
+    )
     app.state.scenario_engine = ScenarioEngine(
         platform, event_service, PRODUCER_VERSION, base_dir=scenarios_dir
     )

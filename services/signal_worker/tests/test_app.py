@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from margvia_platform import Platform, Settings
+from margvia_platform.local.store import InMemoryDocumentStore
 from margvia_signals.app import create_app
 from margvia_signals.state import pointer_doc_id
 from opentelemetry.trace import format_span_id, format_trace_id
 
 from .conftest import (
     INTERNAL_TOKEN,
+    NOW,
     STORE_ID,
+    FixedClock,
+    RecordingBus,
+    RecordingTasks,
     make_event,
     make_goal,
     push_envelope,
@@ -45,6 +51,64 @@ async def test_push_rejects_wrong_token(client):
         "/internal/events/push",
         json=push_envelope(make_event("cart.updated")),
         headers={"X-Margvia-Internal": "wrong-token"},
+    )
+    assert response.status_code == 401
+
+
+@pytest.fixture
+def gcp_platform() -> Platform:
+    """In-memory platform whose settings claim gcp mode (auth-branch tests only)."""
+    settings = Settings(
+        _env_file=None,
+        mode="gcp",
+        store="memory",
+        bus="local",
+        tasks="local",
+        telemetry="off",
+        internal_token=INTERNAL_TOKEN,
+        store_id=STORE_ID,
+    )
+    clock = FixedClock(NOW)
+    return Platform(
+        settings=settings,
+        store=InMemoryDocumentStore(clock=clock),
+        bus=RecordingBus(),
+        tasks=RecordingTasks(),
+        clock=clock,
+    )
+
+
+@pytest.fixture
+async def gcp_client(gcp_platform):
+    transport = httpx.ASGITransport(app=create_app(gcp_platform))
+    async with httpx.AsyncClient(transport=transport, base_url="http://signal-worker") as client:
+        yield client
+
+
+async def test_gcp_mode_accepts_oidc_bearer(gcp_client):
+    """Pub/Sub push on GCP sends only ``Authorization: Bearer <OIDC>`` (validated upstream)."""
+    response = await gcp_client.post(
+        "/internal/events/push",
+        json=push_envelope(make_event("cart.updated")),
+        headers={"Authorization": "Bearer fake-oidc-token"},
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "PROCESSED"
+
+
+async def test_gcp_mode_rejects_missing_credentials(gcp_client):
+    response = await gcp_client.post(
+        "/internal/events/push", json=push_envelope(make_event("cart.updated"))
+    )
+    assert response.status_code == 401
+
+
+async def test_local_mode_rejects_bearer_only(client):
+    """A bearer token never substitutes for the internal token outside gcp mode."""
+    response = await client.post(
+        "/internal/events/push",
+        json=push_envelope(make_event("cart.updated")),
+        headers={"Authorization": "Bearer fake-oidc-token"},
     )
     assert response.status_code == 401
 

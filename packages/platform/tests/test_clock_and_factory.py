@@ -86,6 +86,56 @@ def test_build_platform_selects_gcp_adapters(monkeypatch, settings):
     assert isinstance(platform.clock, SystemClock)
 
 
+class RecordingQueue:
+    """Stand-in for CloudTasksQueue capturing the kwargs the factory passes."""
+
+    def __init__(self, settings, **kwargs):
+        self.settings = settings
+        self.kwargs = kwargs
+
+
+def test_build_platform_threads_tasks_service_account_email(monkeypatch, settings):
+    """The Cloud Tasks OIDC service account comes from settings (PRD 19.1 / iam.tf)."""
+    monkeypatch.setattr(
+        "margvia_platform.gcp.cloudtasks_queue.CloudTasksQueue", RecordingQueue
+    )
+    gcp_settings = settings.model_copy(
+        update={
+            "mode": "gcp",
+            "tasks": "cloudtasks",
+            "google_cloud_project": "margvia-demo",
+            "tasks_service_account_email": (
+                "margvia-agent-runtime@margvia-demo.iam.gserviceaccount.com"
+            ),
+        }
+    )
+    platform = build_platform(gcp_settings)
+    assert platform.tasks.kwargs["service_account_email"] == (
+        "margvia-agent-runtime@margvia-demo.iam.gserviceaccount.com"
+    )
+    assert platform.tasks.kwargs["clock"] is platform.clock
+
+
+def test_build_platform_passes_no_service_account_when_unset(monkeypatch, settings):
+    """Default (unset) keeps the adapter's audience-only OIDC token."""
+    monkeypatch.setattr(
+        "margvia_platform.gcp.cloudtasks_queue.CloudTasksQueue", RecordingQueue
+    )
+    gcp_settings = settings.model_copy(
+        update={"mode": "gcp", "tasks": "cloudtasks", "google_cloud_project": "margvia-demo"}
+    )
+    assert gcp_settings.tasks_service_account_email is None
+    platform = build_platform(gcp_settings)
+    assert platform.tasks.kwargs["service_account_email"] is None
+
+
+def test_local_task_queue_receives_no_service_account_kwarg(settings):
+    """Local mode is untouched: LocalTaskQueue has no service-account seam."""
+    platform = build_platform(settings)
+    assert isinstance(platform.tasks, LocalTaskQueue)
+    assert not hasattr(platform.tasks, "_service_account_email")
+
+
 def test_ports_module_reexports_build_platform():
     from margvia_platform import ports
 

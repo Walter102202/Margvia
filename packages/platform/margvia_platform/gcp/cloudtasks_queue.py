@@ -20,9 +20,13 @@ class CloudTasksQueue:
     Creates HTTP tasks with an OIDC token whose audience is the target URL
     and a ``schedule_time`` of ``clock.now() + delay_seconds`` (Cloud Tasks
     applies real time; ``time_scale`` acceleration is a local-mode concern).
-    ``service_account_email`` is optional because :class:`Settings` carries
-    no service-account field; when omitted, Cloud Tasks uses the queue's
-    default service account resolution.
+    ``service_account_email`` (threaded from
+    ``Settings.tasks_service_account_email`` by ``build_platform``) names the
+    service account the OIDC token is minted for; the Cloud Tasks API requires
+    it for HTTP-target OIDC on real GCP, and the enqueuing identity needs
+    ``roles/iam.serviceAccountUser`` on it (granted by
+    ``infra/terraform/iam.tf``). When it is ``None`` the ``oidc_token`` carries
+    only the audience -- the unchanged pre-existing behavior.
     """
 
     def __init__(

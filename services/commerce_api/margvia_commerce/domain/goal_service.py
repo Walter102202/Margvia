@@ -4,6 +4,8 @@ PRD sections 9.1, 10, 21, 25 ("Goal management"):
 
 - ``compile`` proxies to agent_runtime ``POST /internal/compile`` (build plan
   WF3 addendum item 5) and returns the draft contract or ``UNSUPPORTED_GOAL``.
+  In gcp mode the call additionally carries a Google ID token, because the
+  agent runtime's Cloud Run ingress is IAM-gated (see ``..idtoken``).
 - ``create`` runs the deterministic PRD 10.3 validator; contracts are stored
   as ``draft`` — no autonomous action can occur before explicit confirmation.
 - ``activate`` enforces the single-active-goal rule, re-validates, persists the
@@ -23,10 +25,14 @@ import httpx
 from margvia_domain.goal import GoalContract, GoalValidationError, validate_contract
 from margvia_domain.ids import new_id
 from margvia_events.factory import new_root_event
-from margvia_obs import bind_log_context, business_span, inject_headers
+from margvia_obs import bind_log_context, business_span
 from margvia_platform.ports import Platform
 
-from ..security import INTERNAL_HEADER
+from ..idtoken import (
+    GoogleIdTokenProvider,
+    IdTokenUnavailableError,
+    internal_call_headers,
+)
 from .event_service import PRODUCER_SERVICE, persist_and_publish
 
 logger = logging.getLogger(__name__)
@@ -61,6 +67,7 @@ class GoalService:
         platform: Platform,
         producer_version: str,
         http_client_factory: Callable[[], httpx.AsyncClient],
+        id_token_provider: GoogleIdTokenProvider | None = None,
     ) -> None:
         self._platform = platform
         self._store = platform.store
@@ -68,6 +75,8 @@ class GoalService:
         self._clock = platform.clock
         self._producer_version = producer_version
         self._client_factory = http_client_factory
+        # Inert in local mode; only the gcp branch of the compile proxy uses it.
+        self._id_tokens = id_token_provider or GoogleIdTokenProvider()
 
     # -- compile proxy (WF3 addendum item 5) --------------------------------
 
@@ -77,9 +86,29 @@ class GoalService:
         Returns ``(status_code, body)`` verbatim from
         ``POST {agent_runtime_url}/internal/compile``; an unreachable runtime
         yields ``(502, {"error": "AGENT_RUNTIME_UNAVAILABLE", ...})``.
+
+        In gcp mode the request also carries a Google ID token whose audience
+        is the agent runtime's base URL (its Cloud Run ingress is IAM-gated).
+        A token that cannot be minted yields
+        ``(503, {"error": "AGENT_RUNTIME_AUTH_UNAVAILABLE", ...})`` — never an
+        unhandled exception. Local mode is unaffected: the shared internal
+        token remains the only credential.
         """
-        url = self._settings.agent_runtime_url.rstrip("/") + "/internal/compile"
-        headers = inject_headers({INTERNAL_HEADER: self._settings.internal_token})
+        base_url = self._settings.agent_runtime_url.rstrip("/")
+        url = base_url + "/internal/compile"
+        try:
+            headers = await internal_call_headers(
+                self._settings, audience=base_url, provider=self._id_tokens
+            )
+        except IdTokenUnavailableError as exc:
+            logger.error("goal compile proxy could not authenticate to %s: %s", url, exc)
+            return 503, {
+                "error": "AGENT_RUNTIME_AUTH_UNAVAILABLE",
+                "explanation": (
+                    "could not obtain a Google identity token for the agent runtime "
+                    f"at {base_url}"
+                ),
+            }
         body = {"source_text": source_text, "store_id": self._settings.store_id}
         try:
             async with self._client_factory() as client:

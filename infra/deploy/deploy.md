@@ -119,6 +119,7 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 | `MARGVIA_TOPIC_AGENT_RUN_EVENTS` | `agent-run-events` | same | reserved (no publisher yet) |
 | `MARGVIA_QUEUE_VERIFICATION` | `verification-tasks` | same | agent_runtime |
 | `MARGVIA_QUEUE_RETRY` | `retry-tasks` | same | agent_runtime |
+| `MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL` | unset | `margvia-agent-runtime@<PROJECT_ID>.iam.gserviceaccount.com` (set by `run.tf`) | agent_runtime — service account named in the task OIDC token |
 | `MARGVIA_INTERNAL_TOKEN` | `local-dev-token` | Secret Manager ref | all internal routes |
 | `MARGVIA_FULL_CONTENT_CAPTURE` | `false` | `false` (must stay false; settings validator rejects `true` outside local mode) | agent_runtime |
 | `MARGVIA_PRODUCER_VERSION` | `local-dev` | image tag | commerce_api event envelopes |
@@ -142,30 +143,34 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 
 ## 8. Known gaps to close on GCP day (small, deliberate, code-side)
 
-The local-first build froze `services/` while integration testing ran, so
-three GCP-only auth/config seams are documented here instead of patched:
+Three GCP-only auth/config seams were tracked here while the local-first build
+froze `services/`. Gaps 1-3 are now closed in code; gap 4 remains an optional
+design choice for GCP day:
 
-1. **signal_worker push auth.** `margvia_signals.app.require_internal` accepts
-   only the exact `X-Margvia-Internal` token. Pub/Sub push cannot send custom
-   headers, so in GCP the push arrives with only the OIDC `Authorization`
-   bearer (already IAM-verified by Cloud Run ingress) and gets a 401.
-   Fix: mirror agent_runtime's check (accept a bearer when
-   `settings.mode == "gcp"`). One conditional in
-   `services/signal_worker/margvia_signals/app.py`.
-2. **Cloud Tasks OIDC service account.** `CloudTasksQueue` supports a
-   `service_account_email` for the task OIDC token, but
-   `margvia_platform.factory.build_platform` does not pass one, and the Cloud
-   Tasks API requires it for HTTP-target OIDC. Fix: pass
-   `margvia-agent-runtime@<PROJECT_ID>.iam.gserviceaccount.com` (IAM for
-   actAs + run.invoker is already granted by `iam.tf`). One argument in
-   `packages/platform/margvia_platform/factory.py` (worth a settings field,
-   e.g. `MARGVIA_TASKS_SERVICE_ACCOUNT`).
-3. **commerce_api -> agent_runtime compile proxy.** agent_runtime is private
-   (IAM-gated ingress), and the goal-compile proxy sends only the shared
-   token, no Google-signed ID token, so Cloud Run ingress rejects it with
-   403. Fix: attach an ID token (audience = agent_runtime URL) via
-   `google.auth` fetch-id-token in the compile proxy's client factory;
-   `iam.tf` already grants the commerce SA run.invoker on agent_runtime.
+1. **signal_worker push auth — closed (no GCP-day action).**
+   `margvia_signals.app.require_internal` now mirrors agent_runtime's
+   conditional: when `settings.mode == "gcp"` a push carrying only the OIDC
+   `Authorization` bearer (already IAM-verified by Cloud Run ingress) is
+   accepted, because Pub/Sub push cannot send custom headers. Outside gcp mode
+   the exact `X-Margvia-Internal` token is still required.
+2. **Cloud Tasks OIDC service account — closed (no GCP-day action).** The task
+   OIDC token now names a service account, which the Cloud Tasks API requires
+   for HTTP targets. The chain is pure configuration:
+   `MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL` → `Settings.tasks_service_account_email`
+   → `build_platform` → `CloudTasksQueue(service_account_email=...)`. `run.tf`
+   sets it to `margvia-agent-runtime@<PROJECT_ID>.iam.gserviceaccount.com`
+   (`local.margvia_gcp_env`), and `iam.tf` already grants that SA actAs on
+   itself plus run.invoker on agent_runtime. Left unset the adapter emits the
+   previous audience-only token, so local mode is unaffected.
+3. **commerce_api -> agent_runtime compile proxy — closed (no GCP-day action).**
+   agent_runtime is private (IAM-gated ingress) and the goal-compile proxy used
+   to send only the shared token. It now also attaches a Google-signed ID token
+   in gcp mode via `margvia_commerce.idtoken.GoogleIdTokenProvider` (lazy
+   `google.auth` import, audience = `settings.agent_runtime_url` — the base
+   service URL Cloud Run IAM expects — cached per audience with 300s refresh
+   slack). A credential failure returns 503 `AGENT_RUNTIME_AUTH_UNAVAILABLE`
+   rather than firing an unauthenticated request. `iam.tf` already grants the
+   commerce SA run.invoker on agent_runtime.
 4. **Scheduler path.** The PRD wants Cloud Scheduler to make commerce_api emit
    `goal.daily_review_due` through the normal event path (scheduler ->
    commerce_api -> Pub/Sub -> signal_worker daily-review gate). No commerce

@@ -2,7 +2,7 @@
 
 Margvia was built local-first so that connecting Google Cloud is **a configuration step, not a development step**: credentials + `terraform apply` + an environment flip. Every GCP dependency already has a fully implemented adapter behind a typed port (`packages/platform`, `services/agent_runtime/margvia_agents/llm/`), unit-tested with fakes. No code changes are expected on connection day; anything that does turn out to need code is listed in [§9](#9-validated-locally-vs-first-run-on-gcp) as a first-run validation item.
 
-> The Terraform module under `infra/terraform/` and the Dockerfiles under `infra/deploy/` are being authored in a parallel task. This runbook describes their *intent* (which resources exist and why); consult `infra/terraform/outputs.tf` and `infra/deploy/deploy.md` for the exact resource names and build commands once that task lands.
+> The infrastructure is written and committed: `infra/terraform/` (11 `.tf` files, `terraform validate` green against provider `hashicorp/google` `>= 6.30.0, < 8.0.0`, Terraform `>= 1.9.0`) and `infra/deploy/` (four Dockerfiles + `build.sh` / `build.ps1`). Nothing has been applied. This runbook is the operator's path; `infra/deploy/deploy.md` is the same ground truth from the infra side (auth matrix, known code gaps, cost guardrails) — read both once before running anything.
 
 ## 1. Prerequisites
 
@@ -24,34 +24,86 @@ gcloud auth application-default set-quota-project <PROJECT_ID>
 
 ## 3. `terraform apply`
 
+### 3.1 Create the shared internal-token secret first (out of band, once)
+
+`run.tf` reads the secret through `data "google_secret_manager_secret" "internal_token"` — a *data source*, deliberately, so the token value never enters Terraform state. It must exist before the full apply or the plan fails:
+
+```bash
+gcloud services enable secretmanager.googleapis.com
+python -c "import secrets; print(secrets.token_urlsafe(32))" | \
+  gcloud secrets create margvia-internal-token --data-file=-
+```
+
+A different secret id means setting `internal_token_secret_id` in your tfvars (`variables.tf`).
+
+### 3.2 Two-phase apply (images must exist before Cloud Run services do)
+
 ```bash
 cd infra/terraform
 terraform init
-terraform apply -var "project_id=<PROJECT_ID>"    # see variables.tf for the full var list
+
+# Phase 1 — Artifact Registry (+ the APIs it depends on) only:
+terraform apply -target=google_artifact_registry_repository.margvia \
+  -var "project_id=<PROJECT_ID>"
+
+# ... build and push the four images (§4) ...
+
+# Phase 2 — everything else:
+terraform apply -var "project_id=<PROJECT_ID>" \
+  -var "alert_notification_email=you@example.com"   # optional
 ```
 
-Intended resource surface (per the build plan; exact names in the Terraform outputs):
+`variables.tf` holds the full variable list: `project_id` (required), `region` (default `us-central1`), `firestore_location_id`, `artifact_repository` (default `margvia`), `image_tag` (default `latest`), `store_id`, `time_scale`, `internal_token_secret_id`, `max_instance_count`, the two Scheduler crons + `horizon_check_enabled` + `scheduler_time_zone`, and the monitoring/billing knobs (`alert_notification_email`, `enable_billing_budget`, `billing_account_id`, `monthly_budget_usd`).
 
-- **Enabled APIs:** Cloud Run, Firestore, Pub/Sub, Cloud Tasks, Cloud Scheduler, Vertex AI, Cloud Trace, Cloud Logging, Cloud Monitoring, Telemetry (OTLP), Secret Manager.
-- **Firestore:** one native-mode database plus the composite indexes the PRD §20 queries need.
-- **Pub/Sub:** the three topics (`commerce-events`, `business-signals`, `agent-run-events`) with **push subscriptions** delivering `commerce-events` → signal_worker `/internal/events/push` and `business-signals` → agent_runtime `/internal/agent-runs/push`, authenticated with OIDC service accounts.
-- **Cloud Tasks:** the `verification-tasks` and `retry-tasks` queues (HTTP tasks with OIDC tokens; the adapter sets the audience to the target URL).
-- **Cloud Scheduler:** jobs for the daily strategic review and the goal-horizon check (see §7).
-- **Cloud Run:** four services — `commerce-api`, `signal-worker`, `agent-runtime`, `margvia-web` — min-instances 0 (scale-to-zero), each with a least-privilege service account (notably: the agent runtime's SA gets **no** Firestore write on commerce collections — commerce mutations only flow through commerce_api's Tool Gateway).
-- **Monitoring:** a budget/billing alert (variable-gated).
+### 3.3 What actually gets created (file by file)
+
+| File | Resources |
+| --- | --- |
+| `versions.tf` | Terraform/provider pins, the `google` provider, `data.google_project.current` (project number → deterministic Cloud Run URLs) |
+| `apis.tf` | `google_project_service.required` over 16 APIs: `run`, `firestore`, `pubsub`, `cloudtasks`, `cloudscheduler`, `aiplatform`, `cloudtrace`, `logging`, `monitoring`, `telemetry` (OTLP ingest), `secretmanager`, `artifactregistry`, `cloudbuild`, `iam`, `iamcredentials`, `billingbudgets`. BigQuery is intentionally absent (PRD §19.2) |
+| `firestore.tf` | `google_firestore_database.margvia` — the `(default)` native-mode DB (delete protection off: demo data) — plus 19 `google_firestore_index.composite` entries: the PRD §20 required list *and* every equality+order_by shape the services actually issue |
+| `pubsub.tf` | Topics `commerce-events`, `business-signals`, `agent-run-events`; push subscription `commerce-events-to-signal-worker` → `{signal_worker_url}/internal/events/push` (ack 60s) and `business-signals-to-agent-runtime` → `{agent_runtime_url}/internal/agent-runs/push` (ack 120s), both with `oidc_token` minted for `margvia-pubsub-push` and audience = the target service URL; `agent-run-events-audit` is a pull subscription (no service subscriber — inspection only) |
+| `tasks.tf` | Queues `verification-tasks` (max 5 attempts) and `retry-tasks` (max 3) in `var.region`. The `CloudTasksQueue` adapter attaches the OIDC token (audience = target URL, service account from `MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL`) **and** the `X-Margvia-Internal` header |
+| `scheduler.tf` | `margvia-daily-review` (cron `var.daily_review_schedule`, default `0 9 * * *`) and `margvia-horizon-check` (`count = var.horizon_check_enabled ? 1 : 0`, **off by default**). Both POST to agent_runtime — see §7 for why, and the trade-off it carries |
+| `run.tf` | `google_artifact_registry_repository.margvia`, the four `google_cloud_run_v2_service` resources — `margvia-commerce-api`, `margvia-signal-worker`, `margvia-agent-runtime`, `margvia-web` — all `min_instance_count = 0`, container port 8080, `/healthz` startup probe on the three Python services, the whole `MARGVIA_*` GCP env matrix inlined (`local.margvia_gcp_env`), the internal token mounted from Secret Manager, and public `run.invoker` for `allUsers` on commerce-api and web only |
+| `iam.tf` | Six service accounts — `margvia-commerce-api`, `margvia-signal-worker`, `margvia-agent-runtime`, `margvia-web`, `margvia-pubsub-push`, `margvia-scheduler` — their project roles, topic-scoped publisher grants, OIDC token-creator/actAs bindings, the Cloud Run invoker matrix and Secret Manager accessor grants |
+| `monitoring.tf` | Alert policies `run_5xx`, `commerce_latency` (p95 > 2s) and `pubsub_backlog` (oldest unacked > 10 min), an optional email notification channel, and the variable-gated `google_billing_budget.margvia` (50/90/100% thresholds) |
+| `outputs.tf` | `commerce_api_url`, `signal_worker_url`, `agent_runtime_url`, `web_url`, `artifact_registry`, `pubsub_topics`, `cloud_tasks_queues`, `scheduler_daily_review_job`, `service_accounts` |
+
+> **Honest note on the agent service account.** The PRD §26 line "Agent Runtime has no direct write access to commerce collections" is *not* expressible in IAM: Firestore roles apply to the whole database for server-side clients and security rules do not apply to them. `iam.tf` therefore grants the agent SA `roles/datastore.user` (plus `aiplatform.user` and `cloudtasks.enqueuer`), and the commerce-collection write ban stays a **structural** guarantee — agent_runtime has no code path that writes commerce collections; every commerce mutation goes over HTTP through commerce_api's ToolGateway. The caveat is repeated at the top of `iam.tf`; do not present the IAM setup as collection-scoped.
 
 ## 4. Build, push and deploy the images
 
-The parallel infra task ships `infra/deploy/Dockerfile.{commerce_api,signal_worker,agent_runtime,web}` (uv-based multi-stage for Python, node multi-stage for web) plus `build.sh` / `build.ps1`. The shape of the step:
+Run either script from the repo root — they are equivalent, and both do the whole job (resolve the project number, compute the deterministic commerce_api URL, `gcloud auth configure-docker`, build all four images for `linux/amd64`, push):
 
 ```bash
-gcloud auth configure-docker <REGION>-docker.pkg.dev
-# for each of the four images:
-docker build -f infra/deploy/Dockerfile.commerce_api -t <REGION>-docker.pkg.dev/<PROJECT_ID>/margvia/commerce-api:v1 .
-docker push  <REGION>-docker.pkg.dev/<PROJECT_ID>/margvia/commerce-api:v1
+./infra/deploy/build.sh <PROJECT_ID> [REGION] [REPO] [TAG]      # defaults: us-central1 margvia latest
 ```
 
-Deploy each image to its Cloud Run service (Terraform provisions the services; a new revision is a `gcloud run deploy ... --image ...` or a re-apply with the new tag). After deploy, note the four service URLs from the Terraform outputs — they feed the env matrix below.
+```powershell
+.\infra\deploy\build.ps1 -ProjectId <PROJECT_ID> [-Region us-central1] [-Repo margvia] [-Tag latest] [-CommerceApiUrl <URL>]
+```
+
+The defaults must match the Terraform variables `region` / `artifact_repository` / `image_tag`. Images land at `<REGION>-docker.pkg.dev/<PROJECT_ID>/margvia/{commerce-api,signal-worker,agent-runtime,web}:<TAG>` — the same string `outputs.tf` prints as `artifact_registry`.
+
+The four Dockerfiles, all built with the **repo root as context** (the root `.dockerignore` strips `.git`, `.venv`, `__pycache__`, `**/tests`, `docs`, `evals`, `infra`, `*.md`, `apps/web/node_modules` and `apps/web/.next`):
+
+| Dockerfile | Shape |
+| --- | --- |
+| `infra/deploy/Dockerfile.commerce_api` | `uv` multi-stage: `uv sync --frozen --no-dev --package margvia-commerce` in the builder, `python:3.13-slim-bookworm` runtime, non-root `margvia` user, `scenarios/` baked in at `/app/scenarios` (`MARGVIA_SCENARIOS_DIR`), uvicorn on `${PORT:-8080}` |
+| `infra/deploy/Dockerfile.signal_worker` | same pattern, `--package margvia-signals` |
+| `infra/deploy/Dockerfile.agent_runtime` | same pattern, `--package margvia-agents` |
+| `infra/deploy/Dockerfile.web` | node multi-stage (`deps` → `builder` → `runner`). `apps/web/next.config.ts` sets `output: "standalone"`, so the runner copies `.next/standalone` (server.js + only the traced `node_modules` files), then `.next/static` and `public/` next to it, and runs `node server.js` as the non-root `node` user with `HOSTNAME=0.0.0.0` and `PORT=8080` |
+
+`NEXT_PUBLIC_API_URL` is inlined into the client bundle at **build** time, so the web image is built with `--build-arg NEXT_PUBLIC_API_URL=<commerce_api_url>` (both scripts do this, defaulting to the deterministic `https://margvia-commerce-api-<project-number>.<region>.run.app`). A runtime env var cannot change it — **rebuild the web image if that URL ever changes.**
+
+No local Docker? Use `gcloud builds submit` with a small Cloud Build config per image (same Dockerfile paths, same repo-root context).
+
+Deployment itself is Terraform's phase 2 (§3.2): `run.tf` points each service at `<registry>/<image>:<var.image_tag>`. A later revision is either `terraform apply -var "image_tag=<new tag>"` or a direct `gcloud run deploy <service> --image ...`. Then read the URLs that feed the env matrix below:
+
+```bash
+terraform -chdir=infra/terraform output    # commerce_api_url, signal_worker_url, agent_runtime_url, web_url, ...
+```
 
 ## 5. The environment flip
 
@@ -79,8 +131,11 @@ All Python configuration flows through `margvia_platform.settings.Settings` (pyd
 | `MARGVIA_TOPIC_AGENT_RUN_EVENTS` | `agent-run-events` | same |
 | `MARGVIA_QUEUE_VERIFICATION` | `verification-tasks` | same |
 | `MARGVIA_QUEUE_RETRY` | `retry-tasks` | same |
+| `MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL` | unset (the local queue ignores it) | `margvia-agent-runtime@<PROJECT_ID>.iam.gserviceaccount.com` — **required** with `MARGVIA_TASKS=cloudtasks`: the Cloud Tasks API only mints an OIDC token for an HTTP target when the task names a service account. `run.tf` sets it from the SA `iam.tf` provisions — which already holds `actAs` on itself and `run.invoker` on agent_runtime |
 | `MARGVIA_INTERNAL_TOKEN` | `local-dev-token` | a strong random secret from Secret Manager, identical across the three Python services (they call each other with it) |
 | `MARGVIA_FULL_CONTENT_CAPTURE` | `false` | `false` — must stay false; a settings validator **rejects** `true` whenever `MARGVIA_MODE != local` (PRD §24.8) |
+
+Three more `MARGVIA_*` vars are read straight from `os.environ` by commerce_api rather than through `Settings`, and `run.tf` sets all three on the commerce-api service: `MARGVIA_PRODUCER_VERSION` (`local-dev` → the deployed image tag; stamped into event envelopes), `MARGVIA_CORS_ORIGINS` (`http://localhost:3000` → the web Cloud Run URL) and `MARGVIA_SCENARIOS_DIR` (`<repo>/scenarios` → `/app/scenarios`, baked into the image by `Dockerfile.commerce_api`).
 
 ### `GOOGLE_*` variables (read by Google client libraries)
 
@@ -120,22 +175,37 @@ curl -X POST "$COMMERCE_API_URL/v1/goals/compile" \
 
 Expect a `GoalContract` draft. Then check a `model_calls` document exists in Firestore with real `usage_metadata` tokens and an `estimated_cost_usd` computed from the pricing catalog (not a fabricated FakeGeminiLlm count).
 
-Then run the agent eval suites against the real model:
+Then run the agent eval suites against the real model. `evals/runner.py` drives the **production** ADK stages (`margvia_agents.graph` / `margvia_agents.runner`) over a fresh in-memory `Platform` per case, so only the model backend swaps:
 
 ```bash
-uv run python evals/runner.py --backend vertex
+uv run python evals/runner.py                    # all suites on the fake backend — must be green first
+uv run python evals/runner.py --suite planning   # one suite: diagnosis | planning | policy_compliance | tool_trajectories
+uv run python evals/runner.py --backend vertex   # the GCP-day switch: first real-model run
 ```
 
-> **Pending-evals note:** `evals/runner.py` and the case files are being authored in the parallel integration/evals phase — `evals/` currently holds the suite directories only. Run this step once that task lands; the suites must first be green on `--backend fake`.
+Output is a PASS/FAIL table on stdout plus a JSON report at `evals/out/report.json` (expected vs observed per check). Exit code `0` only when every executed case passed, `1` on any failure, `2` when no cases were found or the backend is misconfigured.
+
+`--backend vertex` needs ADC (`gcloud auth application-default login`) and `GOOGLE_CLOUD_PROJECT`; `GOOGLE_CLOUD_LOCATION` defaults to `us-central1` and the runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself. Reading the results: `policy_compliance` is model-free (the deterministic PRD §16.3 gate is pure code) and must stay identical on both backends, while `diagnosis`, `planning` and `tool_trajectories` call the live model — their expected values were pinned against the deterministic backend, so score them against the PRD §27 target ("at least 90% correct tool trajectory across curated eval cases"), not against a perfect first vertex run. `evals/README.md` has the case schema and the per-suite check semantics.
 
 ## 7. Cloud Scheduler activation
 
-Intent (provisioned by Terraform): two scheduler jobs drive the proactive loops —
+`scheduler.tf` provisions the proactive loop that the Scenario Lab's `advance_day` timeline entry stands in for locally (the scenario engine is explicitly the scheduler-equivalent):
 
-1. **Daily strategic review** — a daily cron that emits the `goal.daily_review_due` root event for the active goal via commerce_api, exactly like the Scenario Lab's `advance_day` timeline entry does locally (the scenario engine is explicitly the scheduler-equivalent).
-2. **Horizon check** — verifies whether the active goal's horizon has completed and triggers goal completion.
+1. **`margvia-daily-review`** — cron `var.daily_review_schedule` (default `0 9 * * *`, `var.scheduler_time_zone` = `Etc/UTC`), always created.
+2. **`margvia-horizon-check`** — cron `var.horizon_check_schedule` (default `0 21 * * *`), **created only when `horizon_check_enabled = true`**. It is off by default because horizon evaluation already happens inside the daily-review bounded run (the goal contract dates are part of the loaded context), so it is just a second end-of-day trigger.
 
-After `terraform apply`, confirm the jobs exist (`gcloud scheduler jobs list`), then **force one run** (`gcloud scheduler jobs run <job>`) with a goal active and verify: a `goal.daily_review_due` event appears in the `events` collection, and either an agent run follows or a `daily_review_gate` skip record is persisted (the §9.3 conditions decide which — both are valid proof).
+Both jobs `POST {agent_runtime_url}/internal/agent-runs` with `{"trigger_type": "daily_review", "store_id": <store_id>}`, authenticated with an OIDC token for the `margvia-scheduler` SA (audience = the agent_runtime URL). agent_runtime resolves the active goal itself when no `goal_id` is given.
+
+> **Deliberate deviation from the PRD, read before demoing.** PRD §9.3 wants the cron to make **commerce_api** emit a `goal.daily_review_due` root event so the normal path runs (scheduler → commerce_api → Pub/Sub → signal_worker daily-review gate → agent run). commerce_api exposes no such route outside the Scenario Lab engine, so the job calls agent_runtime's direct trigger instead. Consequence: **no `goal.daily_review_due` document lands in the `events` collection and the signal_worker `daily_review_gate` is skipped** — the bounded run still records everything it does. Closing this needs one small internal commerce_api route emitting the root event, then re-pointing `http_target.uri`; it is tracked as gap 4 in `infra/deploy/deploy.md` §8.
+
+After the apply, confirm the jobs exist and force one run rather than waiting for the cron:
+
+```bash
+gcloud scheduler jobs list --location <REGION>
+gcloud scheduler jobs run margvia-daily-review --location <REGION>
+```
+
+With a goal active, verify an `agent_runs` document appears for the store with `trigger_type = "daily_review"` (and, once the commerce route above exists, the `goal.daily_review_due` event plus either a following agent run or a persisted `daily_review_gate` skip record — the §9.3 conditions decide which, and both are valid proof).
 
 ## 8. Cloud Trace verification
 
@@ -171,9 +241,9 @@ With `MARGVIA_TELEMETRY=gcp`, all three services export ADK + custom business sp
 | Real Gemini 3.7 Flash output quality and schema compliance (repair-retry rate) | FakeGeminiLlm is deterministic by design; §6 smoke test + evals on `--backend vertex` |
 | Real `usage_metadata` token counts and cost figures | Local counts are fabricated deterministically |
 | Firestore behavior at real latency (transactions, composite indexes actually serving the §20 queries) | The in-memory store and mocked clients cannot prove index configuration |
-| Pub/Sub push delivery + OIDC to the internal endpoints | Local bus fakes the push envelope over localhost. **Known integration item:** the internal-auth middleware currently implements the shared-token check (local mode); accepting Cloud Run OIDC identity for Pub/Sub push (which cannot attach custom headers) is the designed GCP path and must be wired/verified here |
+| Pub/Sub push delivery + OIDC to the internal endpoints | Local bus fakes the push envelope over localhost. Both internal-auth checks — signal_worker's `require_internal` and agent_runtime's `internal_auth` middleware — accept a Cloud Run OIDC bearer when `mode == "gcp"` — Pub/Sub push cannot attach custom headers — and that branch is unit-tested, but only a real push delivery proves the end-to-end IAM + audience wiring |
 | Cloud Tasks OIDC callbacks at real (non-scaled) delays | Local queue uses asyncio + `time_scale` |
-| Cloud Scheduler → daily review trigger path | Locally only the scenario engine's `advance_day` emits it; the scheduler-facing target is finalized with the Terraform task |
+| Cloud Scheduler → daily review trigger path | Locally only the scenario engine's `advance_day` emits it. `scheduler.tf` now targets agent_runtime's direct trigger, which skips the signal_worker daily-review gate and the ledger event — see the §7 deviation note before using this as demo proof |
 | Cloud Trace/Logging/Monitoring export end-to-end | Local telemetry uses console/OTLP/in-memory exporters |
 | Cloud Run cold starts, scale-to-zero, service-to-service auth, per-service SA least privilege | Platform-level behavior |
-| Web app on Cloud Run with `NEXT_PUBLIC_API_URL` baked to the public API URL | Built locally against localhost |
+| Web app on Cloud Run with `NEXT_PUBLIC_API_URL` baked to the public API URL | Built locally against localhost. The `output: "standalone"` build is verified here (`pnpm --dir apps/web build` emits `.next/standalone/server.js`), but `node server.js` inside the image — with `public/` and `.next/static` copied next to it — has only ever run through `next start` locally |

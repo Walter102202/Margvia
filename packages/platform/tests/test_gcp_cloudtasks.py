@@ -81,17 +81,31 @@ async def test_oidc_token_audience_is_target_url(queue, fake_client):
 async def test_oidc_service_account_email_included_when_configured(
     gcp_settings, fake_client, fixed_clock
 ):
+    """The Cloud Tasks API requires the SA for HTTP-target OIDC (audience stays)."""
+    target = "https://agent-runtime.example/internal/verifications/ver_3/run"
     queue = CloudTasksQueue(
         gcp_settings,
         client=fake_client,
         clock=fixed_clock,
         service_account_email="agent-runtime@margvia-demo.iam.gserviceaccount.com",
     )
-    await queue.enqueue("retry-tasks", "https://x.example/run", {}, 0.0, {})
+    await queue.enqueue("retry-tasks", target, {}, 0.0, {})
     oidc = fake_client.requests[0]["task"]["http_request"]["oidc_token"]
-    assert oidc["service_account_email"] == (
-        "agent-runtime@margvia-demo.iam.gserviceaccount.com"
-    )
+    assert oidc == {
+        "audience": target,
+        "service_account_email": "agent-runtime@margvia-demo.iam.gserviceaccount.com",
+    }
+
+
+async def test_oidc_token_omits_service_account_email_when_not_configured(
+    queue, fake_client
+):
+    """Unconfigured stays byte-for-byte the pre-existing audience-only token."""
+    target = "https://agent-runtime.example/internal/verifications/ver_4/run"
+    await queue.enqueue("retry-tasks", target, {}, 0.0, {})
+    assert fake_client.requests[0]["task"]["http_request"]["oidc_token"] == {
+        "audience": target
+    }
 
 
 async def test_schedule_time_is_now_plus_delay_without_time_scale(

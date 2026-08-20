@@ -6,7 +6,9 @@ uvicorn entry point built from environment settings.
 
 ``POST /internal/events/push`` accepts the Pub/Sub push envelope
 (``{"message": {"data": <b64 json>, "attributes": {...}}, "subscription": ...}``),
-requires the ``X-Margvia-Internal`` token in local mode, extracts the W3C
+requires the ``X-Margvia-Internal`` token in local mode (in gcp mode a
+``Authorization: Bearer <OIDC>`` header validated upstream by Cloud Run
+ingress + IAM is accepted instead), extracts the W3C
 trace context from the message attributes (PRD 19.6) and continues that trace
 around the deterministic ingestion pipeline. Observability failures never
 affect business behavior (PRD section 26).
@@ -89,7 +91,12 @@ def create_app(platform: Platform | None = None) -> FastAPI:
     app.state.platform = platform
 
     def require_internal(request: Request) -> None:
-        if request.headers.get(INTERNAL_HEADER) != settings.internal_token:
+        token = request.headers.get(INTERNAL_HEADER)
+        bearer = request.headers.get("Authorization", "")
+        # Pub/Sub push cannot send custom headers; on GCP it sends an OIDC bearer
+        # token that Cloud Run ingress + IAM already validated (PRD section 21).
+        oidc_ok = settings.mode == "gcp" and bearer.startswith("Bearer ")
+        if token != settings.internal_token and not oidc_ok:
             raise HTTPException(status_code=401, detail="missing or invalid internal token")
 
     @app.post("/internal/events/push")
