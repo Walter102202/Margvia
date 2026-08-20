@@ -239,6 +239,18 @@ async def load_run_context(
         campaigns.append(row)
 
     storefront = dict(store_doc.get("storefront") or {})
+    # Current placement holders for the simulator's reallocation model —
+    # storefront state the BusinessSnapshot does not carry (same seam as
+    # sku_economics above).
+    hero = storefront.get("featured_product_id")
+    sim_config = sim_config.model_copy(
+        update={
+            "current_featured_product_id": hero if isinstance(hero, str) else None,
+            "current_featured_ids": [
+                item for item in storefront.get("featured_ids") or [] if isinstance(item, str)
+            ],
+        }
+    )
 
     # Locked entities: every open incident with strictly higher priority than the
     # current one (all open incidents when this run has no incident).

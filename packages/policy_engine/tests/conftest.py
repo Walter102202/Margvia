@@ -154,6 +154,7 @@ def _run_gate(
     registered_tools: set[str] | None = None,
     rollback_available: bool = True,
     current_prices: dict[str, float] | None = DEFAULT_CURRENT_PRICES,
+    strict_improvement_skus: set[str] | None = None,
 ) -> PolicyResult:
     return evaluate_plan(
         plan if plan is not None else _make_plan(),
@@ -166,6 +167,7 @@ def _run_gate(
         ),
         rollback_available=rollback_available,
         current_prices=current_prices,
+        strict_improvement_skus=strict_improvement_skus,
     )
 
 

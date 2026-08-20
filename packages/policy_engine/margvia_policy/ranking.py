@@ -7,15 +7,20 @@ After the policy gate filters infeasible plans, every candidate receives:
     risk_adjusted_score =
         expected_incremental_revenue × confidence
       − downside_weight × expected_downside      (default 0.50)
-      − spend_saving_weight × expected_marketing_spend  (default 1.00)
+      − spend_saving_weight × min(0, expected_marketing_spend)  (default 1.00)
       − operational_action_cost                  (action_cost_per_step × step count)
 
 ``expected_marketing_spend`` is the plan's *net new* committed spend over the
-horizon (PRD section 16.2), so it is negative when a plan frees budget. It is
-subtracted rather than ignored because ``expected_incremental_revenue`` is a
-revenue figure: without this term a plan that buys revenue is scored as if the
-budget were free, and a purely cost-saving plan (pausing a non-incremental
-campaign) can never score above zero no matter how much it saves.
+horizon (PRD section 16.2), so it is negative when a plan frees budget. The
+spend term only *credits* savings — hence the ``min(0, …)``. Positive spend
+is deliberately not charged here: the simulator already folds it into
+``fixed_costs`` and therefore into ``expected_downside = max(0, fixed_costs −
+pessimistic_effect)``, so charging it again would bill the same dollars twice.
+Savings are the mirror case — they *reduce* ``fixed_costs``, but the
+``max(0, …)`` clamp discards the credit, so a purely cost-saving plan
+(pausing a non-incremental campaign) would never score above zero no matter
+how much it saves. This is a documented deviation from the three-term formula
+PRD 16.4 lists literally; see docs/architecture.md.
 
 The coefficients are configurable arguments. ``Ranking.selected`` is ``None``
 — meaning ``NO_ACTION`` — when no plan is feasible or the best feasible score
@@ -81,7 +86,7 @@ def rank_plans(
         score = (
             sim.expected_incremental_revenue * sim.confidence
             - downside_weight * sim.expected_downside
-            - spend_saving_weight * sim.expected_marketing_spend
+            - spend_saving_weight * min(0.0, sim.expected_marketing_spend)
             - operational_action_cost
         )
         entries.append(

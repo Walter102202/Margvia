@@ -41,7 +41,7 @@ Rule 4 (stockout) is evaluated per SKU against that SKU's own baseline — see t
 comment at the rule itself.
 """
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Set
 from decimal import Decimal
 from typing import Any
 
@@ -67,6 +67,14 @@ __all__ = ["evaluate_plan"]
 #: stockout diagnostics (never a real SKU id).
 _STORE_WIDE = "__store__"
 
+#: Post-vs-baseline stockout probabilities are 500-draw Monte Carlo estimates;
+#: their standard error is up to ~0.022 (p=0.5), so an apparent worsening
+#: smaller than this is estimator noise, not evidence the plan created risk.
+#: The strict-improvement branch for the incident's own SKUs deliberately gets
+#: no tolerance: exact equality there is the no-op signature being rejected.
+STOCKOUT_NOISE_TOLERANCE = 0.01
+
+
 
 def evaluate_plan(
     plan: CandidatePlan,
@@ -78,12 +86,18 @@ def evaluate_plan(
     registered_tools: set[str],
     rollback_available: bool = True,
     current_prices: Mapping[str, float] | None = None,
+    strict_improvement_skus: Set[str] | None = None,
 ) -> PolicyResult:
     """Evaluate one candidate plan against the nine PRD 16.3 rules.
 
     ``current_prices`` is the authoritative ``sku -> current price`` mapping
     read from the store; it is the only source rule 3a trusts for the price a
     change is measured against (see the module docstring).
+
+    ``strict_improvement_skus`` are the SKUs the current incident is about
+    (the signal's entity ids): rule 4 demands a strict stockout improvement
+    for them when they already breach the limit, because a plan produced FOR
+    that incident that leaves them untouched is not mitigating anything.
 
     Returns a :class:`margvia_domain.PolicyResult` with ``allowed=False`` and
     one reason code per failed rule (PRD 16.3 order); each failure records
@@ -138,20 +152,31 @@ def evaluate_plan(
     # The carve-out is PRD 14.1 feasibility, now scoped to the individual SKU: a
     # SKU whose baseline risk already exceeds the limit — exactly the condition
     # an inventory incident is mitigating — may still exceed it afterwards as
-    # long as the plan does not make it worse, otherwise no PRD 14.1 mitigation
-    # could ever pass the gate and the workflow could never execute an action
-    # (PRD 25 item 14). A SKU with no baseline diagnostic is compared against 0.0,
-    # i.e. the plain literal rule (fail closed).
+    # long as the plan does not make it worse (PRD 25 item 14). For the SKUs
+    # THIS incident is about (``strict_improvement_skus``) the bar is higher:
+    # equality is a breach, because a plan produced for that incident that
+    # leaves its at-risk SKU untouched is not mitigating anything — before the
+    # simulator's placement_demand_reallocation model the gate rubber-stamped
+    # exactly those no-ops (measured 1.00 -> 1.00). The strictness is scoped
+    # to the incident's own SKUs so a standing breach never blocks unrelated
+    # incidents from acting (a campaign pause is not required to fix the hair
+    # oil's stockout). A SKU with no baseline diagnostic is compared against
+    # 0.0, i.e. the plain literal rule (fail closed).
     #
     # A plan with no steps takes no action, so there is no "after action" state to
     # bound; NO_ACTION must stay selectable (PRD 16.1), exactly as rule 9 treats it.
     stockout_limit = risk.maximum_stockout_probability_after_action
+    strict_skus = strict_improvement_skus or frozenset()
     if plan.steps:
         post_by_sku, baseline_by_sku = _stockout_by_sku(sim)
         breaching = [
             value
             for sku, value in post_by_sku.items()
-            if value > stockout_limit and value > baseline_by_sku.get(sku, 0.0)
+            if value > stockout_limit
+            and (
+                value > baseline_by_sku.get(sku, 0.0) + STOCKOUT_NOISE_TOLERANCE
+                or (sku in strict_skus and value >= baseline_by_sku.get(sku, 0.0))
+            )
         ]
         if breaching:
             failures.append((STOCKOUT_RISK_LIMIT, stockout_limit, max(breaching)))

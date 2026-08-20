@@ -295,6 +295,13 @@ class BoundedRunEngine:
         # Rule 3a must measure a price change against the STORE's current price,
         # never the ``old_price`` the planner wrote into the step (PRD 7.4).
         current_prices = _catalog_prices(ctx.catalog)
+        # Rule 4 strictness is scoped to the SKUs THIS run is mitigating: an
+        # inventory incident's plans must strictly improve its at-risk SKUs.
+        strict_skus: set[str] = set()
+        if ctx.signal is not None and ctx.signal.type == "inventory_plan_at_risk":
+            strict_skus.update(ctx.signal.entity_ids)
+        if ctx.incident is not None and ctx.incident.signal_type == "inventory_plan_at_risk":
+            strict_skus.update(ctx.incident.entity_ids)
         with business_span("policy.gate", {"workflow_run_id": recorder.workflow_run_id}):
             for plan in candidates:
                 policies[plan.plan_id] = evaluate_plan(
@@ -306,6 +313,7 @@ class BoundedRunEngine:
                     registered_tools=set(TOOL_NAMES),
                     rollback_available=True,
                     current_prices=current_prices,
+                    strict_improvement_skus=strict_skus,
                 )
         recorder.record_stage("PolicyGate")
         for plan in candidates:

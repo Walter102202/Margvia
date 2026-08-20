@@ -50,8 +50,15 @@ class TestScoreArithmetic:
         assert ranking.ordered[0].operational_action_cost == 0.0
         assert ranking.ordered[0].risk_adjusted_score == pytest.approx(85.0)
 
-    def test_committed_marketing_spend_is_charged_against_the_score(self, make_plan, make_sim):
-        # 310 x 0.82 - 0.5 x 70 - 1.0 x 200 - 5 x 3 = 254.2 - 35 - 200 - 15 = 4.2
+    def test_positive_marketing_spend_is_not_charged_twice(self, make_plan, make_sim):
+        """Committed spend reaches the score only through ``expected_downside``.
+
+        The simulator folds positive spend into ``fixed_costs`` and hence into
+        ``expected_downside``, so the spend term must ignore it (``min(0, ...)``)
+        or the same dollars are billed twice: the score with 200 of committed
+        spend equals the score without it.
+        """
+        # 310 x 0.82 - 0.5 x 70 - 1.0 x min(0, 200) - 5 x 3 = 254.2 - 35 - 0 - 15 = 204.2
         plan = make_plan()  # 3 steps
         sim = make_sim(
             expected_incremental_revenue=310.0,
@@ -60,7 +67,7 @@ class TestScoreArithmetic:
             expected_marketing_spend=200.0,
         )
         ranking = rank_plans([(plan, sim, _allowed(plan.plan_id))])
-        assert ranking.ordered[0].risk_adjusted_score == pytest.approx(4.2)
+        assert ranking.ordered[0].risk_adjusted_score == pytest.approx(204.2)
 
     def test_saved_marketing_spend_can_carry_a_pure_cost_saving_plan(self, make_plan, make_sim):
         """Pausing a non-incremental campaign: no revenue, only freed budget.

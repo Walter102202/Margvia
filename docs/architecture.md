@@ -148,6 +148,21 @@ Locally, the model backend is `margvia_agents.llm.fake.FakeGeminiLlm` — a real
 - It is **not** intelligence. It exists so the deterministic 95% of the system (detectors, simulation, policy, tools, verification, traceability) is testable and demo-able without credentials, and so agent evals have a stable baseline.
 - The switch is `MARGVIA_MODEL_BACKEND=vertex` (`margvia_agents.llm.factory.get_model`): agents then receive the model string `gemini-3.7-flash` and ADK's google-genai client calls Vertex AI (via `GOOGLE_GENAI_USE_VERTEXAI=1` + project/location). Zero code changes; the real-model behavior is validated on GCP-connection day (see the runbook).
 
+### Ranking: a documented deviation from PRD §16.4
+
+PRD §16.4 lists three score terms (revenue × confidence, weighted downside, per-step action cost). The implemented `rank_plans` (`packages/policy_engine/margvia_policy/ranking.py`) adds a fourth, deliberately asymmetric spend term:
+
+```text
+− spend_saving_weight × min(0, expected_marketing_spend)
+```
+
+`expected_marketing_spend` is the plan's *net new* committed spend over the horizon, negative when a plan frees budget (e.g. pausing a campaign). The asymmetry is the point:
+
+- **Positive spend is not charged here.** The simulator already folds committed spend into `fixed_costs`, and `expected_downside = max(0, fixed_costs − pessimistic_effect)` therefore already bills it; charging it in the ranking too would count the same dollars twice.
+- **Savings are credited here** because the `max(0, …)` clamp on the downside discards them: without this term, a purely cost-saving plan (no revenue upside, freed budget) could never score above zero and NO_ACTION would always beat it.
+
+The plan's full positive spend still hits the **hard budget constraint** in the policy gate (`maximum_marketing_spend`), which is unaffected by this scoring choice.
+
 ## 4. Three-layer observability (PRD §24.2)
 
 Business truth and technical telemetry are deliberately separate: the Firestore(-equivalent) audit write is **mandatory**, telemetry export is **best-effort** and can never block or alter a business decision (exporters are wrapped in never-raise guards).

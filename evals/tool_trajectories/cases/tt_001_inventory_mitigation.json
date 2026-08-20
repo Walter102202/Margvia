@@ -10,7 +10,7 @@
         "HAIR-OIL-100"
       ],
       "evidence": {
-        "available_inventory": 24,
+        "available_inventory": 26,
         "forecast_demand_until_goal_end": 42.0,
         "projected_stockout_date": "2026-08-23",
         "stockout_probability": 0.83,
@@ -36,7 +36,7 @@
           "active": true,
           "velocity": 6.0,
           "same_weekday_velocity": 1.0,
-          "available": 24,
+          "available": 26,
           "safety_stock": 6
         },
         {
@@ -103,7 +103,17 @@
             "attach_rate_per_day": 1.2,
             "active": true
           }
-        }
+        },
+        "placement_demand_reallocation": true,
+        "placement_reallocation_share": 0.7,
+        "inventory_capped_revenue": true
+      },
+      "storefront": {
+        "featured_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "featured_product_id": "prod_skin_serum"
       }
     }
   },

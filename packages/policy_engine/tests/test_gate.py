@@ -218,8 +218,55 @@ class TestStockoutRule:
             run_gate(sim=sim), STOCKOUT_RISK_LIMIT, limit=0.10, observed=0.82
         )
 
+    def test_incident_target_sku_left_unchanged_fails(self, run_gate, make_sim):
+        """Equality is a breach FOR THE INCIDENT'S OWN SKU: a no-op "mitigation" is rejected.
+
+        Before the simulator's reallocation model, placement plans left the
+        at-risk SKU's stockout byte-identical (1.00 -> 1.00) and the old
+        not-worse condition waved them through as mitigations.
+        """
+        sim = make_sim(
+            stockout_probability=0.78,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.78},
+                "stockout_by_sku": {"sku_A": 0.78, "sku_B": 0.02},
+                "baseline_stockout_by_sku": {"sku_A": 0.78, "sku_B": 0.02},
+            },
+        )
+        _assert_single_failure(
+            run_gate(sim=sim, strict_improvement_skus={"sku_A"}),
+            STOCKOUT_RISK_LIMIT,
+            limit=0.10,
+            observed=0.78,
+        )
+
+    def test_worsening_within_mc_noise_tolerance_passes(self, run_gate, make_sim):
+        """A +0.005 shift is within the 500-draw estimator's noise, not created risk."""
+        sim = make_sim(
+            stockout_probability=0.785,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.78},
+                "stockout_by_sku": {"sku_A": 0.785, "sku_B": 0.02},
+                "baseline_stockout_by_sku": {"sku_A": 0.78, "sku_B": 0.02},
+            },
+        )
+        assert run_gate(sim=sim).allowed is True
+
+    def test_standing_breach_does_not_block_an_unrelated_incident(self, run_gate, make_sim):
+        """A pre-existing over-limit SKU the plan leaves untouched is not this
+        incident's problem: without strict_improvement_skus, not-worse passes."""
+        sim = make_sim(
+            stockout_probability=0.78,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.78},
+                "stockout_by_sku": {"sku_A": 0.78, "sku_B": 0.02},
+                "baseline_stockout_by_sku": {"sku_A": 0.78, "sku_B": 0.02},
+            },
+        )
+        assert run_gate(sim=sim).allowed is True
+
     def test_mitigating_an_already_breaching_sku_passes(self, run_gate, make_sim):
-        """PRD 14.1 feasibility: a real mitigation of an over-limit SKU stays selectable."""
+        """PRD 14.1 feasibility: a STRICT mitigation of an over-limit SKU stays selectable."""
         sim = make_sim(
             stockout_probability=0.61,
             constraint_results={

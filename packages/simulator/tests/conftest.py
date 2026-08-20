@@ -151,6 +151,17 @@ def config_incremental_attribution(config: SimulationConfig) -> SimulationConfig
 
 
 @pytest.fixture
+def config_reallocation(config: SimulationConfig) -> SimulationConfig:
+    """Same economy with placement reallocation on; sku_a currently holds a featured-list slot."""
+    return config.model_copy(
+        update={
+            "placement_demand_reallocation": True,
+            "current_featured_ids": ["sku_a"],
+        }
+    )
+
+
+@pytest.fixture
 def config_with_bundle(config: SimulationConfig) -> SimulationConfig:
     """Same economy plus one existing active bundle bnd_1 = [sku_a, sku_b] @ $27, 2 units/day."""
     return config.model_copy(

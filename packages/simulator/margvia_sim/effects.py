@@ -166,6 +166,77 @@ class SimulationConfig(_SimModel):
     # Placement effects.
     placement_featured_factor: float = Field(default=1.15, gt=0)
     hero_featured_factor: float = Field(default=1.25, gt=0)
+    placement_demand_reallocation: bool = Field(
+        default=False,
+        description=(
+            "When true, SKU placement REALLOCATES attention instead of minting "
+            "demand: a newly featured SKU's uplift is drawn pro-rata from every "
+            "other SKU's standalone demand, and a SKU losing its placement "
+            "releases its uplift back the same way, so total standalone demand "
+            "is conserved. This is what lets a PRD 14.1 exposure-reduction plan "
+            "actually lower the at-risk SKU's stockout probability. Bundle "
+            "placement keeps the multiplicative model in both modes (bundles "
+            "have no standalone demand to shift). False keeps the legacy model "
+            "(featuring mints demand; de-featuring changes nothing)."
+        ),
+    )
+    current_featured_product_id: str | None = Field(
+        default=None,
+        description=(
+            "Product (sku or product_id) currently holding the hero slot — "
+            "storefront state the BusinessSnapshot does not carry. Its observed "
+            "demand is assumed to already include hero_featured_factor. Only "
+            "meaningful when placement_demand_reallocation is true."
+        ),
+    )
+    current_featured_ids: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Products (skus or product_ids) currently in the storefront featured "
+            "list; observed demand is assumed to already include "
+            "placement_featured_factor. Only meaningful when "
+            "placement_demand_reallocation is true."
+        ),
+    )
+    placement_reallocation_share: float = Field(
+        default=1.0,
+        ge=0,
+        le=1,
+        description=(
+            "Share of a placement uplift that is attention SHIFTED from the "
+            "other SKUs - drawn from them on promotion, returned to them on "
+            "demotion. The remaining 1 - share is net-new visibility demand: "
+            "browsers a prominent placement converts who would otherwise have "
+            "bounced; it appears on promotion and evaporates on demotion. 1.0 "
+            "is pure conservation. Only read when placement_demand_reallocation "
+            "is true."
+        ),
+    )
+    placement_conversion_recovery_share: float = Field(
+        default=0.0,
+        ge=0,
+        le=1,
+        description=(
+            "Share of the store's CURRENT conversion shortfall (relative gap "
+            "vs the baseline conversion rate, expressed in baseline orders/day) "
+            "that one real merchandising rotation recovers: shoppers the stale "
+            "featured block was failing to convert. Consumed on first rotation "
+            "- a second rotation cannot recover the same gap again. 0 disables "
+            "the channel. Only read when placement_demand_reallocation is true."
+        ),
+    )
+    inventory_capped_revenue: bool = Field(
+        default=False,
+        description=(
+            "When true, a SKU's standalone channel can sell at most its "
+            "available units over the horizon: demand beyond inventory earns "
+            "no revenue and incurs no COGS. This prices lost sales into the "
+            "score - an exposure-reduction plan that diverts demand an at-risk "
+            "SKU could never have served stops being modeled as pure revenue "
+            "loss. Bundle units are not capped (documented simplification). "
+            "False keeps uncapped revenue."
+        ),
+    )
 
     # Campaign effects (reach x conversion x AOV).
     campaign_reach_per_day: float = Field(default=200.0, ge=0)
@@ -279,6 +350,16 @@ class SimState:
     marketing_spend_delta: float = 0.0
     shipping_subsidy_total: float = 0.0
     created_bundle_count: int = 0
+    #: Current placement holders (maintained only under
+    #: ``config.placement_demand_reallocation``): the hero-slot SKU and the
+    #: storefront featured list, so a plan that removes a placement releases
+    #: the demand that placement was holding.
+    hero_sku: str | None = None
+    featured_skus: set[str] = field(default_factory=set)
+    #: Store-level conversion shortfall vs baseline, in baseline orders/day;
+    #: a real placement rotation can recover part of it (and consumes it).
+    conversion_gap_orders_per_day: float = 0.0
+    conversion_recovery_orders_per_day: float = 0.0
     notes: list[str] = field(default_factory=list)
 
     def inventory_demand_per_day(self, sku: str) -> float:
@@ -371,6 +452,26 @@ def build_state(
             active=economics.active,
         )
 
+    if config.placement_demand_reallocation:
+        # Observed velocities already include the uplift of the CURRENT layout,
+        # so the baseline only records who holds each placement; effects release
+        # or move that demand when a step changes the layout.
+        hero = config.current_featured_product_id
+        if isinstance(hero, str):
+            resolved = config.product_id_to_sku.get(hero, hero)
+            if resolved in state.skus:
+                state.hero_sku = resolved
+        for identifier in config.current_featured_ids:
+            if isinstance(identifier, str):
+                resolved = config.product_id_to_sku.get(identifier, identifier)
+                if resolved in state.skus:
+                    state.featured_skus.add(resolved)
+        rate = snapshot.conversion.conversion_rate
+        baseline_rate = snapshot.conversion.baseline_conversion_rate
+        if rate is not None and baseline_rate:
+            shortfall = max(0.0, (baseline_rate - rate) / baseline_rate)
+            state.conversion_gap_orders_per_day = shortfall * state.baseline_daily_orders
+
     for campaign_id, campaign in snapshot.campaigns.items():
         days_active = campaign.hours_active / 24.0 if campaign.hours_active > 0 else 1.0
         state.campaign_rates[campaign_id] = (
@@ -410,8 +511,11 @@ def state_totals(state: SimState, config: SimulationConfig) -> StateTotals:
         effective = sku_state.effective_price
         if effective is None:
             continue
-        revenue += sku_state.demand_per_day * effective * horizon
-        variable_cogs += sku_state.demand_per_day * sku_state.unit_cost * horizon
+        units = sku_state.demand_per_day * horizon
+        if config.inventory_capped_revenue and sku_state.available is not None:
+            units = min(units, float(max(0, sku_state.available)))
+        revenue += units * effective
+        variable_cogs += units * sku_state.unit_cost
     for bundle in state.bundles.values():
         if not bundle.active:
             continue
@@ -422,6 +526,11 @@ def state_totals(state: SimState, config: SimulationConfig) -> StateTotals:
     checkout_revenue = state.extra_checkout_orders_per_day * config.average_order_value * horizon
     revenue += checkout_revenue
     variable_cogs += checkout_revenue * (1.0 - state.blended_margin_pct)
+    recovery_revenue = (
+        state.conversion_recovery_orders_per_day * config.average_order_value * horizon
+    )
+    revenue += recovery_revenue
+    variable_cogs += recovery_revenue * (1.0 - state.blended_margin_pct)
     return StateTotals(
         revenue=revenue,
         variable_cogs=variable_cogs,
@@ -629,15 +738,129 @@ def _apply_replace_bundle_product(
             _cannibalize_component(state, sku, cannibalized)
 
 
+def _has_inventory_headroom(state: SimState, sku_state: SkuState) -> bool:
+    """Whether redirected demand can actually become purchases of this SKU.
+
+    A SKU whose demand already exceeds what its available inventory can serve
+    over the horizon shows as out of stock; shoppers redirected toward it
+    cannot buy it, so it never RECEIVES reallocated demand (it can still lose
+    demand). Unknown stock counts as headroom.
+    """
+    if sku_state.available is None:
+        return True
+    return sku_state.demand_per_day * state.horizon_days < float(max(0, sku_state.available))
+
+
+def _promote_sku(
+    state: SimState, sku: str, factor: float, config: SimulationConfig, tool: str
+) -> None:
+    """Grant ``sku`` a placement uplift.
+
+    Of the uplift ``demand x (factor - 1)``, ``placement_reallocation_share`` is
+    attention shifted pro-rata from the other SKUs (capped at what they actually
+    have, so no SKU goes negative) and the rest is net-new visibility demand.
+    """
+    target = state.skus[sku]
+    desired = target.demand_per_day * (factor - 1.0)
+    if desired <= 0:
+        return
+    others = [state.skus[key] for key in sorted(state.skus) if key != sku]
+    donors = [other for other in others if other.demand_per_day > 0]
+    available = sum(other.demand_per_day for other in donors)
+    drawn = min(desired * config.placement_reallocation_share, available)
+    if drawn > 0:
+        for other in donors:
+            other.demand_per_day -= drawn * (other.demand_per_day / available)
+    minted = desired * (1.0 - config.placement_reallocation_share)
+    if drawn + minted <= 0:
+        _note(state, tool, f"no demand available to shift toward {sku}; placement has no effect")
+        return
+    target.demand_per_day += drawn + minted
+
+
+def _demote_sku(
+    state: SimState, sku: str, factor: float, config: SimulationConfig, tool: str
+) -> None:
+    """Remove ``sku``'s placement uplift.
+
+    The SKU loses the full uplift; only the ``placement_reallocation_share``
+    that was shifted attention returns pro-rata to the other SKUs - the
+    net-new visibility part evaporates with the placement.
+    """
+    source = state.skus[sku]
+    released = source.demand_per_day * (1.0 - 1.0 / factor)
+    if released <= 0:
+        return
+    others = [state.skus[key] for key in sorted(state.skus) if key != sku]
+    if not others:
+        _note(state, tool, f"released placement demand of {sku} has no SKU to absorb it; dropped")
+        return
+    source.demand_per_day -= released
+    returned = released * config.placement_reallocation_share
+    if returned <= 0:
+        return
+    recipients = [other for other in others if _has_inventory_headroom(state, other)]
+    if not recipients:
+        _note(state, tool, f"no in-stock SKU can absorb demand released by {sku}; it evaporates")
+        return
+    weight = sum(other.demand_per_day for other in recipients)
+    if weight > 0:
+        for other in recipients:
+            other.demand_per_day += returned * (other.demand_per_day / weight)
+    else:
+        equal_share = returned / len(recipients)
+        for other in recipients:
+            other.demand_per_day += equal_share
+
+
+def _recover_conversion(state: SimState, config: SimulationConfig, tool: str) -> None:
+    """One real rotation recovers part of the store's conversion shortfall.
+
+    The gap is consumed as it is recovered, so stacking rotations cannot farm
+    the same depressed conversion twice.
+    """
+    recovered = state.conversion_gap_orders_per_day * config.placement_conversion_recovery_share
+    if recovered <= 0:
+        return
+    state.conversion_recovery_orders_per_day += recovered
+    state.conversion_gap_orders_per_day -= recovered
+    _note(
+        state,
+        tool,
+        f"rotation recovers {recovered:.2f} orders/day of the depressed conversion",
+    )
+
+
 def _apply_reorder_storefront(
     state: SimState, params: Mapping[str, Any], config: SimulationConfig
 ) -> None:
-    """Featured placement: each featured product/bundle gets ``placement_featured_factor``."""
+    """Featured-list placement.
+
+    Legacy model: each listed product/bundle gets ``placement_featured_factor``.
+    Under ``placement_demand_reallocation`` the list REPLACES the current one:
+    SKUs leaving the list release their uplift, SKUs entering it draw theirs,
+    both pro-rata, conserving total standalone demand. Bundles keep the
+    multiplicative model in both modes.
+    """
     tool = "reorder_storefront"
     featured_ids = params.get("featured_ids")
     if not isinstance(featured_ids, list) or not featured_ids:
         _note(state, tool, "invalid or empty featured_ids; no effect")
         return
+    if not config.placement_demand_reallocation:
+        for featured_id in featured_ids:
+            if isinstance(featured_id, str) and featured_id in state.bundles:
+                state.bundles[featured_id].units_per_day *= config.placement_featured_factor
+                continue
+            sku_state = _resolve_sku(state, config, featured_id)
+            if sku_state is None:
+                _note(state, tool, f"featured id {featured_id!r} unknown; ignored")
+                continue
+            sku_state.demand_per_day = adjusted_forecast(
+                sku_state.demand_per_day, placement_factor=config.placement_featured_factor
+            )
+        return
+    new_featured: set[str] = set()
     for featured_id in featured_ids:
         if isinstance(featured_id, str) and featured_id in state.bundles:
             state.bundles[featured_id].units_per_day *= config.placement_featured_factor
@@ -646,23 +869,46 @@ def _apply_reorder_storefront(
         if sku_state is None:
             _note(state, tool, f"featured id {featured_id!r} unknown; ignored")
             continue
-        sku_state.demand_per_day = adjusted_forecast(
-            sku_state.demand_per_day, placement_factor=config.placement_featured_factor
-        )
+        new_featured.add(sku_state.sku)
+    changed = bool(new_featured.symmetric_difference(state.featured_skus))
+    for sku in sorted(state.featured_skus - new_featured):
+        if sku in state.skus:
+            _demote_sku(state, sku, config.placement_featured_factor, config, tool)
+    for sku in sorted(new_featured - state.featured_skus):
+        _promote_sku(state, sku, config.placement_featured_factor, config, tool)
+    state.featured_skus = new_featured
+    if changed:
+        _recover_conversion(state, config, tool)
 
 
 def _apply_set_featured_product(
     state: SimState, params: Mapping[str, Any], config: SimulationConfig
 ) -> None:
-    """Hero placement: the featured product's demand gets ``hero_featured_factor``."""
+    """Hero placement.
+
+    Legacy model: the featured product's demand gets ``hero_featured_factor``.
+    Under ``placement_demand_reallocation`` the hero slot MOVES: the outgoing
+    hero releases its uplift and the incoming one draws it, both pro-rata,
+    conserving total standalone demand.
+    """
     tool = "set_featured_product"
     sku_state = _resolve_sku(state, config, params.get("product_id"))
     if sku_state is None:
         _note(state, tool, f"unknown product {params.get('product_id')!r}; no effect")
         return
-    sku_state.demand_per_day = adjusted_forecast(
-        sku_state.demand_per_day, placement_factor=config.hero_featured_factor
-    )
+    if not config.placement_demand_reallocation:
+        sku_state.demand_per_day = adjusted_forecast(
+            sku_state.demand_per_day, placement_factor=config.hero_featured_factor
+        )
+        return
+    if state.hero_sku == sku_state.sku:
+        _note(state, tool, f"{sku_state.sku} already holds the hero slot; no effect")
+        return
+    if state.hero_sku is not None and state.hero_sku in state.skus:
+        _demote_sku(state, state.hero_sku, config.hero_featured_factor, config, tool)
+    _promote_sku(state, sku_state.sku, config.hero_featured_factor, config, tool)
+    state.hero_sku = sku_state.sku
+    _recover_conversion(state, config, tool)
 
 
 def _apply_create_campaign(

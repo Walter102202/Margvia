@@ -4,13 +4,20 @@
   "title": "A bounded 5% price change with healthy simulated outcomes passes every rule",
   "input": {
     "context": {
+      "current_prices": {
+        "HAIR-OIL-100": 32.0
+      },
       "plan": {
         "hypothesis": "Raise HAIR-OIL-100 5% within the allowed limit to slow demand.",
         "steps": [
           {
             "step": 1,
             "tool": "update_product_price",
-            "parameters": {"sku": "HAIR-OIL-100", "old_price": 32.0, "new_price": 33.6}
+            "parameters": {
+              "sku": "HAIR-OIL-100",
+              "old_price": 32.0,
+              "new_price": 33.6
+            }
           }
         ]
       },

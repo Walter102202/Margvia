@@ -188,6 +188,90 @@ def test_set_featured_product_hero_factor_via_product_id_map(run_sim):
     assert result.confidence == approx(0.65)
 
 
+# --- merchandising: placement_demand_reallocation -------------------------------------------------
+
+
+def test_reallocated_hero_promotion_conserves_total_demand(run_sim, config):
+    """Flag on, nothing currently featured: the hero uplift is drawn pro-rata.
+
+    sku_a gains 10 x 0.25 = 2.5/day; donors lose it pro-rata by demand:
+    sku_b 2.5x5/8 = 1.5625 -> 3.4375, sku_c 2.5x3/8 = 0.9375 -> 2.0625.
+    Revenue delta = (2.5x20 - 1.5625x10 - 0.9375x12) x 7 = 161.875.
+    """
+    realloc = config.model_copy(update={"placement_demand_reallocation": True})
+    result = run_sim([("set_featured_product", {"product_id": "prod_a"})], sim_config=realloc)
+    assert result.expected_incremental_revenue == approx(161.875)
+
+
+def test_reallocated_reorder_releases_the_defeatured_skus_uplift(run_sim, config_reallocation):
+    """Removing sku_a from the featured list gives its placement uplift back.
+
+    Demote sku_a: releases 10 x (1 - 1/1.15) = 1.304348/day pro-rata to b and c;
+    then promoting sku_b draws its own uplift pro-rata from a and c. Final
+    demand: sku_a 8.073149, sku_b 6.6875, sku_c 3.239351 — total still 18/day.
+    """
+    result = run_sim(
+        [("reorder_storefront", {"featured_ids": ["sku_b"]})], sim_config=config_reallocation
+    )
+    assert result.expected_incremental_revenue == approx(-131.528657, abs=1e-4)
+    post = result.constraint_results["post"]
+    baseline = result.constraint_results["baseline"]
+    assert post["revenue"] < baseline["revenue"]  # attention moved to cheaper SKUs
+
+
+def test_reallocated_hero_swap_moves_the_uplift(run_sim, config):
+    """The hero slot MOVES: the outgoing hero releases, the incoming one draws.
+
+    Demote hero sku_a: releases 10 x (1 - 1/1.25) = 2.0/day; promote sku_b.
+    Final demand: sku_a 6.936170, sku_b 7.8125, sku_c 3.251330 — total 18/day.
+    """
+    realloc = config.model_copy(
+        update={"placement_demand_reallocation": True, "current_featured_product_id": "prod_a"}
+    )
+    result = run_sim([("set_featured_product", {"product_id": "sku_b"})], sim_config=realloc)
+    assert result.expected_incremental_revenue == approx(-210.949468, abs=1e-4)
+
+
+def test_reallocated_exposure_reduction_lowers_the_at_risk_skus_stockout(
+    run_sim, snapshot, config_reallocation
+):
+    """PRD 14.1 acceptance: de-featuring the constrained SKU must reduce ITS risk.
+
+    With 75 units (65 after safety stock) against Poisson demand of 10/day x
+    7 days, sku_a's baseline stockout is high; featuring the well-stocked
+    substitutes instead drains its demand to ~8.07/day (mean 56.5 < 65), so the
+    post stockout is strictly below baseline (the pre-reallocation model left
+    it exactly equal, which rule 4 of the gate now rejects).
+    """
+    tight = snapshot.model_copy(deep=True)
+    tight.stock["sku_a"].available = 75
+    result = run_sim(
+        [("reorder_storefront", {"featured_ids": ["sku_b", "sku_c"]})],
+        sim_config=config_reallocation,
+        sim_snapshot=tight,
+    )
+    post = result.constraint_results["stockout_by_sku"]["sku_a"]
+    baseline = result.constraint_results["baseline_stockout_by_sku"]["sku_a"]
+    assert baseline > 0.5
+    assert post < baseline
+
+
+def test_reallocated_reorder_keeping_the_same_list_changes_nothing(run_sim, config_reallocation):
+    result = run_sim(
+        [("reorder_storefront", {"featured_ids": ["sku_a"]})], sim_config=config_reallocation
+    )
+    assert result.expected_incremental_revenue == approx(0.0)
+
+
+def test_reallocated_same_hero_is_a_noop(run_sim, config):
+    realloc = config.model_copy(
+        update={"placement_demand_reallocation": True, "current_featured_product_id": "prod_a"}
+    )
+    result = run_sim([("set_featured_product", {"product_id": "prod_a"})], sim_config=realloc)
+    assert result.expected_incremental_revenue == approx(0.0)
+    assert any("already holds the hero slot" in note for note in result.constraint_results["notes"])
+
+
 # --- marketing ------------------------------------------------------------------------------------
 
 

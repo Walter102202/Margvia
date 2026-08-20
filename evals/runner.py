@@ -362,6 +362,21 @@ def build_run_context(case_input: Mapping[str, Any]) -> Any:
     goal = build_goal(context.get("goal") or {})
     snapshot = build_snapshot(catalog_spec, context.get("snapshot"))
     sim_config = build_sim_config(catalog_spec, context.get("sim_config"))
+    storefront_spec = context.get("storefront")
+    if storefront_spec:
+        # Mirror load_run_context: the storefront doc is the authority on the
+        # current placement holders the simulator's reallocation model reads.
+        hero = storefront_spec.get("featured_product_id")
+        sim_config = sim_config.model_copy(
+            update={
+                "current_featured_product_id": hero if isinstance(hero, str) else None,
+                "current_featured_ids": [
+                    item
+                    for item in storefront_spec.get("featured_ids") or []
+                    if isinstance(item, str)
+                ],
+            }
+        )
     signal_spec = case_input.get("signal")
     signal = build_signal(signal_spec) if signal_spec else None
 
@@ -499,7 +514,7 @@ async def invoke_stages(
     )
     from margvia_agents.context import auditor_context, director_context, planner_context
     from margvia_agents.recorder import RunRecorder
-    from margvia_agents.runner import BoundedRunEngine
+    from margvia_agents.runner import BoundedRunEngine, _catalog_prices
 
     case_input = case.get("input") or {}
     context_spec = case_input.get("context") or {}
@@ -578,6 +593,14 @@ async def invoke_stages(
                 locked_entity_ids=set(ctx.locked_entity_ids),
                 registered_tools=set(TOOL_NAMES),
                 rollback_available=True,
+                # Rule 3a must measure against the STORE's price, never the
+                # model-authored old_price — same seam as the bounded run.
+                current_prices=_catalog_prices(ctx.catalog),
+                strict_improvement_skus=(
+                    set(ctx.signal.entity_ids)
+                    if ctx.signal is not None and ctx.signal.type == "inventory_plan_at_risk"
+                    else set()
+                ),
             )
             for plan in candidates
         }
@@ -705,6 +728,8 @@ def run_policy_case(case: Mapping[str, Any]) -> list[Check]:
         locked_entity_ids=set(context.get("locked_entity_ids") or []),
         registered_tools=set(TOOL_NAMES),
         rollback_available=bool(context.get("rollback_available", True)),
+        current_prices=context.get("current_prices"),
+        strict_improvement_skus=set(context.get("strict_improvement_skus") or []),
     )
     expected = case.get("expected") or {}
     checks = check_schema(expected, result)

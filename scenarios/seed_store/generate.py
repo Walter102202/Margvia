@@ -460,6 +460,22 @@ def generate(anchor: datetime) -> dict[str, Any]:
         # store baseline revert to organic behavior when it pauses, so pausing a
         # bleeding campaign is revenue-positive (PRD 14.4 principal action).
         campaign_pause_incremental_attribution=True,
+        # Placement shifts attention instead of minting demand, so a PRD 14.1
+        # exposure-reduction plan really lowers the at-risk SKU's stockout.
+        # current_featured_* stay unset here: load_run_context reads them from
+        # the live storefront doc on every run.
+        placement_demand_reallocation=True,
+        # 70% of a placement uplift is attention shifted between SKUs; 30% is
+        # net-new visibility demand that appears with the placement and
+        # evaporates with it.
+        placement_reallocation_share=0.7,
+        # One real rotation of a stale featured block recovers 35% of a
+        # depressed conversion's shortfall (in baseline orders/day).
+        placement_conversion_recovery_share=0.35,
+        # Demand beyond available inventory earns nothing: this prices lost
+        # sales into the score, so an exposure-reduction mitigation that
+        # diverts unservable demand stops looking like pure revenue loss.
+        inventory_capped_revenue=True,
     ).model_dump(mode="json")
 
     return {
