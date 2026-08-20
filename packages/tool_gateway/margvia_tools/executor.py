@@ -1,0 +1,572 @@
+"""ToolGateway: the only path through which agent decisions mutate commerce state.
+
+Execution pipeline per tool call (PRD section 17):
+
+1. validate typed parameters (:mod:`margvia_tools.params`);
+2. check the section 17 preconditions;
+3. read the current document(s), capture the before-state;
+4. mutate via ``store.put(expected_version=...)`` (optimistic concurrency —
+   a conflict yields a ``FAILED`` result with ``error_code="VERSION_CONFLICT"``);
+5. build the rollback payload (inverse operation + before values);
+6. emit child event(s) via :func:`margvia_events.action_caused_event`,
+   append them to the immutable ``events`` log and publish them on
+   ``settings.topic_commerce_events`` with ``envelope_attributes`` merged with
+   the active trace context (``attrs_inject``);
+7. write the immutable action-ledger record
+   (:class:`margvia_domain.ActionRecord`, ``actions`` collection, PRD section
+   18 field list) — failed attempts are recorded too;
+8. everything wrapped in ``business_span("tool.execute", ids)``.
+
+Idempotency: the ``actions`` collection is queried by ``idempotency_key``; a
+prior SUCCESS record short-circuits to ``SKIPPED_IDEMPOTENT`` with the stored
+result and no second effect (a prior FAILED attempt does not block a retry).
+
+Commerce documents live in ``products`` / ``inventory`` / ``bundles`` /
+``campaigns`` / ``stores``; the exact document shapes — including the
+``stores/{store_id}.storefront`` config with ``featured_ids``,
+``product_order``, ``free_shipping_threshold`` and ``checkout_message`` — are
+documented in :mod:`margvia_tools.tools.common`.
+"""
+
+import time
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from margvia_domain import CausationRef
+from margvia_domain.action import ActionRecord
+from margvia_domain.enums import ToolName
+from margvia_domain.ids import new_id
+from margvia_domain.plan import CandidatePlan
+from margvia_events.envelope import RawEvent
+from margvia_events.factory import action_caused_event, envelope_attributes
+from margvia_obs.propagation import attrs_inject
+from margvia_obs.spans import business_span, current_trace_ids
+from margvia_platform.ports import Platform, VersionConflictError
+from pydantic import ValidationError
+
+from .catalog import TOOL_CATALOG, get_tool
+from .compensation import compensation_idempotency_key, rollback_idempotency_key
+from .params import RollbackActionParams
+from .tools.common import ApplyInput, ApplyOutput, EventDraft, PreconditionError
+from .tools.rollback_action import apply_restore_operations, event_type_for_restore
+
+ACTIONS_COLLECTION = "actions"
+EVENTS_COLLECTION = "events"
+
+PRODUCER_SERVICE = "tool_gateway"
+EVENT_SOURCE = "tool_gateway"
+COMPENSATION_ACTOR = "gateway:compensation"
+
+ERROR_UNKNOWN_TOOL = "UNKNOWN_TOOL"
+ERROR_INVALID_PARAMETERS = "INVALID_PARAMETERS"
+ERROR_PRECONDITION_FAILED = "PRECONDITION_FAILED"
+ERROR_VERSION_CONFLICT = "VERSION_CONFLICT"
+ERROR_TOOL_EXECUTION = "TOOL_EXECUTION_ERROR"
+
+ExecutionStatus = Literal["SUCCESS", "FAILED", "SKIPPED_IDEMPOTENT"]
+PlanStatus = Literal["SUCCESS", "FAILED_COMPENSATED", "FAILED_PARTIAL"]
+
+
+@dataclass
+class ToolCallRequest:
+    """Everything a tool call requires (PRD section 17 "Tool call requirements")."""
+
+    tool: ToolName
+    parameters: dict
+    action_id: str
+    plan_id: str
+    goal_id: str
+    incident_id: str
+    signal_id: str | None
+    workflow_run_id: str
+    tool_call_id: str
+    correlation_id: str
+    root_trigger_id: str
+    idempotency_key: str
+    expected_resource_version: int | None = None
+
+
+@dataclass
+class ToolCallResult:
+    """Everything a tool call returns (PRD section 17 response fields)."""
+
+    status: ExecutionStatus
+    tool_call_id: str
+    before_state: dict
+    after_state: dict
+    resource_version: int
+    emitted_event_ids: list[str]
+    rollback_payload: dict
+    latency_ms: int
+    error_code: str | None = None
+    trace_id: str | None = None
+    span_id: str | None = None
+
+
+@dataclass
+class PlanExecutionContext:
+    """Causal / audit context shared by every step of one plan execution."""
+
+    goal_id: str
+    workflow_run_id: str
+    correlation_id: str
+    root_trigger_id: str
+    signal_id: str | None = None
+    actor: str = "agent"
+    model_version: str | None = None
+    expected_effect: dict = field(default_factory=dict)
+
+
+@dataclass
+class PlanExecutionResult:
+    """Outcome of one sequential plan execution (PRD section 17 multi-step rules)."""
+
+    plan_id: str
+    status: PlanStatus
+    step_results: list[ToolCallResult]
+    compensation_results: list[ToolCallResult]
+    failed_step: int | None
+    action_ids: list[str]
+    compensation_action_ids: list[str]
+
+
+class ToolGateway:
+    """Executes typed tool calls against the platform's document store and bus."""
+
+    def __init__(self, platform: Platform, producer_version: str):
+        self._platform = platform
+        self._settings = platform.settings
+        self._store = platform.store
+        self._bus = platform.bus
+        self._clock = platform.clock
+        self._producer_version = producer_version
+
+    # ------------------------------------------------------------------ execute
+
+    async def execute(self, req: ToolCallRequest) -> ToolCallResult:
+        """Execute one tool call end-to-end (validation through ledger write)."""
+        result, _ = await self._execute(req)
+        return result
+
+    async def _execute(
+        self,
+        req: ToolCallRequest,
+        *,
+        actor: str = "agent",
+        model_version: str | None = None,
+        expected_effect: dict | None = None,
+    ) -> tuple[ToolCallResult, str]:
+        """Run one tool call; returns the result plus the ledger record's action id."""
+        started_at = self._clock.now()
+        t0 = time.perf_counter()
+        span_ids = {
+            "tool": req.tool,
+            "action_id": req.action_id,
+            "plan_id": req.plan_id,
+            "goal_id": req.goal_id,
+            "incident_id": req.incident_id,
+            "workflow_run_id": req.workflow_run_id,
+            "correlation_id": req.correlation_id,
+            "root_trigger_id": req.root_trigger_id,
+            "tool_call_id": req.tool_call_id,
+            "idempotency_key": req.idempotency_key,
+        }
+        with business_span("tool.execute", span_ids):
+            trace_id, span_id = current_trace_ids()
+
+            if req.tool not in TOOL_CATALOG:
+                # No ledger record: ActionRecord.tool is a closed ToolName literal.
+                result = ToolCallResult(
+                    status="FAILED",
+                    tool_call_id=req.tool_call_id,
+                    before_state={},
+                    after_state={},
+                    resource_version=0,
+                    emitted_event_ids=[],
+                    rollback_payload={},
+                    latency_ms=max(0, int((time.perf_counter() - t0) * 1000)),
+                    error_code=ERROR_UNKNOWN_TOOL,
+                    trace_id=trace_id,
+                    span_id=span_id,
+                )
+                return result, req.action_id
+
+            replay = await self._find_completed(req.idempotency_key)
+            if replay is not None:
+                return self._skipped_result(replay, req, trace_id, span_id), str(
+                    replay["action_id"]
+                )
+
+            status: ExecutionStatus = "SUCCESS"
+            error_code: str | None = None
+            out: ApplyOutput | None = None
+            params_dump: dict[str, Any] = dict(req.parameters)
+            constraint_evaluation: dict[str, Any] = {}
+            try:
+                spec = get_tool(req.tool)
+                params = spec.param_model.model_validate(req.parameters)
+                params_dump = params.model_dump(mode="json")
+                if req.tool == "rollback_action":
+                    assert isinstance(params, RollbackActionParams)
+                    actor = params.requested_by
+                    out = await self._apply_rollback_tool(params)
+                else:
+                    assert spec.apply is not None
+                    out = await spec.apply(
+                        ApplyInput(
+                            store=self._store,
+                            clock=self._clock,
+                            store_id=self._settings.store_id,
+                            params=params,
+                            expected_resource_version=req.expected_resource_version,
+                        )
+                    )
+                constraint_evaluation = out.constraint_evaluation
+            except ValidationError as exc:
+                status, error_code = "FAILED", ERROR_INVALID_PARAMETERS
+                constraint_evaluation = {
+                    "validation_errors": [
+                        {"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]}
+                        for e in exc.errors()
+                    ]
+                }
+            except PreconditionError as exc:
+                status, error_code = "FAILED", ERROR_PRECONDITION_FAILED
+                constraint_evaluation = {
+                    "failed_check": exc.check,
+                    "message": exc.message,
+                    "observed": exc.evaluation,
+                }
+            except VersionConflictError as exc:
+                status, error_code = "FAILED", ERROR_VERSION_CONFLICT
+                constraint_evaluation = {
+                    "failed_check": "RESOURCE_VERSION",
+                    "message": str(exc),
+                }
+            except Exception as exc:  # unexpected: fail the call, never the caller
+                status, error_code = "FAILED", ERROR_TOOL_EXECUTION
+                constraint_evaluation = {
+                    "failed_check": "UNEXPECTED_ERROR",
+                    "message": f"{type(exc).__name__}: {exc}",
+                }
+
+            emitted_event_ids: list[str] = []
+            if status == "SUCCESS" and out is not None:
+                for draft in out.events:
+                    event = self._build_event(req, draft)
+                    emitted_event_ids.append(event.event_id)
+                    await self._persist_and_publish(event)
+
+            completed_at = self._clock.now()
+            latency_ms = max(0, int((time.perf_counter() - t0) * 1000))
+            record = ActionRecord(
+                action_id=req.action_id,
+                plan_id=req.plan_id,
+                goal_id=req.goal_id,
+                incident_id=req.incident_id,
+                workflow_run_id=req.workflow_run_id,
+                signal_id=req.signal_id,
+                correlation_id=req.correlation_id,
+                root_trigger_id=req.root_trigger_id,
+                causation_ref=self._causation_for(req, params_dump),
+                actor=actor,
+                model_version=model_version,
+                tool=req.tool,
+                parameters=params_dump,
+                before_state=out.before_state if out else {},
+                after_state=out.after_state if out and status == "SUCCESS" else {},
+                expected_effect=expected_effect or {},
+                constraint_evaluation=constraint_evaluation,
+                idempotency_key=req.idempotency_key,
+                status=status,
+                error_code=error_code,
+                resource_version=out.resource_version if out and status == "SUCCESS" else None,
+                latency_ms=latency_ms,
+                started_at=started_at,
+                completed_at=completed_at,
+                rollback_payload=(
+                    out.rollback_payload if out and status == "SUCCESS" else {}
+                ),
+                generated_event_ids=emitted_event_ids,
+                tool_call_id=req.tool_call_id,
+                trace_id=trace_id,
+                span_id=span_id,
+                store_id=self._settings.store_id,
+            )
+            await self._store.put(
+                ACTIONS_COLLECTION, req.action_id, record.model_dump(mode="json")
+            )
+
+            result = ToolCallResult(
+                status=status,
+                tool_call_id=req.tool_call_id,
+                before_state=record.before_state,
+                after_state=record.after_state,
+                resource_version=record.resource_version or 0,
+                emitted_event_ids=emitted_event_ids,
+                rollback_payload=record.rollback_payload,
+                latency_ms=latency_ms,
+                error_code=error_code,
+                trace_id=trace_id,
+                span_id=span_id,
+            )
+            return result, req.action_id
+
+    # ------------------------------------------------------------- execute_plan
+
+    async def execute_plan(
+        self, plan: CandidatePlan, ctx: PlanExecutionContext
+    ) -> PlanExecutionResult:
+        """Run plan steps sequentially; stop on failure and compensate in reverse.
+
+        Prior successful (or idempotently skipped) steps are compensated in
+        reverse order, each compensation with its own tool-call record. If any
+        compensation fails, the plan finishes ``FAILED_PARTIAL`` (PRD section
+        17); when all compensations succeed it finishes ``FAILED_COMPENSATED``.
+        """
+        step_results: list[ToolCallResult] = []
+        action_ids: list[str] = []
+        applied_action_ids: list[str] = []
+        failed_step: int | None = None
+
+        for step in plan.steps:
+            req = ToolCallRequest(
+                tool=step.tool,
+                parameters=dict(step.parameters),
+                action_id=new_id("act"),
+                plan_id=plan.plan_id,
+                goal_id=ctx.goal_id,
+                incident_id=plan.incident_id,
+                signal_id=ctx.signal_id,
+                workflow_run_id=ctx.workflow_run_id,
+                tool_call_id=new_id("tc"),
+                correlation_id=ctx.correlation_id,
+                root_trigger_id=ctx.root_trigger_id,
+                idempotency_key=(
+                    f"{ctx.workflow_run_id}:{plan.plan_id}:step-{step.step}"
+                ),
+                expected_resource_version=None,
+            )
+            result, ledger_id = await self._execute(
+                req,
+                actor=ctx.actor,
+                model_version=ctx.model_version,
+                expected_effect=ctx.expected_effect,
+            )
+            step_results.append(result)
+            action_ids.append(ledger_id)
+            if result.status == "FAILED":
+                failed_step = step.step
+                break
+            applied_action_ids.append(ledger_id)
+
+        if failed_step is None:
+            return PlanExecutionResult(
+                plan_id=plan.plan_id,
+                status="SUCCESS",
+                step_results=step_results,
+                compensation_results=[],
+                failed_step=None,
+                action_ids=action_ids,
+                compensation_action_ids=[],
+            )
+
+        compensation_results: list[ToolCallResult] = []
+        compensation_action_ids: list[str] = []
+        compensation_failed = False
+        for prior_action_id in reversed(applied_action_ids):
+            comp_req = ToolCallRequest(
+                tool="rollback_action",
+                parameters={
+                    "action_id": prior_action_id,
+                    "requested_by": COMPENSATION_ACTOR,
+                },
+                action_id=new_id("act"),
+                plan_id=plan.plan_id,
+                goal_id=ctx.goal_id,
+                incident_id=plan.incident_id,
+                signal_id=ctx.signal_id,
+                workflow_run_id=ctx.workflow_run_id,
+                tool_call_id=new_id("tc"),
+                correlation_id=ctx.correlation_id,
+                root_trigger_id=ctx.root_trigger_id,
+                idempotency_key=compensation_idempotency_key(prior_action_id),
+                expected_resource_version=None,
+            )
+            comp_result, comp_ledger_id = await self._execute(
+                comp_req, actor=COMPENSATION_ACTOR, model_version=ctx.model_version
+            )
+            compensation_results.append(comp_result)
+            compensation_action_ids.append(comp_ledger_id)
+            if comp_result.status == "FAILED":
+                compensation_failed = True
+
+        return PlanExecutionResult(
+            plan_id=plan.plan_id,
+            status="FAILED_PARTIAL" if compensation_failed else "FAILED_COMPENSATED",
+            step_results=step_results,
+            compensation_results=compensation_results,
+            failed_step=failed_step,
+            action_ids=action_ids,
+            compensation_action_ids=compensation_action_ids,
+        )
+
+    # ---------------------------------------------------------------- rollback
+
+    async def rollback_action(self, action_id: str, *, requested_by: str) -> ToolCallResult:
+        """Apply the stored rollback payload of ``action_id`` as its own tool call.
+
+        The rollback inherits the original action's causal identity
+        (correlation, root trigger, plan/goal/incident/run ids) and is
+        idempotent per original action: a second request returns
+        ``SKIPPED_IDEMPOTENT``.
+        """
+        original = await self._store.get(ACTIONS_COLLECTION, action_id)
+        if original is None:
+            return ToolCallResult(
+                status="FAILED",
+                tool_call_id=new_id("tc"),
+                before_state={},
+                after_state={},
+                resource_version=0,
+                emitted_event_ids=[],
+                rollback_payload={},
+                latency_ms=0,
+                error_code=ERROR_PRECONDITION_FAILED,
+            )
+        req = ToolCallRequest(
+            tool="rollback_action",
+            parameters={"action_id": action_id, "requested_by": requested_by},
+            action_id=new_id("act"),
+            plan_id=str(original["plan_id"]),
+            goal_id=str(original["goal_id"]),
+            incident_id=str(original["incident_id"]),
+            signal_id=original.get("signal_id"),
+            workflow_run_id=str(original["workflow_run_id"]),
+            tool_call_id=new_id("tc"),
+            correlation_id=str(original["correlation_id"]),
+            root_trigger_id=str(original["root_trigger_id"]),
+            idempotency_key=rollback_idempotency_key(action_id),
+            expected_resource_version=None,
+        )
+        result, _ = await self._execute(req, actor=requested_by)
+        return result
+
+    # ----------------------------------------------------------------- helpers
+
+    async def _apply_rollback_tool(self, params: RollbackActionParams) -> ApplyOutput:
+        """Restore the before-state captured by a previous successful action."""
+        original = await self._store.get(ACTIONS_COLLECTION, params.action_id)
+        if original is None:
+            raise PreconditionError(
+                "ACTION_EXISTS",
+                f"no action {params.action_id!r} in the ledger",
+                {"action_id": params.action_id},
+            )
+        if original.get("status") != "SUCCESS":
+            raise PreconditionError(
+                "ACTION_SUCCEEDED",
+                f"action {params.action_id!r} did not complete successfully",
+                {"action_id": params.action_id, "status": original.get("status")},
+            )
+        payload = original.get("rollback_payload") or {}
+        operations = payload.get("operations") or []
+        if not operations:
+            raise PreconditionError(
+                "ROLLBACK_PAYLOAD_PRESENT",
+                f"action {params.action_id!r} has no rollback payload",
+                {"action_id": params.action_id},
+            )
+
+        results = await apply_restore_operations(self._store, operations)
+        before_state = {
+            f"{r.collection}/{r.doc_id}": (r.before or {}) for r in results
+        }
+        after_state = {f"{r.collection}/{r.doc_id}": r.after for r in results}
+        events = [
+            EventDraft(
+                event_type=event_type_for_restore(r.collection, r.after),
+                entity_ids=[r.doc_id],
+                payload={
+                    "change": "rollback",
+                    "restored_from_action_id": params.action_id,
+                    "collection": r.collection,
+                    "doc_id": r.doc_id,
+                },
+            )
+            for r in results
+        ]
+        return ApplyOutput(
+            before_state=before_state,
+            after_state=after_state,
+            resource_version=results[-1].resource_version,
+            rollback_payload={},  # rollback itself is not reversible (PRD section 17)
+            events=events,
+            constraint_evaluation={
+                "rolled_back_action_id": params.action_id,
+                "reverses_tool": original.get("tool"),
+                "note": payload.get("note", ""),
+            },
+        )
+
+    async def _find_completed(self, idempotency_key: str) -> dict | None:
+        """Prior SUCCESS ledger record for the key, if any (idempotency guard)."""
+        docs = await self._store.query(
+            ACTIONS_COLLECTION,
+            [("idempotency_key", "==", idempotency_key), ("status", "==", "SUCCESS")],
+            limit=1,
+        )
+        return docs[0] if docs else None
+
+    def _skipped_result(
+        self,
+        stored: dict,
+        req: ToolCallRequest,
+        trace_id: str | None,
+        span_id: str | None,
+    ) -> ToolCallResult:
+        """Replay the stored result for a duplicate idempotency key, effect-free."""
+        return ToolCallResult(
+            status="SKIPPED_IDEMPOTENT",
+            tool_call_id=req.tool_call_id,
+            before_state=dict(stored.get("before_state") or {}),
+            after_state=dict(stored.get("after_state") or {}),
+            resource_version=int(stored.get("resource_version") or 0),
+            emitted_event_ids=list(stored.get("generated_event_ids") or []),
+            rollback_payload=dict(stored.get("rollback_payload") or {}),
+            latency_ms=0,
+            error_code=None,
+            trace_id=trace_id,
+            span_id=span_id,
+        )
+
+    def _causation_for(self, req: ToolCallRequest, params_dump: dict) -> CausationRef:
+        """Direct parent artifact of the ledger record (PRD section 12.3)."""
+        if req.tool == "rollback_action" and params_dump.get("action_id"):
+            return CausationRef(
+                artifact_type="action", artifact_id=str(params_dump["action_id"])
+            )
+        return CausationRef(artifact_type="plan", artifact_id=req.plan_id)
+
+    def _build_event(self, req: ToolCallRequest, draft: EventDraft) -> RawEvent:
+        """Materialize one child event with the PRD section 12.5 causation shape."""
+        return action_caused_event(
+            req.action_id,
+            req.correlation_id,
+            req.root_trigger_id,
+            draft.event_type,  # type: ignore[arg-type]  # EventType literal
+            self._settings.store_id,
+            draft.entity_ids,
+            draft.payload,
+            source=EVENT_SOURCE,
+            producer_service=PRODUCER_SERVICE,
+            producer_version=self._producer_version,
+            occurred_at=self._clock.now(),
+        )
+
+    async def _persist_and_publish(self, event: RawEvent) -> None:
+        """Append the event to the immutable log, then publish it on the bus."""
+        doc = event.model_dump(mode="json")
+        await self._store.put(EVENTS_COLLECTION, event.event_id, doc)
+        attributes = attrs_inject(envelope_attributes(event))
+        await self._bus.publish(self._settings.topic_commerce_events, doc, attributes)

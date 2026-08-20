@@ -1,0 +1,93 @@
+"""Plan ranking (PRD section 16.4).
+
+After the policy gate filters infeasible plans, every candidate receives:
+
+.. code-block:: text
+
+    risk_adjusted_score =
+        expected_incremental_revenue × confidence
+      − downside_weight × expected_downside      (default 0.50)
+      − operational_action_cost                  (action_cost_per_step × step count)
+
+The coefficients are configurable arguments. ``Ranking.selected`` is ``None``
+— meaning ``NO_ACTION`` — when no plan is feasible or the best feasible score
+is less than or equal to zero.
+
+``margvia_domain`` does not define a Ranking schema, so :class:`RankedPlan`
+and :class:`Ranking` are defined here (strict Pydantic models).
+"""
+
+from margvia_domain import CandidatePlan, PolicyResult, SimulationResult
+from pydantic import BaseModel, ConfigDict, Field
+
+__all__ = ["RankedPlan", "Ranking", "rank_plans"]
+
+
+class RankedPlan(BaseModel):
+    """One scored candidate: plan + simulation + policy verdict + PRD 16.4 score."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan: CandidatePlan
+    #: Copy of the input simulation with ``risk_adjusted_score`` filled in
+    #: (ranking owns that field per PRD 16.2 note).
+    simulation: SimulationResult
+    policy: PolicyResult
+    risk_adjusted_score: float
+    operational_action_cost: float
+    feasible: bool
+
+
+class Ranking(BaseModel):
+    """Full deterministic ordering plus the selection (PRD 16.4).
+
+    ``ordered`` lists every candidate — feasible plans first by descending
+    score, then infeasible plans by descending score; ties break on
+    ``plan_id`` so the ordering is fully deterministic. ``selected is None``
+    means ``NO_ACTION``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    ordered: list[RankedPlan] = Field(default_factory=list)
+    selected: CandidatePlan | None = None
+
+
+def rank_plans(
+    scored: list[tuple[CandidatePlan, SimulationResult, PolicyResult]],
+    *,
+    downside_weight: float = 0.5,
+    action_cost_per_step: float = 5.0,
+) -> Ranking:
+    """Score and order candidate plans per PRD 16.4.
+
+    Infeasible plans (``policy.allowed is False``) are still scored for the
+    audit trail but can never be selected. The selection is the best feasible
+    plan when its score is strictly positive; otherwise ``selected`` is
+    ``None`` (``NO_ACTION``).
+    """
+    entries: list[RankedPlan] = []
+    for plan, sim, policy in scored:
+        operational_action_cost = action_cost_per_step * len(plan.steps)
+        score = (
+            sim.expected_incremental_revenue * sim.confidence
+            - downside_weight * sim.expected_downside
+            - operational_action_cost
+        )
+        entries.append(
+            RankedPlan(
+                plan=plan,
+                simulation=sim.model_copy(update={"risk_adjusted_score": score}),
+                policy=policy,
+                risk_adjusted_score=score,
+                operational_action_cost=operational_action_cost,
+                feasible=policy.allowed,
+            )
+        )
+
+    entries.sort(key=lambda entry: (not entry.feasible, -entry.risk_adjusted_score, entry.plan.plan_id))
+
+    selected: CandidatePlan | None = None
+    if entries and entries[0].feasible and entries[0].risk_adjusted_score > 0:
+        selected = entries[0].plan
+    return Ranking(ordered=entries, selected=selected)

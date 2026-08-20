@@ -1,0 +1,58 @@
+"""Seeded Monte Carlo stockout probability (PRD section 11).
+
+Daily demand is sampled from a Poisson distribution with the adjusted daily
+forecast as lambda; the probability is the proportion of simulated runs that
+exhaust available inventory (net of safety stock) before the horizon ends.
+Same seed ⇒ same probability, always.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+__all__ = ["stockout_probability"]
+
+
+def stockout_probability(
+    adjusted_daily_forecasts: list[float],
+    available: int,
+    safety_stock: int,
+    *,
+    seed: int,
+    draws: int = 500,
+) -> float:
+    """Probability of stocking out before the goal horizon ends (PRD §11).
+
+    Runs ``draws`` (default 500, per PRD) simulations with
+    ``numpy.random.default_rng(seed)``. In each run, demand for every horizon
+    day is sampled from ``Poisson(lambda=adjusted_daily_forecast[day])``; the
+    run counts as a stockout when cumulative demand exceeds
+    ``available − safety_stock`` on any day — the same strict-``>`` threshold
+    used by :func:`margvia_forecasting.forecast.projected_stockout_date`.
+
+    Returns stockout runs ÷ total runs as a float in ``[0.0, 1.0]``. An empty
+    horizon yields ``0.0`` (no day on which to stock out).
+
+    Documented determinism anchor (asserted in tests): with
+    ``adjusted_daily_forecasts=[5.0] * 7``, ``available=40``,
+    ``safety_stock=5``, ``seed=42`` and the default 500 draws, the result is
+    exactly ``0.444``.
+
+    Raises ``ValueError`` if any forecast is negative (invalid Poisson lambda)
+    or ``draws`` is not positive.
+    """
+    if draws <= 0:
+        raise ValueError("draws must be a positive integer")
+    if not adjusted_daily_forecasts:
+        return 0.0
+    lam = np.asarray(adjusted_daily_forecasts, dtype=float)
+    if (lam < 0).any():
+        raise ValueError("adjusted daily forecasts must be non-negative")
+
+    rng = np.random.default_rng(seed)
+    # Shape (draws, horizon_days): each row is one simulated demand path.
+    demand_paths = rng.poisson(lam=lam, size=(draws, lam.size))
+    cumulative = demand_paths.cumsum(axis=1)
+    threshold = available - safety_stock
+    stockout_runs = (cumulative > threshold).any(axis=1)
+    return float(stockout_runs.sum()) / draws

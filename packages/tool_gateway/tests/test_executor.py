@@ -1,0 +1,174 @@
+"""Executor cross-cutting behavior: idempotency, versions, ledger, event causation."""
+
+from margvia_domain.action import ActionRecord
+
+from .conftest import make_request
+
+LEDGER_FIELDS = {
+    # PRD section 18 "Action ledger" field list
+    "action_id",
+    "plan_id",
+    "goal_id",
+    "incident_id",
+    "workflow_run_id",
+    "correlation_id",
+    "root_trigger_id",
+    "actor",
+    "model_version",
+    "tool",
+    "parameters",
+    "before_state",
+    "after_state",
+    "expected_effect",
+    "constraint_evaluation",
+    "idempotency_key",
+    "started_at",
+    "completed_at",
+    "rollback_payload",
+    "generated_event_ids",
+    "verification_status",
+    "observed_result",
+    "trace_id",
+    "span_id",
+}
+
+
+async def test_duplicate_idempotency_key_single_effect(gateway, platform, bus):
+    first = make_request(
+        "update_product_price",
+        {"sku": "SKU-SHAMPOO", "new_price": 12.5},
+        idempotency_key="idem-1",
+    )
+    second = make_request(
+        "update_product_price",
+        {"sku": "SKU-SHAMPOO", "new_price": 12.5},
+        idempotency_key="idem-1",
+    )
+    result_1 = await gateway.execute(first)
+    result_2 = await gateway.execute(second)
+
+    assert result_1.status == "SUCCESS"
+    assert result_2.status == "SKIPPED_IDEMPOTENT"
+    assert result_2.error_code is None
+    # the stored result is replayed
+    assert result_2.after_state["price"] == 12.5
+    assert result_2.emitted_event_ids == result_1.emitted_event_ids
+    assert result_2.rollback_payload == result_1.rollback_payload
+
+    # single effect: one write (v2), one event, one ledger record
+    product = await platform.store.get("products", "p_shampoo")
+    assert product["_version"] == 2
+    assert len(bus.published) == 1
+    records = await platform.store.query("actions", [("idempotency_key", "==", "idem-1")])
+    assert len(records) == 1
+
+
+async def test_failed_attempt_does_not_block_retry(gateway, platform):
+    failed = await gateway.execute(
+        make_request(
+            "update_product_price",
+            {"sku": "SKU-SHAMPOO", "new_price": 12.5},
+            idempotency_key="idem-retry",
+            expected_resource_version=999,
+        )
+    )
+    assert failed.status == "FAILED"
+
+    retried = await gateway.execute(
+        make_request(
+            "update_product_price",
+            {"sku": "SKU-SHAMPOO", "new_price": 12.5},
+            idempotency_key="idem-retry",
+        )
+    )
+    assert retried.status == "SUCCESS"
+
+
+async def test_version_conflict_yields_failed_with_code(gateway, platform, bus):
+    req = make_request(
+        "update_product_price",
+        {"sku": "SKU-SHAMPOO", "new_price": 12.5},
+        expected_resource_version=999,
+    )
+    result = await gateway.execute(req)
+
+    assert result.status == "FAILED"
+    assert result.error_code == "VERSION_CONFLICT"
+    assert result.emitted_event_ids == []
+    assert bus.published == []
+    product = await platform.store.get("products", "p_shampoo")
+    assert product["price"] == 15.0
+    # the failed attempt is still recorded in the ledger
+    record = await platform.store.get("actions", req.action_id)
+    assert record["status"] == "FAILED"
+    assert record["error_code"] == "VERSION_CONFLICT"
+
+
+async def test_matching_expected_version_succeeds(gateway):
+    req = make_request(
+        "update_product_price",
+        {"sku": "SKU-SHAMPOO", "new_price": 12.5},
+        expected_resource_version=1,
+    )
+    result = await gateway.execute(req)
+    assert result.status == "SUCCESS"
+    assert result.resource_version == 2
+
+
+async def test_invalid_parameters_fail_before_any_effect(gateway, platform, bus):
+    req = make_request("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": -3})
+    result = await gateway.execute(req)
+    assert result.status == "FAILED"
+    assert result.error_code == "INVALID_PARAMETERS"
+    assert bus.published == []
+    product = await platform.store.get("products", "p_shampoo")
+    assert product["price"] == 15.0
+
+
+async def test_ledger_record_has_prd_18_fields_and_parses(gateway, platform):
+    req = make_request("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": 12.5})
+    await gateway.execute(req)
+    doc = await platform.store.get("actions", req.action_id)
+    assert LEDGER_FIELDS <= set(doc)
+    record = ActionRecord.model_validate(
+        {k: v for k, v in doc.items() if not k.startswith("_")}
+    )
+    assert record.tool == "update_product_price"
+    assert record.actor == "agent"
+    assert record.causation_ref.artifact_type == "plan"
+    assert record.causation_ref.artifact_id == req.plan_id
+    assert record.generated_event_ids  # child events referenced
+    assert record.latency_ms >= 0
+    assert record.resource_version == 2
+
+
+async def test_emitted_event_has_prd_12_5_causation(gateway, platform, bus):
+    req = make_request("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": 12.5})
+    result = await gateway.execute(req)
+    event_id = result.emitted_event_ids[0]
+
+    # persisted in the immutable event log
+    event_doc = await platform.store.get("events", event_id)
+    assert event_doc is not None
+    assert event_doc["causation_ref"] == {
+        "artifact_type": "action",
+        "artifact_id": req.action_id,
+    }
+    assert event_doc["correlation_id"] == req.correlation_id
+    assert event_doc["root_trigger_id"] == req.root_trigger_id
+    assert event_doc["producer"]["service"] == "tool_gateway"
+
+    # published payload carries the same envelope
+    payload = bus.published[0][1]
+    assert payload["event_id"] == event_id
+    assert payload["causation_ref"]["artifact_id"] == req.action_id
+
+
+async def test_unknown_tool_fails_gracefully(gateway, platform):
+    req = make_request("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": 12.5})
+    req.tool = "teleport_inventory"  # not in the PRD section 17 catalog
+    result = await gateway.execute(req)
+    assert result.status == "FAILED"
+    assert result.error_code == "UNKNOWN_TOOL"
+    product = await platform.store.get("products", "p_shampoo")
+    assert product["price"] == 15.0
