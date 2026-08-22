@@ -136,16 +136,17 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 | Browser -> web / commerce_api | none (public ingress) | merchant routes are public demo surface |
 | Pub/Sub -> signal_worker `/internal/events/push` | OIDC as `margvia-pubsub-push` (run.invoker) | bearer accepted in `MARGVIA_MODE=gcp` (gap 1, closed in code) |
 | Pub/Sub -> agent_runtime `/internal/agent-runs/push` | OIDC as `margvia-pubsub-push` (run.invoker) | bearer accepted in `MARGVIA_MODE=gcp` |
-| Scheduler -> agent_runtime `/internal/agent-runs` | OIDC as `margvia-scheduler` (run.invoker) | bearer accepted in gcp mode |
+| Scheduler -> commerce_api `/internal/reviews/daily-due` (daily review) | OIDC as `margvia-scheduler` (run.invoker; commerce ingress is public, grant kept for private flips) | bearer accepted in gcp mode |
+| Scheduler -> agent_runtime `/internal/agent-runs` (optional horizon check) | OIDC as `margvia-scheduler` (run.invoker) | bearer accepted in gcp mode |
 | Cloud Tasks -> agent_runtime `/internal/verifications/{id}/run` | OIDC as `margvia-agent-runtime` (run.invoker) | also carries `X-Margvia-Internal` (the enqueuer attaches it in every mode) |
 | agent_runtime -> commerce_api `/internal/*` | `X-Margvia-Internal` shared secret (commerce ingress is public; run.invoker granted anyway) | exact token match |
 | commerce_api -> agent_runtime `/internal/compile` | Google-signed ID token in gcp mode (gap 3, closed in code) | `X-Margvia-Internal` also sent |
 
 ## 8. Known gaps to close on GCP day (small, deliberate, code-side)
 
-Three GCP-only auth/config seams were tracked here while the local-first build
-froze `services/`. Gaps 1-3 are now closed in code; gap 4 remains an optional
-design choice for GCP day:
+Four GCP-only auth/config seams were tracked here while the local-first build
+froze `services/`. All four are now closed in code; nothing on this list needs
+GCP-day action:
 
 1. **signal_worker push auth — closed (no GCP-day action).**
    `margvia_signals.app.require_internal` now mirrors agent_runtime's
@@ -171,16 +172,18 @@ design choice for GCP day:
    slack). A credential failure returns 503 `AGENT_RUNTIME_AUTH_UNAVAILABLE`
    rather than firing an unauthenticated request. `iam.tf` already grants the
    commerce SA run.invoker on agent_runtime.
-4. **Scheduler path.** The PRD wants Cloud Scheduler to make commerce_api emit
-   `goal.daily_review_due` through the normal event path (scheduler ->
-   commerce_api -> Pub/Sub -> signal_worker daily-review gate). No commerce
-   route exists for that outside the Scenario Lab engine, so `scheduler.tf`
-   targets agent_runtime's scenario-independent direct trigger
-   (`POST /internal/agent-runs` with `{"trigger_type": "daily_review"}`),
-   which resolves the active goal itself but **skips the signal_worker
-   daily-review gate and the ledger event**. Optional fix: add an internal
-   commerce route that emits the root event, then point the Scheduler job at
-   it.
+4. **Scheduler path — closed (no GCP-day action).** commerce_api now exposes
+   `POST /internal/reviews/daily-due`, which emits the `goal.daily_review_due`
+   root event through the same emission helper the Scenario Lab's
+   `advance_day` entries use (`EventService.emit_daily_review_due`), and
+   `scheduler.tf` points the daily-review job at it (OIDC audience = the
+   commerce_api URL; `iam.tf` grants the scheduler SA run.invoker on
+   commerce_api for private-ingress flips). The PRD 9.3 path — scheduler ->
+   commerce_api -> Pub/Sub -> signal_worker daily-review gate -> agent run —
+   now runs on GCP exactly as locally, ledger event included; with no active
+   goal the route is a documented 200 no-op. The optional horizon-check job
+   deliberately keeps the direct agent_runtime trigger so the end-of-day
+   horizon evaluation cannot be gated away (see `scheduler.tf`).
 
 None of these change business logic; all are exercised paths locally (the
 full pytest battery covers the local equivalents).

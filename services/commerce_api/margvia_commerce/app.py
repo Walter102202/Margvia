@@ -37,6 +37,7 @@ from .routes import (
     goals,
     incidents,
     internal_actions,
+    internal_reviews,
     scenario,
     storefront,
 )
@@ -120,6 +121,7 @@ def create_app(
     app.include_router(scenario.router)
     app.include_router(storefront.router)
     app.include_router(internal_actions.router)
+    app.include_router(internal_reviews.router)
 
     @app.get("/healthz", tags=["health"])
     async def healthz() -> dict:

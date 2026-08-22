@@ -53,6 +53,7 @@ PRODUCTS = "products"
 SESSIONS = "sessions"
 CHECKOUTS = "checkouts"
 CAMPAIGNS = "campaigns"
+GOALS = "goals"
 
 PRODUCER_SERVICE = "commerce-api"
 DEFAULT_SOURCE = "storefront"
@@ -287,6 +288,53 @@ class EventService:
             store_id=self._settings.store_id,
             correlation_id=event.correlation_id,
             root_trigger_id=event.root_trigger_id,
+        )
+        await persist_and_publish(self._platform, event)
+        return event
+
+    # -- goal.daily_review_due (PRD 9.3) ------------------------------------
+
+    async def emit_daily_review_due(
+        self,
+        *,
+        occurred_at: datetime,
+        source: str,
+        virtual_day: int | None = None,
+        require_active_goal: bool = False,
+    ) -> RawEvent | None:
+        """Emit the ``goal.daily_review_due`` root event (PRD 9.3).
+
+        The single emission path shared by both producers of the daily review:
+        the Scenario Lab's ``advance_day`` playback (``source="scenario_lab"``)
+        and the Cloud Scheduler route ``POST /internal/reviews/daily-due``
+        (``source="scheduler"``), so the event shape and causality fields stay
+        identical and the signal worker's deterministic daily-review gate is
+        always what decides whether the agent runs.
+
+        With ``require_active_goal`` (the scheduler route) no event is emitted
+        when the store has no active goal — the daily review only exists to
+        steer a goal, and production crons fire regardless. The engine keeps
+        emitting with ``goal_id = None`` (playback without a goal is already
+        refused up front; the override that allows it exists to demonstrate
+        gate suppression itself).
+        """
+        goals = await self._store.query(
+            GOALS,
+            [("store_id", "==", self._settings.store_id), ("status", "==", "active")],
+            limit=1,
+        )
+        goal_id = str(goals[0]["goal_id"]) if goals else None
+        if goal_id is None and require_active_goal:
+            return None
+        event = new_root_event(
+            "goal.daily_review_due",
+            self._settings.store_id,
+            [goal_id] if goal_id else [],
+            {"goal_id": goal_id, "virtual_day": virtual_day},
+            source=source,
+            producer_service=PRODUCER_SERVICE,
+            producer_version=self._producer_version,
+            occurred_at=occurred_at,
         )
         await persist_and_publish(self._platform, event)
         return event

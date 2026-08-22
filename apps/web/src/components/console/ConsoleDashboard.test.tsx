@@ -34,6 +34,7 @@ const apiState = vi.hoisted(() => ({
       opened_at: "2026-08-22T00:15:00+00:00",
     },
   ] as Array<Record<string, unknown>>,
+  detectorRuns: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/lib/api", () => {
@@ -138,6 +139,13 @@ vi.mock("@/lib/api", () => {
       isValidating: false,
       mutate: vi.fn(),
     }),
+    useDetectorRuns: () => ({
+      data: { detector_runs: apiState.detectorRuns, count: apiState.detectorRuns.length },
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    }),
     api: {
       pauseScenario: vi.fn(async () => ({})),
       runScenario: vi.fn(async () => ({})),
@@ -190,6 +198,7 @@ afterEach(() => {
       opened_at: "2026-08-22T00:15:00+00:00",
     },
   ];
+  apiState.detectorRuns = [];
   cleanup();
 });
 
@@ -351,6 +360,48 @@ describe("Merchant overview", () => {
 
     assert.ok(screen.getByText("Week complete"));
     assert.ok(screen.getByText("The simulated week is complete."));
+  });
+
+  test("goal health shows the most recent daily review outcome on business time", () => {
+    apiState.detectorRuns = [
+      {
+        detector_run_id: "det_other",
+        detector_name: "inventory_risk",
+        decision: "TRIGGERED",
+        reason_code: "THRESHOLD_EXCEEDED",
+        evaluated_at: "2026-08-25T00:00:00+00:00",
+      },
+      {
+        detector_run_id: "det_gate_2",
+        detector_name: "daily_review_gate",
+        decision: "TRIGGERED",
+        reason_code: "THRESHOLD_EXCEEDED",
+        evaluated_at: "2026-08-24T00:00:00+00:00",
+        root_trigger_id: "evt_review_2",
+        input_event_ids: ["evt_review_2"],
+      },
+      {
+        detector_run_id: "det_gate_1",
+        detector_name: "daily_review_gate",
+        decision: "SUPPRESSED",
+        reason_code: "BELOW_THRESHOLD",
+        evaluated_at: "2026-08-23T00:00:00+00:00",
+        root_trigger_id: "evt_review_1",
+        input_event_ids: ["evt_review_1"],
+      },
+    ];
+    render(<ConsoleDashboard />);
+
+    assert.ok(
+      screen.getByText(/Last review Aug 24, 00:00:00 — Margvia took a closer look\./),
+    );
+    assert.equal(screen.queryByText(/on track, no changes needed/), null);
+  });
+
+  test("goal health stays quiet before the first daily review", () => {
+    render(<ConsoleDashboard />);
+
+    assert.equal(screen.queryByText(/Last review/), null);
   });
 
   test("keeps implementation telemetry out of the business overview", () => {

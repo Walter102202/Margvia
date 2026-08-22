@@ -1545,6 +1545,13 @@ The first heading is the dynamic operating sentence returned by
 4. Goal health, availability and next review.
 5. Sales by category.
 
+Goal health also carries the daily pulse: a compact line with the most recent
+daily review's business-time instant and its outcome in merchant wording —
+on track when the §9.3 gate suppressed, or that Margvia took a closer look
+when it passed — read client-side from the persisted `daily_review_gate`
+detector runs (`GET /v1/detector-runs`); before the first review the line is
+simply absent.
+
 The `GET /v1/dashboard` response also carries a `business_clock` object — the
 virtual clock of §23 — and `next_daily_review` is computed on business time; with
 no scenario run, business time equals real time.
@@ -1743,6 +1750,13 @@ The live run renders, in order:
 The integrated week groups activity and decision stories under Day 1 through Day 7,
 including adjustments and reversals in the day they occurred, and finishes with the
 operating-summary sentence as the final goal report.
+
+Each day card also carries a distinct `Daily review` fact: the business-time
+instant at which `goal.daily_review_due` closed that day (the day named by the
+event's `virtual_day`, since the review fires on the next midnight boundary)
+and the gate's outcome in merchant wording — on track when the §9.3 gate
+suppressed, that Margvia took a closer look when it passed — paired
+client-side with the persisted `daily_review_gate` detector runs.
 
 ### Reset semantics and the goal precondition
 

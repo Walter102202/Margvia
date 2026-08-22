@@ -1,21 +1,17 @@
 # Cloud Scheduler jobs (PRD sections 9.3, 19.2).
 #
-# PRD intent: Scheduler emits `goal.daily_review_due` once per real day.
-# The commerce_api currently exposes NO merchant/internal route that emits
-# that event outside the Scenario Lab engine (scenario timelines emit it via
-# `advance_day` entries), so the cron targets the scenario-independent direct
-# trigger endpoint on agent_runtime instead:
+# `margvia-daily-review` runs the PRD 9.3 proactive loop end to end: once per
+# real day it POSTs
 #
-#   POST {agent_runtime_url}/internal/agent-runs
-#   {"trigger_type": "daily_review", "store_id": "<store>"}
+#   POST {commerce_api_url}/internal/reviews/daily-due
 #
-# agent_runtime resolves the active goal itself when no goal_id is given
-# (LoadContext queries goals by store_id + status == "active"). Trade-off,
-# documented deliberately: this path skips the signal_worker
-# `daily_review_gate` (PRD 9.3 conditions) and the goal.daily_review_due raw
-# event in the ledger; the bounded run itself still records everything it
-# does. Closing the gap needs a small commerce_api route on GCP day (see
-# infra/deploy/deploy.md).
+# and commerce_api emits the `goal.daily_review_due` root event through the
+# SAME emission path the Scenario Lab's `advance_day` entries use
+# (EventService.emit_daily_review_due). The event lands in the immutable
+# ledger, flows over Pub/Sub to the signal_worker, and the deterministic
+# `daily_review_gate` (PRD 9.3 conditions) decides whether the agent runs —
+# identical to local playback. With no active goal the route answers 200 and
+# emits nothing (documented no-op), so the cron never errors on idle stores.
 
 resource "google_cloud_scheduler_job" "daily_review" {
   project   = var.project_id
@@ -34,20 +30,11 @@ resource "google_cloud_scheduler_job" "daily_review" {
 
   http_target {
     http_method = "POST"
-    uri         = "${local.agent_runtime_url}/internal/agent-runs"
-
-    headers = {
-      "Content-Type" = "application/json"
-    }
-
-    body = base64encode(jsonencode({
-      trigger_type = "daily_review"
-      store_id     = var.store_id
-    }))
+    uri         = "${local.commerce_api_url}/internal/reviews/daily-due"
 
     oidc_token {
       service_account_email = google_service_account.scheduler.email
-      audience              = local.agent_runtime_url
+      audience              = local.commerce_api_url
     }
   }
 
@@ -55,10 +42,12 @@ resource "google_cloud_scheduler_job" "daily_review" {
 }
 
 # Horizon-completion check (PRD 19.2 "Initial/daily reviews and horizon
-# completion"). No dedicated endpoint exists: horizon evaluation happens
-# inside the daily-review bounded run, since the goal contract dates are part
-# of the loaded context. The job is therefore an optional second daily-review
-# trigger near end of day, disabled by default (variables.tf).
+# completion"). Deliberately a DIRECT agent_runtime trigger, not the gated
+# commerce route above: horizon evaluation happens inside the daily-review
+# bounded run (the goal contract dates are part of the loaded context), and
+# near end of day the PRD 9.3 gate may rightly suppress an on-track review —
+# this optional job exists precisely to force that evaluation run anyway.
+# Disabled by default (variables.tf).
 resource "google_cloud_scheduler_job" "horizon_check" {
   count = var.horizon_check_enabled ? 1 : 0
 

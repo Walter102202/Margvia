@@ -85,6 +85,10 @@ vi.mock("@/lib/api", () => ({
     data: { decisions: [inventoryStory], count: 1 },
     error: undefined,
   }),
+  useDetectorRuns: () => ({
+    data: { detector_runs: [], count: 0 },
+    error: undefined,
+  }),
   useDecision: () => ({
     data: inventoryStory,
     error: undefined,

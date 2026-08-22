@@ -28,15 +28,33 @@ function timeOfDay(occurredAt: string): string | null {
 function ActivityList({ items }: { items: BusinessActivityItem[] }) {
   return (
     <ol className="divide-y divide-line/70">
-      {items.map((item) => (
-        <li key={item.activityId} className="flex gap-3 py-3 first:pt-0 last:pb-0">
-          <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brass" aria-hidden="true" />
-          <span className="mt-0.5 shrink-0 font-mono text-[10px] tabular-nums text-moss">
-            {timeOfDay(item.occurredAt)}
-          </span>
-          <p className="text-sm leading-relaxed text-ink">{item.text}</p>
-        </li>
-      ))}
+      {items.map((item) => {
+        const review = item.kind === "daily_review";
+        return (
+          <li key={item.activityId} className="flex gap-3 py-3 first:pt-0 last:pb-0">
+            <span
+              className={
+                review
+                  ? "mt-1.5 h-2 w-2 shrink-0 rounded-full border border-brass bg-brass/20"
+                  : "mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brass"
+              }
+              aria-hidden="true"
+            />
+            <span className="mt-0.5 shrink-0 font-mono text-[10px] tabular-nums text-moss">
+              {timeOfDay(item.occurredAt)}
+            </span>
+            <p
+              className={
+                review
+                  ? "text-sm font-medium leading-relaxed text-ink"
+                  : "text-sm leading-relaxed text-ink"
+              }
+            >
+              {item.text}
+            </p>
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -88,7 +106,7 @@ export default function BusinessActivity({
 
   const byDay = new Map<number, BusinessActivityItem[]>();
   for (const item of items) {
-    const day = activityDay(item.occurredAt, virtualStart);
+    const day = item.day ?? activityDay(item.occurredAt, virtualStart);
     byDay.set(day, [...(byDay.get(day) ?? []), item]);
   }
   const storiesByDay = new Map<number, BusinessStory[]>();

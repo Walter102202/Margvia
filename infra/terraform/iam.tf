@@ -223,7 +223,19 @@ resource "google_cloud_run_v2_service_iam_member" "push_invokes_agent_runtime" {
   member   = "serviceAccount:${google_service_account.pubsub_push.email}"
 }
 
-# Cloud Scheduler -> agent_runtime (daily review / horizon check).
+# Cloud Scheduler -> commerce_api (daily review via /internal/reviews/daily-due).
+# commerce_api ingress is public for the demo, but the explicit grant keeps the
+# cron working if the operator flips commerce_api to private.
+resource "google_cloud_run_v2_service_iam_member" "scheduler_invokes_commerce_api" {
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_service.commerce_api.name
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.scheduler.email}"
+}
+
+# Cloud Scheduler -> agent_runtime (optional horizon check, a deliberate
+# direct trigger — see scheduler.tf).
 resource "google_cloud_run_v2_service_iam_member" "scheduler_invokes_agent_runtime" {
   project  = var.project_id
   location = var.region

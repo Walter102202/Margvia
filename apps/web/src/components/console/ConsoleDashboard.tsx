@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 
-import { useDashboard, useDecisions, useOperatingSummary } from "@/lib/api";
+import { useDashboard, useDecisions, useDetectorRuns, useOperatingSummary } from "@/lib/api";
 import { formatDateTime, formatPct, formatUsd } from "@/lib/console";
+import { dailyReviewOutcome, latestDailyReviewGate } from "@/lib/daily-review";
 import { isStoryInFlight, storyNeedsReview } from "@/lib/narrative";
 import BusinessClockStrip from "../BusinessClockStrip";
 import DecisionStatus from "../narrative/DecisionStatus";
@@ -38,6 +39,7 @@ export default function ConsoleDashboard() {
   const dashboard = useDashboard();
   const operating = useOperatingSummary();
   const decisions = useDecisions();
+  const detectorRuns = useDetectorRuns();
 
   if (!dashboard.data || !operating.data) {
     const error = dashboard.error ?? operating.error;
@@ -63,6 +65,9 @@ export default function ConsoleDashboard() {
   );
   const clock = data.business_clock;
   const goalEndAt = data.goal?.horizon?.end_at;
+  // The gate's evaluated_at IS the review's business-time instant: the signal
+  // worker stamps it with the goal.daily_review_due event's occurred_at.
+  const lastReview = latestDailyReviewGate(detectorRuns.data?.detector_runs ?? []);
   const goalWeekComplete = Boolean(
     clock &&
       goalEndAt &&
@@ -264,6 +269,12 @@ export default function ConsoleDashboard() {
                   ? "The simulated week is complete."
                   : formatDateTime(data.next_daily_review)}
               </p>
+              {lastReview && (
+                <p className="mt-1 text-[11px] text-moss">
+                  Last review {formatDateTime(String(lastReview.evaluated_at), "UTC")} —{" "}
+                  {dailyReviewOutcome(lastReview)}.
+                </p>
+              )}
               <p className="mt-1 text-[11px] text-moss">
                 Updated {formatDateTime(data.as_of, "UTC")}
               </p>

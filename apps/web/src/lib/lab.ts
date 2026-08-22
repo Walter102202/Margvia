@@ -18,6 +18,7 @@ import useSWR from "swr";
 import type { SWRResponse } from "swr";
 
 import { ApiError, api, LIVE_REFRESH_MS } from "./api";
+import { dailyReviewGateForEvent, dailyReviewOutcome } from "./daily-review";
 import type {
   ActionRecord,
   BusinessStory,
@@ -234,11 +235,21 @@ export interface BusinessActivityItem {
   occurredAt: string;
   text: string;
   sourceEventIds: string[];
+  /** Facts that deserve a distinct rendering (currently the daily review). */
+  kind?: "daily_review";
+  /**
+   * Explicit day-card assignment for the weekly grid. A daily review closes
+   * the day it reviewed (`payload.virtual_day`) but occurs at the next day's
+   * 00:00 boundary, so bucketing it by `occurredAt` would shift it one card.
+   */
+  day?: number;
 }
 
 export interface BusinessActivityOptions {
   /** Keep repeated activity in separate virtual-day chapters. */
   bucketByDayFrom?: string;
+  /** Detector runs used to pair each daily review with its gate outcome. */
+  detectorRuns?: DetectorRunDoc[];
 }
 
 function businessName(identifier: unknown, namesBySku: Record<string, string>): string {
@@ -391,11 +402,15 @@ export function aggregateBusinessActivity(
       continue;
     }
     if (event.event_type === "goal.daily_review_due") {
+      const gate = dailyReviewGateForEvent(event.event_id, options.detectorRuns ?? []);
+      const virtualDay = Number(event.payload.virtual_day);
       rows.push({
         activityId: `review:${event.event_id}`,
         occurredAt: event.occurred_at,
-        text: "Margvia reached the next scheduled business review.",
+        text: `Daily review — ${dailyReviewOutcome(gate)}.`,
         sourceEventIds: [event.event_id],
+        kind: "daily_review",
+        ...(Number.isInteger(virtualDay) && virtualDay >= 1 ? { day: virtualDay } : {}),
       });
     }
   }

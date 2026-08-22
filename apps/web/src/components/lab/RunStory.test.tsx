@@ -7,6 +7,7 @@ import { describe, test } from "vitest";
 import {
   aggregateBusinessActivity,
   businessErrorMessage,
+  type DetectorRunDoc,
   storyStage,
   type LabAggregate,
   type RawEventDoc,
@@ -291,6 +292,90 @@ test("every activity line and story shows its time of day in UTC", () => {
 
   assert.ok(screen.getByText("12:04"));
   assert.ok(screen.getByText("08:30"));
+});
+
+function reviewGate(patch: Partial<DetectorRunDoc> = {}): DetectorRunDoc {
+  return {
+    detector_run_id: "det_gate_1",
+    detector_name: "daily_review_gate",
+    decision: "SUPPRESSED",
+    reason_code: "BELOW_THRESHOLD",
+    observed_value: null,
+    threshold_value: null,
+    estimated_impact: null,
+    eligible_actions_count: 2,
+    cooldown_status: "CLEAR",
+    input_state_version: 1,
+    input_event_ids: ["evt_review_1"],
+    correlation_id: "corr_gate_1",
+    root_trigger_id: "evt_review_1",
+    evaluated_at: "2026-08-23T00:00:00+00:00",
+    ...patch,
+  };
+}
+
+test("pairs each daily review with its gate outcome and pins it to its day", () => {
+  const reviewEvent = {
+    ...event("evt_review_1", "goal.daily_review_due", 0, {
+      goal_id: "goal_1",
+      virtual_day: 1,
+    }),
+    occurred_at: "2026-08-23T00:00:00.000Z",
+  };
+
+  const activity = aggregateBusinessActivity([reviewEvent], {}, {
+    bucketByDayFrom: "2026-08-22T00:00:00.000Z",
+    detectorRuns: [
+      reviewGate({ decision: "TRIGGERED", reason_code: "THRESHOLD_EXCEEDED" }),
+    ],
+  });
+
+  assert.equal(activity.length, 1);
+  assert.equal(activity[0].text, "Daily review — Margvia took a closer look.");
+  assert.equal(activity[0].kind, "daily_review");
+  assert.equal(activity[0].day, 1);
+  assert.deepEqual(activity[0].sourceEventIds, ["evt_review_1"]);
+});
+
+test("a daily review with no recorded gate run reads as in progress", () => {
+  const reviewEvent = event("evt_review_1", "goal.daily_review_due", 0, {
+    goal_id: "goal_1",
+    virtual_day: 2,
+  });
+
+  const activity = aggregateBusinessActivity([reviewEvent], {}, {});
+
+  assert.equal(activity[0].text, "Daily review — Margvia is checking in.");
+  assert.equal(activity[0].kind, "daily_review");
+  assert.equal(activity[0].day, 2);
+});
+
+test("the weekly grid shows the daily review on the day it reviewed", () => {
+  render(
+    <BusinessActivity
+      items={[
+        {
+          activityId: "review:evt_review_1",
+          occurredAt: "2026-08-23T00:00:00Z",
+          text: "Daily review — on track, no changes needed.",
+          sourceEventIds: ["evt_review_1"],
+          kind: "daily_review",
+          day: 1,
+        },
+      ]}
+      weekly
+      totalDays={7}
+      virtualStart="2026-08-22T00:00:00Z"
+    />,
+  );
+
+  const dayOne = screen.getByRole("heading", { name: "Day 1" }).closest("section");
+  assert.ok(dayOne, "the review renders inside its own day card");
+  assert.match(dayOne.textContent ?? "", /Daily review — on track, no changes needed\./);
+  assert.match(dayOne.textContent ?? "", /00:00/, "the review instant is shown");
+  const dayTwo = screen.getByRole("heading", { name: "Day 2" }).closest("section");
+  assert.ok(dayTwo);
+  assert.doesNotMatch(dayTwo.textContent ?? "", /Daily review/);
 });
 
 test("weekly days render as fixed-height cards that scroll internally", () => {

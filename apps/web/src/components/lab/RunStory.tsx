@@ -84,13 +84,12 @@ export default function RunStory({
   const events = run.injected_events
     .map((eventId) => aggregate.eventsById[eventId])
     .filter((event) => event !== undefined);
-  const activity = aggregateBusinessActivity(
-    events,
-    productNamesBySku,
-    run.scenario_id === "weekly_autopilot"
+  const activity = aggregateBusinessActivity(events, productNamesBySku, {
+    ...(run.scenario_id === "weekly_autopilot"
       ? { bucketByDayFrom: run.virtual_start }
-      : undefined,
-  );
+      : {}),
+    detectorRuns: aggregate.detectorRuns,
+  });
 
   return (
     <div className="flex flex-col gap-5">

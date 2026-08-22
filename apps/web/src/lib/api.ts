@@ -399,6 +399,15 @@ export function useDecisions(): SWRResponse<DecisionList, ApiError> {
   return useSWR<DecisionList, ApiError>("decisions", () => api.listDecisions(), live);
 }
 
+/** Live detector-run list (used to surface the daily-review gate outcomes). */
+export function useDetectorRuns(): SWRResponse<DetectorRunList, ApiError> {
+  return useSWR<DetectorRunList, ApiError>(
+    "detector-runs",
+    () => api.listDetectorRuns({ limit: 200 }),
+    live,
+  );
+}
+
 export function useDecision(
   decisionId: string | null | undefined,
 ): SWRResponse<BusinessStory, ApiError> {

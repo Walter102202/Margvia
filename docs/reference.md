@@ -108,11 +108,19 @@ POST /v1/scenarios/{id}/reset     POST /v1/scenarios/{id}/run
 POST /v1/scenarios/{id}/step      POST /v1/scenarios/{id}/pause
 POST /v1/scenarios/{id}/continue
 POST /internal/actions/rollback   POST /internal/actions/{tool_name}
-POST /internal/plans/execute      GET  /healthz
+POST /internal/plans/execute      POST /internal/reviews/daily-due
+GET  /healthz
 ```
 
 `POST /v1/scenarios/{id}/continue` resumes the business clock past a completed
 timeline → run status `extended` (see "The business clock" below).
+
+`POST /internal/reviews/daily-due` is Cloud Scheduler's daily-review entry
+point (PRD 9.3): it emits the `goal.daily_review_due` root event through the
+same emission helper the Scenario Lab's `advance_day` entries use
+(`EventService.emit_daily_review_due`), so the signal_worker `daily_review_gate`
+always decides whether the agent runs. With no active goal it answers 200 and
+emits nothing (documented no-op).
 
 **signal_worker :8002** (`margvia_signals.app`)
 

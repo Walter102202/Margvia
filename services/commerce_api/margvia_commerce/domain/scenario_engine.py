@@ -50,7 +50,6 @@ from .event_service import (
     InventoryInboundIn,
     OrderIn,
     SessionIn,
-    persist_and_publish,
 )
 
 logger = logging.getLogger(__name__)
@@ -710,22 +709,14 @@ class ScenarioEngine:
         raise ScenarioError(500, f"unsupported scenario endpoint {endpoint!r}")
 
     async def _emit_daily_review(self, occurred_at: datetime, virtual_day: int):
-        """Emit the ``goal.daily_review_due`` root event (scheduler-equivalent)."""
-        goals = await self._store.query(
-            GOALS,
-            [("store_id", "==", self._settings.store_id), ("status", "==", "active")],
-            limit=1,
+        """Emit the ``goal.daily_review_due`` root event (scheduler-equivalent).
+
+        Same emission path as the Cloud Scheduler's
+        ``POST /internal/reviews/daily-due`` route — one helper on the
+        EventService keeps the event shape and causality fields identical.
+        """
+        event = await self._events.emit_daily_review_due(
+            occurred_at=occurred_at, source="scenario_lab", virtual_day=virtual_day
         )
-        goal_id = str(goals[0]["goal_id"]) if goals else None
-        event = new_root_event(
-            "goal.daily_review_due",
-            self._settings.store_id,
-            [goal_id] if goal_id else [],
-            {"goal_id": goal_id, "virtual_day": virtual_day},
-            source="scenario_lab",
-            producer_service=PRODUCER_SERVICE,
-            producer_version=self._producer_version,
-            occurred_at=occurred_at,
-        )
-        await persist_and_publish(self._platform, event)
+        assert event is not None  # the engine never requires an active goal here
         return event
