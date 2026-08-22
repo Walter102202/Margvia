@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <style>
+    .ink { stroke: #22332d; fill: #22332d; }
+    .moss { stroke: #41604f; fill: #41604f; }
+    .hole { fill: #faf8f3; }
+    @media (prefers-color-scheme: dark) {
+      .ink { stroke: #f1ecdf; fill: #f1ecdf; }
+      .moss { stroke: #8fb59d; fill: #8fb59d; }
+      .hole { fill: #22332d; }
+    }
+  </style>
+  <path class="ink" d="M16 50L16 14L32 36" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="moss" d="M32 36L48 14L48 50" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="ink" cx="16" cy="14" r="5" stroke="none"/>
+  <circle class="ink" cx="16" cy="50" r="5" stroke="none"/>
+  <circle class="moss" cx="48" cy="14" r="5" stroke="none"/>
+  <circle class="moss" cx="48" cy="50" r="5" stroke="none"/>
+  <circle class="hole" cx="32" cy="36" r="9"/>
+  <circle class="moss" cx="32" cy="36" r="5" stroke="none"/>
+</svg>
