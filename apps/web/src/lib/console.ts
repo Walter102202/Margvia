@@ -148,7 +148,10 @@ export function toNumber(value: unknown): number | null {
   return null;
 }
 
-export function formatDateTime(iso: string | null | undefined): string {
+export function formatDateTime(
+  iso: string | null | undefined,
+  timeZone?: string,
+): string {
   if (!iso) return "—";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -159,6 +162,7 @@ export function formatDateTime(iso: string | null | undefined): string {
     minute: "2-digit",
     second: "2-digit",
     hour12: false,
+    timeZone,
   });
 }
 

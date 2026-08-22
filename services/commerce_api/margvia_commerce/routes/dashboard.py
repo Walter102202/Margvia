@@ -9,8 +9,10 @@ from margvia_platform.ports import Platform
 from ..deps import get_goal_service, get_platform
 from ..domain.dashboard_service import (
     MAX_SALES_RANGE_DAYS,
+    SNAPSHOTS,
     build_daily_sales,
     build_dashboard,
+    business_as_of,
 )
 from ..domain.goal_service import GoalService
 
@@ -54,6 +56,9 @@ async def dashboard_sales(
             )
         range_start, range_end = start_date, end_date
     else:
-        range_end = platform.clock.now().date()
+        snapshot = await platform.store.get(
+            SNAPSHOTS, f"current_{platform.settings.store_id}"
+        ) or {}
+        range_end = business_as_of(snapshot, platform.clock.now()).date()
         range_start = range_end - timedelta(days=days - 1)
     return await build_daily_sales(platform, range_start, range_end)

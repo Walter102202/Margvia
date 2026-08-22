@@ -48,6 +48,27 @@ ACTIVE_INCIDENT_STATUSES = frozenset(
 STOCKOUT_RISK_DAYS = 7.0
 
 
+def business_as_of(snapshot: dict, fallback: datetime) -> datetime:
+    """Normalize the shared dashboard/sales business timestamp to safe UTC."""
+    fallback_utc = (
+        fallback.replace(tzinfo=UTC)
+        if fallback.tzinfo is None
+        else fallback.astimezone(UTC)
+    )
+    raw_as_of = snapshot.get("as_of")
+    if raw_as_of:
+        try:
+            as_of = datetime.fromisoformat(str(raw_as_of))
+            if as_of.tzinfo is None:
+                as_of = as_of.replace(tzinfo=UTC)
+            as_of_utc = as_of.astimezone(UTC)
+            if date.min + timedelta(days=29) <= as_of_utc.date() < date.max:
+                return as_of_utc
+        except (OverflowError, ValueError):
+            pass
+    return fallback_utc
+
+
 def _zero_bucket() -> dict[str, Any]:
     return {
         "model_call_count": 0,
@@ -311,7 +332,7 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
 
         return {
             "store_id": store_id,
-            "as_of": snapshot.get("as_of", now.isoformat()),
+            "as_of": business_as_of(snapshot, now).isoformat(),
             "state_version": snapshot.get("state_version", 0),
             "revenue_realized": revenue_realized,
             "baseline_forecast": baseline_forecast,

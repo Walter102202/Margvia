@@ -109,3 +109,21 @@ test("salesDateLabelAnchor keeps edge labels inside the plot", () => {
   assert.equal(salesDateLabelAnchor(12, 30), "middle");
   assert.equal(salesDateLabelAnchor(29, 30), "end");
 });
+
+test("formatDateTime can keep the business day aligned with the UTC sales chart", () => {
+  const formatDateTime = (
+    consoleHelpers as typeof consoleHelpers & {
+      formatDateTime?: (iso: string, timeZone?: string) => string;
+    }
+  ).formatDateTime;
+  assert.equal(typeof formatDateTime, "function");
+
+  const originalTimeZone = process.env.TZ;
+  process.env.TZ = "America/Santiago";
+  try {
+    assert.equal(formatDateTime("2026-08-27T00:30:00Z", "UTC"), "Aug 27, 00:30:00");
+  } finally {
+    if (originalTimeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimeZone;
+  }
+});

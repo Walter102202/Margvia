@@ -9,7 +9,7 @@ import ConsoleDashboard from "./ConsoleDashboard";
 vi.mock("@/lib/api", () => {
   const dashboard = {
     store_id: "demo_store",
-    as_of: "2026-08-22T12:00:00+00:00",
+    as_of: "2026-08-22T00:30:00+00:00",
     state_version: 42,
     revenue_realized: 24404,
     baseline_forecast: 28000,
@@ -94,6 +94,19 @@ vi.mock("@/lib/api", () => {
 afterEach(cleanup);
 
 describe("Console sales chart", () => {
+  test("keeps the AS OF business day aligned with the UTC sales chart", () => {
+    const originalTimeZone = process.env.TZ;
+    process.env.TZ = "America/Santiago";
+    try {
+      render(<ConsoleDashboard />);
+
+      assert.ok(screen.getByText(/as of Aug 22, 00:30:00/i));
+    } finally {
+      if (originalTimeZone === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTimeZone;
+    }
+  });
+
   test("shows seven stacked daily bars by default", () => {
     render(<ConsoleDashboard />);
 

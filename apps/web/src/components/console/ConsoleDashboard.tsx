@@ -76,7 +76,7 @@ export default function ConsoleDashboard() {
         <span key={data.state_version} className="value-tick">
           state v{data.state_version}
         </span>
-        <span>as of {formatDateTime(data.as_of)}</span>
+        <span>as of {formatDateTime(data.as_of, "UTC")}</span>
         {data.goal ? (
           <Link href="/console/goal" className="text-brass underline underline-offset-4 hover:text-ink">
             goal {data.goal.goal_id}

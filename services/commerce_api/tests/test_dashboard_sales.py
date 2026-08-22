@@ -150,6 +150,48 @@ async def test_sales_default_is_seven_calendar_days_ending_today(platform, clien
     ]
 
 
+async def test_sales_default_ends_on_the_snapshot_business_day(platform, client):
+    """Catches presets drifting behind Scenario Lab's simulated business date."""
+    platform.clock = FixedClock()
+    await platform.store.put(
+        "business_snapshots",
+        f"current_{platform.settings.store_id}",
+        {
+            "store_id": platform.settings.store_id,
+            "as_of": "2026-08-27T08:19:00+00:00",
+        },
+    )
+
+    response = await client.get("/v1/dashboard/sales")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["start_date"] == "2026-08-21"
+    assert body["end_date"] == "2026-08-27"
+    assert body["days"][-1]["date"] == "2026-08-27"
+
+
+async def test_invalid_snapshot_business_day_falls_back_consistently(platform, client):
+    """Catches the chart and visible AS OF falling back to different dates."""
+    platform.clock = FixedClock()
+    await platform.store.put(
+        "business_snapshots",
+        f"current_{platform.settings.store_id}",
+        {
+            "store_id": platform.settings.store_id,
+            "as_of": "9999-12-31T00:00:00+00:00",
+        },
+    )
+
+    dashboard_response = await client.get("/v1/dashboard")
+    sales_response = await client.get("/v1/dashboard/sales")
+
+    assert dashboard_response.status_code == 200
+    assert dashboard_response.json()["as_of"] == "2026-08-22T12:00:00+00:00"
+    assert sales_response.status_code == 200
+    assert sales_response.json()["end_date"] == "2026-08-22"
+
+
 async def test_sales_accepts_the_thirty_day_query_sent_by_the_console(platform, client):
     """Catches strict literal parsing that rejects normal HTTP query strings."""
     platform.clock = FixedClock()
