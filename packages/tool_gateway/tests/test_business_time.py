@@ -43,6 +43,33 @@ async def test_tool_events_are_stamped_with_business_time(platform):
     assert datetime.fromisoformat(event["occurred_at"]) == VIRTUAL_NOW
 
 
+async def test_action_ledger_rows_carry_a_business_display_stamp(platform):
+    """The ledger row records the same business instant as its display stamp;
+    started_at / completed_at stay on the real clock (deterministic bookkeeping)."""
+    await platform.store.put("scenario_runs", "scn_clock", _frozen_run())
+    gateway = ToolGateway(platform, PRODUCER_VERSION)
+
+    request = make_request("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": 12.5})
+    result = await gateway.execute(request)
+
+    assert result.status == "SUCCESS"
+    action = await platform.store.get("actions", request.action_id)
+    assert datetime.fromisoformat(action["business_started_at"]) == VIRTUAL_NOW
+    assert datetime.fromisoformat(action["started_at"]) != VIRTUAL_NOW
+
+
+async def test_failed_calls_also_carry_the_business_display_stamp(platform):
+    await platform.store.put("scenario_runs", "scn_clock", _frozen_run())
+    gateway = ToolGateway(platform, PRODUCER_VERSION)
+
+    request = make_request("update_product_price", {"sku": "SKU-MISSING", "new_price": 12.5})
+    result = await gateway.execute(request)
+
+    assert result.status == "FAILED"
+    action = await platform.store.get("actions", request.action_id)
+    assert datetime.fromisoformat(action["business_started_at"]) == VIRTUAL_NOW
+
+
 async def test_without_a_scenario_run_tool_events_use_the_real_clock(platform, gateway):
     before = platform.clock.now()
     result = await gateway.execute(

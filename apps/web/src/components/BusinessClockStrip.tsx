@@ -51,17 +51,15 @@ function dayLine(clock: BusinessClock): string {
   return `Day ${day}${totalDays ? ` of ${totalDays}` : ""}`;
 }
 
-export default function BusinessClockStrip({
-  clock,
-  onChanged,
-}: {
-  clock: BusinessClock | null | undefined;
-  onChanged?: () => void;
-}) {
-  const mode = clock?.mode ?? "real";
-  const ticking = mode === "running" || mode === "extended";
-  const baseNowIso = clock?.now ?? null;
-  const speed = clock?.speed ?? 1;
+/**
+ * The displayed instant. Keyed by the parent on scenario_run_id + ticking, so
+ * a new run — or the mode leaving running/extended — remounts it and resets
+ * both the interpolation and the monotonic floor without any state juggling.
+ */
+function TickingTime({ clock, ticking }: { clock: BusinessClock; ticking: boolean }) {
+  const baseNowIso = clock.now;
+  const untilIso = clock.until;
+  const speed = clock.speed ?? 1;
 
   // Interpolate the display between the 2s polls: the server instant plus the
   // real milliseconds since we received it, scaled by the simulation speed.
@@ -71,19 +69,58 @@ export default function BusinessClockStrip({
     forBase: string;
     value: number;
   } | null>(null);
+  // Monotonic display floor: the highest instant this ticking session has
+  // shown. A fresh poll can re-anchor BELOW it (the server clock trails our
+  // extrapolation), and the clock must hold still rather than run backwards.
+  const [floor, setFloor] = useState<number | null>(null);
+
   useEffect(() => {
     if (!ticking || !baseNowIso) return;
     const base = new Date(baseNowIso).getTime();
     if (!Number.isFinite(base)) return;
+    const untilMs = untilIso ? new Date(untilIso).getTime() : Number.NaN;
     const receivedAt = Date.now();
     const id = setInterval(() => {
-      // Extrapolate only slightly past the poll interval: a fresh server
-      // instant re-anchors us before the clock can drift past the timeline.
+      // Extrapolate only slightly past the poll interval, and never past the
+      // server's `until` cap: while the engine processes a timeline entry its
+      // clock is pinned there, and ticking further would overshoot and then
+      // jump backwards on the next poll. Holding at the cap is intended.
       const elapsed = Math.min(Date.now() - receivedAt, MAX_EXTRAPOLATION_MS);
-      setInterpolated({ forBase: baseNowIso, value: base + elapsed * speed });
+      const raw = base + elapsed * speed;
+      const value = Number.isFinite(untilMs) ? Math.min(raw, untilMs) : raw;
+      setInterpolated({ forBase: baseNowIso, value });
+      setFloor((prev) => (prev === null || value > prev ? value : prev));
     }, TICK_MS);
     return () => clearInterval(id);
-  }, [ticking, baseNowIso, speed]);
+  }, [ticking, baseNowIso, speed, untilIso]);
+
+  const baseMs = new Date(baseNowIso).getTime();
+  let shownMs =
+    ticking && interpolated !== null && interpolated.forBase === baseNowIso
+      ? Math.max(interpolated.value, baseMs)
+      : baseMs;
+  if (ticking && floor !== null && floor > shownMs) shownMs = floor;
+  const shownDate = Number.isFinite(shownMs) ? new Date(shownMs) : null;
+
+  return (
+    <>
+      {shownDate
+        ? `${DATE_FORMAT.format(shownDate)} · ${TIME_FORMAT.format(shownDate)}`
+        : "—"}
+      <span className="ml-1 text-sm font-normal text-moss">UTC</span>
+    </>
+  );
+}
+
+export default function BusinessClockStrip({
+  clock,
+  onChanged,
+}: {
+  clock: BusinessClock | null | undefined;
+  onChanged?: () => void;
+}) {
+  const mode = clock?.mode ?? "real";
+  const ticking = mode === "running" || mode === "extended";
 
   const [pending, setPending] = useState<PendingAction>(null);
   const [confirmingEnd, setConfirmingEnd] = useState(false);
@@ -91,13 +128,6 @@ export default function BusinessClockStrip({
 
   if (!clock || mode === "real") return null;
   const scenarioId = clock.scenario_id;
-
-  const baseMs = new Date(clock.now).getTime();
-  const shownMs =
-    ticking && interpolated !== null && interpolated.forBase === clock.now
-      ? Math.max(interpolated.value, baseMs)
-      : baseMs;
-  const shownDate = Number.isFinite(shownMs) ? new Date(shownMs) : null;
 
   const invoke = async (action: PendingAction, call: () => Promise<unknown>) => {
     if (!scenarioId) return;
@@ -128,10 +158,11 @@ export default function BusinessClockStrip({
             )}
           </p>
           <p className="mt-1 font-display text-2xl font-medium tabular-nums text-ink">
-            {shownDate
-              ? `${DATE_FORMAT.format(shownDate)} · ${TIME_FORMAT.format(shownDate)}`
-              : "—"}
-            <span className="ml-1 text-sm font-normal text-moss">UTC</span>
+            <TickingTime
+              key={`${clock.scenario_run_id ?? "none"}:${ticking ? "ticking" : "still"}`}
+              clock={clock}
+              ticking={ticking}
+            />
           </p>
           <p className="mt-1 text-[12px] text-moss">
             {dayLine(clock)}

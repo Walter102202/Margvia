@@ -70,6 +70,13 @@ def test_running_never_outruns_the_next_timeline_entry():
     assert clock["now"] == (VIRTUAL_START + timedelta(hours=12)).isoformat()
 
 
+def test_running_exposes_the_interpolation_cap_as_until():
+    clock = compute_business_clock(_run(), REAL_NOW)
+    # Clients must not extrapolate past the entry playback is sleeping toward,
+    # or the next poll snaps their display backwards.
+    assert clock["until"] == (VIRTUAL_START + timedelta(hours=12)).isoformat()
+
+
 def test_running_with_no_next_entry_caps_at_virtual_end():
     anchor = REAL_NOW - timedelta(hours=48)
     clock = compute_business_clock(
@@ -77,6 +84,7 @@ def test_running_with_no_next_entry_caps_at_virtual_end():
     )
     assert clock["now"] == (VIRTUAL_START + timedelta(days=7)).isoformat()
     assert clock["day"] == 7
+    assert clock["until"] == (VIRTUAL_START + timedelta(days=7)).isoformat()
 
 
 def test_paused_is_frozen_at_virtual_now():
@@ -122,6 +130,18 @@ def test_extended_advances_uncapped_beyond_the_week():
     assert clock["now"] == (end + timedelta(hours=100)).isoformat()
     assert clock["day"] == 12  # 7 days + 100h; the day counter keeps counting
     assert clock["total_days"] == 7
+    assert clock["until"] is None  # extended advances uncapped
+
+
+def test_until_is_null_for_every_non_running_mode():
+    for overrides in (
+        {"status": "ready"},
+        {"status": "paused"},
+        {"status": "failed"},
+        {"status": "completed", "next_virtual_at": None},
+    ):
+        assert compute_business_clock(_run(**overrides), REAL_NOW)["until"] is None
+    assert compute_business_clock(None, REAL_NOW)["until"] is None
 
 
 def test_day_is_clamped_to_total_days_for_non_extended_modes():

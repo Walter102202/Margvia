@@ -135,10 +135,19 @@ services — as a pure function of the latest `scenario_runs` doc plus the real 
 The scenario engine maintains the bookkeeping on the run doc (`virtual_now`,
 `next_virtual_at`, `virtual_end_at`, `clock_anchor_at`, `total_virtual_days`); run
 status drives the mode (`running` advances capped at the next entry, `paused`/`failed`/
-`completed` freeze, `extended` advances uncapped). Business time stamps tool-gateway
+`completed` freeze, `extended` advances uncapped). The API payload exposes that cap as
+`until` — while `running` it is the ISO instant clients must not extrapolate past
+(`next_virtual_at`, falling back to `virtual_end_at`), so a ticking display can never
+overshoot the server clock and jump backwards on the next poll; every other mode
+carries `until: null`. Business time stamps tool-gateway
 effect events, commerce-event defaults, `goal.activated` and replan triggers, and sets
-the compiled goal horizon; `GET /v1/dashboard` returns it as `business_clock` and
-computes `next_daily_review` on it. Deliberately NOT on business time: LoadContext's
+the compiled goal horizon; agent artifacts additionally carry merchant-facing
+`business_*` display stamps (`business_started_at`, `business_created_at`,
+`business_scheduled_for`, `business_evaluated_at`, `business_resolved_at`) that the
+incident trace prefers, while their real-clock twins stay untouched.
+`GET /v1/dashboard` returns the clock as `business_clock` and
+computes `next_daily_review` on it (during a run: the next `virtual_start + N days`
+review instant of the timeline, not a midnight). Deliberately NOT on business time: LoadContext's
 `now` and the verifier's remaining-horizon read stay on the real clock — the
 interpolated virtual clock varies with real scheduling jitter × time_scale, and
 deterministic simulation/verification outcomes must never depend on machine load.

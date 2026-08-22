@@ -24,6 +24,7 @@ function clock(overrides: Partial<BusinessClock> = {}): BusinessClock {
   return {
     mode: "paused",
     now: "2026-08-26T09:30:00+00:00",
+    until: null,
     day: 5,
     total_days: 7,
     speed: 20000,
@@ -66,6 +67,76 @@ describe("BusinessClockStrip", () => {
       vi.advanceTimersByTime(2000);
     });
     expect(screen.getByText(/20:3\d/)).toBeDefined();
+  });
+
+  test("interpolation never ticks past the server cap (until)", () => {
+    vi.useFakeTimers();
+    render(
+      <BusinessClockStrip
+        clock={clock({ mode: "running", until: "2026-08-26T10:00:00+00:00" })}
+      />,
+    );
+    // 2 real seconds x 20000 would reach ~20:36; the cap pins the display at
+    // 10:00 while the engine processes the entry it is sleeping toward.
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.getByText(/10:00/)).toBeDefined();
+  });
+
+  test("a fresh poll below the shown capped instant never moves the clock backwards", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <BusinessClockStrip
+        clock={clock({ mode: "running", until: "2026-08-26T10:00:00+00:00" })}
+      />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.getByText(/10:00/)).toBeDefined();
+
+    // The server's own interpolation trails our extrapolation: the next poll
+    // re-anchors LOWER. The display must hold at the floor, not jump back.
+    rerender(
+      <BusinessClockStrip
+        clock={clock({
+          mode: "running",
+          now: "2026-08-26T09:45:00+00:00",
+          until: "2026-08-26T10:00:00+00:00",
+        })}
+      />,
+    );
+    expect(screen.getByText(/10:00/)).toBeDefined();
+    expect(screen.queryByText(/09:45/)).toBeNull();
+  });
+
+  test("the monotonic floor resets for a new scenario run", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <BusinessClockStrip
+        clock={clock({ mode: "running", until: "2026-08-26T10:00:00+00:00" })}
+      />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.getByText(/10:00/)).toBeDefined();
+
+    // A brand-new run legitimately starts earlier: no floor carry-over.
+    rerender(
+      <BusinessClockStrip
+        clock={clock({
+          mode: "running",
+          scenario_run_id: "scn_2",
+          now: "2026-08-22T08:00:00+00:00",
+          until: null,
+          day: 1,
+        })}
+      />,
+    );
+    expect(screen.getByText(/08:00/)).toBeDefined();
+    expect(screen.queryByText(/10:00/)).toBeNull();
   });
 
   test("pauses a running clock", () => {

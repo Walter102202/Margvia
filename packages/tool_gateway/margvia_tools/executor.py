@@ -265,15 +265,16 @@ class ToolGateway:
             # Mint the child events (ids only) here; they are persisted and
             # published AFTER the ledger write below, so a bus failure can
             # never cost the action its audit row (PRD section 25 item 15).
+            # Business time, not wall time: during a Scenario Lab run the
+            # whole event timeline is virtual, and a real-clock stamp here
+            # would snap the merchant console back to today. The same instant
+            # doubles as the ledger row's display stamp below.
+            occurred_at = await business_now(
+                self._store, self._settings.store_id, self._clock.now()
+            )
             emitted_events: list[RawEvent] = []
             emitted_event_ids: list[str] = []
             if status == "SUCCESS" and out is not None:
-                # Business time, not wall time: during a Scenario Lab run the
-                # whole event timeline is virtual, and a real-clock stamp here
-                # would snap the merchant console back to today.
-                occurred_at = await business_now(
-                    self._store, self._settings.store_id, self._clock.now()
-                )
                 for draft in out.events:
                     event = self._build_event(req, draft, occurred_at)
                     emitted_event_ids.append(event.event_id)
@@ -316,7 +317,15 @@ class ToolGateway:
                 store_id=self._settings.store_id,
             )
             await self._store.put(
-                ACTIONS_COLLECTION, req.action_id, record.model_dump(mode="json")
+                ACTIONS_COLLECTION,
+                req.action_id,
+                {
+                    **record.model_dump(mode="json"),
+                    # Merchant-facing DISPLAY stamp (PRD 22.3): started_at /
+                    # completed_at above stay on the real clock for
+                    # deterministic bookkeeping (latency, ordering, replays).
+                    "business_started_at": occurred_at.isoformat(),
+                },
             )
 
             # Neither failure below may raise: the mutation is applied and its

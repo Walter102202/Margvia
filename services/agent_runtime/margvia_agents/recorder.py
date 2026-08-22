@@ -21,6 +21,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from margvia_domain import AgentRunSummary, ModelCallSummary, ModelUsage
+from margvia_domain.business_clock import business_now
 from margvia_domain.ids import new_id
 from margvia_obs import current_trace_ids
 from margvia_platform.ports import Platform
@@ -91,6 +92,7 @@ class RunRecorder:
         self._catalog = catalog or PricingCatalog.load_default()
         self._cost_total: Decimal | None = None
         self._finalized = False
+        self._business_started_at: str | None = None
         self.summary = AgentRunSummary(
             workflow_run_id=workflow_run_id,
             store_id=store_id,
@@ -117,6 +119,12 @@ class RunRecorder:
         """Persist the RUNNING summary so the run is visible from its first moment."""
         trace_id, _span_id = current_trace_ids()
         self.summary.trace_id = trace_id or self.summary.trace_id
+        # Merchant-facing DISPLAY stamp only (PRD 22.3 business trace): the
+        # summary's started_at stays on the real clock — deterministic run
+        # math must never read the interpolated virtual clock.
+        self._business_started_at = (
+            await business_now(self._store, self.summary.store_id, self._clock.now())
+        ).isoformat()
         await self._persist_summary()
 
     async def record_model_call(
@@ -210,12 +218,11 @@ class RunRecorder:
         return self.summary
 
     async def _persist_summary(self) -> None:
+        doc = self.summary.model_dump(mode="json")
+        if self._business_started_at is not None:
+            doc["business_started_at"] = self._business_started_at
         try:
-            await self._store.put(
-                AGENT_RUNS,
-                self.summary.workflow_run_id,
-                self.summary.model_dump(mode="json"),
-            )
+            await self._store.put(AGENT_RUNS, self.summary.workflow_run_id, doc)
         except Exception:
             # The audit write is mandatory in spirit, but a mid-run snapshot
             # failure must not kill the business flow; finalize() retries the put.

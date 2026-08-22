@@ -244,40 +244,116 @@ async def test_dashboard_exposes_the_business_clock(client, platform):
     assert clock["speed"] == 20000
 
 
-async def test_next_daily_review_follows_the_business_clock(client, platform):
-    from datetime import UTC, datetime, timedelta
+def _clock_run(virtual_now, virtual_start, *, status="paused", **overrides):
+    from datetime import timedelta
 
-    virtual_now = datetime(2026, 8, 26, 9, 0, 0, tzinfo=UTC)
-    await platform.store.put(
-        "scenario_runs",
-        "scn_clock",
-        {
-            "scenario_run_id": "scn_clock",
-            "scenario_id": "weekly_autopilot",
-            "store_id": STORE_ID,
-            "status": "paused",
-            "time_scale": 20000,
-            "virtual_start": (virtual_now - timedelta(days=4)).isoformat(),
-            "virtual_now": virtual_now.isoformat(),
-        },
-    )
+    run = {
+        "scenario_run_id": "scn_clock",
+        "scenario_id": "weekly_autopilot",
+        "store_id": STORE_ID,
+        "status": status,
+        "time_scale": 20000,
+        "total_virtual_days": 7,
+        "virtual_start": virtual_start.isoformat(),
+        "virtual_now": virtual_now.isoformat(),
+        "virtual_end_at": (virtual_start + timedelta(days=7)).isoformat(),
+    }
+    run.update(overrides)
+    return run
+
+
+async def _seed_active_goal(platform, start, end, goal_id="goal_clock"):
     await platform.store.put(
         "goals",
-        "goal_clock",
+        goal_id,
         {
-            "goal_id": "goal_clock",
+            "goal_id": goal_id,
             "store_id": STORE_ID,
             "status": "active",
             "source_text": "Maximize revenue this week.",
             "autonomy_mode": "autonomous_within_policy",
             "horizon": {
-                "start_at": (virtual_now - timedelta(days=4)).isoformat(),
-                "end_at": (virtual_now + timedelta(days=3)).isoformat(),
+                "start_at": start.isoformat(),
+                "end_at": end.isoformat(),
                 "timezone": "UTC",
             },
         },
     )
 
+
+async def test_next_daily_review_follows_the_scenario_review_grid(client, platform):
+    from datetime import UTC, datetime, timedelta
+
+    virtual_now = datetime(2026, 8, 26, 9, 0, 0, tzinfo=UTC)
+    virtual_start = virtual_now - timedelta(days=4)
+    await platform.store.put(
+        "scenario_runs", "scn_clock", _clock_run(virtual_now, virtual_start)
+    )
+    await _seed_active_goal(
+        platform, virtual_start, virtual_now + timedelta(days=3)
+    )
+
     body = (await client.get("/v1/dashboard")).json()
-    # The next review is the next VIRTUAL midnight, not tonight's real one.
-    assert body["next_daily_review"] == "2026-08-27T00:00:00+00:00"
+    # Reviews fire as the timeline's advance_day entries land, at
+    # virtual_start + N days — NOT at virtual midnight.
+    assert body["next_daily_review"] == "2026-08-27T09:00:00+00:00"
+
+
+async def test_next_daily_review_none_once_the_timeline_is_exhausted(client, platform):
+    from datetime import UTC, datetime, timedelta
+
+    virtual_start = datetime(2026, 8, 22, 9, 0, 0, tzinfo=UTC)
+    end = virtual_start + timedelta(days=7)
+    await _seed_active_goal(platform, virtual_start, end + timedelta(days=2))
+
+    for status in ("completed", "extended"):
+        await platform.store.put(
+            "scenario_runs",
+            "scn_clock",
+            _clock_run(end, virtual_start, status=status, next_virtual_at=None),
+        )
+        body = (await client.get("/v1/dashboard")).json()
+        assert body["next_daily_review"] is None, status
+
+
+async def test_next_daily_review_respects_timeline_and_horizon_bounds(client, platform):
+    from datetime import UTC, datetime, timedelta
+
+    virtual_start = datetime(2026, 8, 22, 9, 0, 0, tzinfo=UTC)
+    # Frozen on day 7, past the last advance_day entry: no review remains.
+    virtual_now = virtual_start + timedelta(days=6, hours=20)
+    await platform.store.put(
+        "scenario_runs",
+        "scn_clock",
+        _clock_run(virtual_now, virtual_start, total_virtual_days=6),
+    )
+    await _seed_active_goal(platform, virtual_start, virtual_start + timedelta(days=7))
+    body = (await client.get("/v1/dashboard")).json()
+    assert body["next_daily_review"] is None
+
+    # Mid-timeline but the goal horizon ends before the next entry lands.
+    await platform.store.put(
+        "scenario_runs",
+        "scn_clock",
+        _clock_run(virtual_start + timedelta(days=2, hours=3), virtual_start),
+    )
+    await _seed_active_goal(
+        platform, virtual_start, virtual_start + timedelta(days=2, hours=12)
+    )
+    body = (await client.get("/v1/dashboard")).json()
+    assert body["next_daily_review"] is None
+
+
+async def test_next_daily_review_without_a_run_is_the_next_utc_midnight(
+    client, platform
+):
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    await _seed_active_goal(platform, now - timedelta(days=1), now + timedelta(days=6))
+
+    body = (await client.get("/v1/dashboard")).json()
+    expected = (now + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    assert body["next_daily_review"] == expected.isoformat()

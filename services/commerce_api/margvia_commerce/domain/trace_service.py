@@ -9,6 +9,11 @@ Entries follow the PRD 22.3 stage sequence; inside a stage they order by
 timestamp. Every entry carries ``trace_id``/``span_id`` references where the
 source artifact recorded them, so the Console can deep-link the technical
 trace next to the business trace (three-layer architecture, PRD 24.2).
+
+Timeline instants prefer the artifact's merchant-facing ``business_*`` display
+stamp (written at artifact-creation time via ``margvia_domain.business_clock``)
+over its real-clock twin, so during a Scenario Lab run the whole trace reads
+on one virtual timeline; artifacts without a stamp fall back to real time.
 """
 
 from __future__ import annotations
@@ -554,7 +559,7 @@ def _build_timeline(
         entries.append(
             _entry(
                 "agent_run",
-                run.get("started_at"),
+                run.get("business_started_at") or run.get("started_at"),
                 "agent_run",
                 run_id,
                 {**run, "model_calls": calls_by_run.get(run_id, [])},
@@ -564,7 +569,11 @@ def _build_timeline(
 
     for plan in plans:
         plan_id = plan.get("plan_id")
-        when = plan.get("created_at") or plan.get("_updated_at")
+        when = (
+            plan.get("business_created_at")
+            or plan.get("created_at")
+            or plan.get("_updated_at")
+        )
         entries.append(_entry("plans_generated", when, "plan", plan_id, plan))
         simulation = plan.get("simulation") or plan.get("simulation_result")
         if simulation:
@@ -583,7 +592,7 @@ def _build_timeline(
         entries.append(
             _entry(
                 "tool_executed",
-                action.get("started_at"),
+                action.get("business_started_at") or action.get("started_at"),
                 "action",
                 action.get("action_id"),
                 action,
@@ -610,7 +619,9 @@ def _build_timeline(
         entries.append(
             _entry(
                 "verification_scheduled",
-                verification.get("scheduled_for") or verification.get("_updated_at"),
+                verification.get("business_scheduled_for")
+                or verification.get("scheduled_for")
+                or verification.get("_updated_at"),
                 "verification",
                 ver_id,
                 verification,
@@ -619,10 +630,13 @@ def _build_timeline(
             )
         )
         if verification.get("outcome"):
+            evaluated_display = verification.get("business_evaluated_at") or verification.get(
+                "evaluated_at"
+            )
             entries.append(
                 _entry(
                     "verification_result",
-                    verification.get("evaluated_at"),
+                    evaluated_display,
                     "verification",
                     ver_id,
                     {
@@ -634,7 +648,7 @@ def _build_timeline(
                     trace_id=verification.get("trace_id"),
                 )
             )
-            last_verification_at = verification.get("evaluated_at")
+            last_verification_at = evaluated_display
             next_decision = verification.get("next_decision") or next_decision
 
     status = str(incident.get("status", ""))
@@ -642,7 +656,8 @@ def _build_timeline(
         entries.append(
             _entry(
                 "terminal_decision",
-                incident.get("resolved_at")
+                incident.get("business_resolved_at")
+                or incident.get("resolved_at")
                 or last_verification_at
                 or incident.get("_updated_at"),
                 "incident",

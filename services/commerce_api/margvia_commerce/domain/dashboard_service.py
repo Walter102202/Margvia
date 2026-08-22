@@ -176,23 +176,54 @@ def _stockout_risk(snapshot: dict) -> dict[str, Any]:
     return {"at_risk_count": len(at_risk), "skus": at_risk}
 
 
-def _next_daily_review(goal: dict | None, now: datetime) -> str | None:
-    """Next UTC midnight inside the goal horizon (None without an active goal)."""
+def _parse_utc(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def _next_daily_review(goal: dict | None, now: datetime, run: dict | None) -> str | None:
+    """Next daily strategic review on the business clock (None without an active goal).
+
+    During a Scenario Lab run the reviews are not midnight crons: they fire as
+    the timeline's ``advance_day`` entries land, at ``virtual_start + N days``
+    (N = 1..total_virtual_days). While the run is playing (running/paused) the
+    next review is the first such instant strictly after business-now that is
+    still inside both the timeline and the goal horizon; once the timeline is
+    exhausted (completed/extended) or the engine halted (failed) no review will
+    fire again. Without a run, reviews fall on UTC midnights as in production.
+    """
     if not goal or goal.get("status") != "active":
         return None
-    next_midnight = (now.astimezone(UTC) + timedelta(days=1)).replace(
+    now = now.astimezone(UTC)
+    end_at = _parse_utc((goal.get("horizon") or {}).get("end_at"))
+
+    status = str((run or {}).get("status") or "")
+    if status in ("completed", "extended", "failed"):
+        return None
+    virtual_start = _parse_utc(run.get("virtual_start")) if run else None
+    if status in ("running", "paused") and run is not None and virtual_start is not None:
+        n = max(1, int((now - virtual_start).total_seconds() // 86_400) + 1)
+        total_days_raw = run.get("total_virtual_days")
+        if total_days_raw and n > int(total_days_raw):
+            return None
+        candidate = virtual_start + timedelta(days=n)
+        virtual_end = _parse_utc(run.get("virtual_end_at"))
+        if virtual_end is not None and candidate > virtual_end:
+            return None
+        if end_at is not None and candidate > end_at:
+            return None
+        return candidate.isoformat()
+
+    next_midnight = (now + timedelta(days=1)).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
-    end_raw = (goal.get("horizon") or {}).get("end_at")
-    if end_raw:
-        try:
-            end_at = datetime.fromisoformat(str(end_raw))
-            if end_at.tzinfo is None:
-                end_at = end_at.replace(tzinfo=UTC)
-            if next_midnight > end_at.astimezone(UTC):
-                return None
-        except ValueError:
-            pass
+    if end_at is not None and next_midnight > end_at:
+        return None
     return next_midnight.isoformat()
 
 
@@ -373,7 +404,7 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
                 if goal
                 else None
             ),
-            "next_daily_review": _next_daily_review(goal, business_now),
+            "next_daily_review": _next_daily_review(goal, business_now, latest_run),
             "active_incidents": active_incidents,
             "active_incident_count": len(active_incidents),
             "goal": (

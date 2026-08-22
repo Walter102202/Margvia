@@ -296,6 +296,50 @@ async def test_trace_terminal_decision_reflects_verification(client, trace_fixtu
     assert terminal["data"]["next_decision"] == "RESOLVE"
 
 
+async def test_timeline_prefers_business_time_display_stamps(client, trace_fixture):
+    """Agent-side stages show the merchant the business (virtual) instant when
+    the artifact carries one; the real-clock fields stay untouched underneath."""
+    store = trace_fixture.store
+
+    def b(minute: int) -> str:
+        return f"2026-08-26T09:{minute:02d}:00+00:00"
+
+    await store.patch("agent_runs", "run_1", {"business_started_at": b(0)})
+    await store.patch("plans", "plan_1", {"business_created_at": b(1)})
+    await store.patch("actions", "act_1", {"business_started_at": b(2)})
+    await store.patch(
+        "verifications",
+        "ver_1",
+        {"business_scheduled_for": b(3), "business_evaluated_at": b(4)},
+    )
+    await store.patch("incidents", INC, {"business_resolved_at": b(5)})
+
+    body = (await client.get(f"/v1/incidents/{INC}/trace")).json()
+    by_stage = {entry["stage"]: entry for entry in body["timeline"]}
+    assert by_stage["agent_run"]["occurred_at"] == b(0)
+    for stage in ("plans_generated", "plan_simulated", "policy_evaluated", "plan_selected"):
+        assert by_stage[stage]["occurred_at"] == b(1)
+    assert by_stage["tool_executed"]["occurred_at"] == b(2)
+    assert by_stage["verification_scheduled"]["occurred_at"] == b(3)
+    assert by_stage["verification_result"]["occurred_at"] == b(4)
+    assert by_stage["terminal_decision"]["occurred_at"] == b(5)
+
+
+async def test_timeline_falls_back_to_real_stamps_without_business_ones(
+    client, trace_fixture
+):
+    from datetime import datetime
+
+    body = (await client.get(f"/v1/incidents/{INC}/trace")).json()
+    by_stage = {entry["stage"]: entry for entry in body["timeline"]}
+    assert by_stage["agent_run"]["occurred_at"] == _t(4)
+    assert by_stage["tool_executed"]["occurred_at"] == _t(7)
+    assert by_stage["verification_result"]["occurred_at"] == _t(10)
+    assert datetime.fromisoformat(
+        by_stage["terminal_decision"]["occurred_at"]
+    ) == datetime.fromisoformat(_t(11))
+
+
 async def test_trace_unknown_incident_404(client):
     response = await client.get("/v1/incidents/inc_missing/trace")
     assert response.status_code == 404

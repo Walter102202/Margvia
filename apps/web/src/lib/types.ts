@@ -306,6 +306,12 @@ export type BusinessClockMode =
 export interface BusinessClock {
   mode: BusinessClockMode;
   now: string;
+  /**
+   * Interpolation cap: while `running`, the ISO instant the client must not
+   * extrapolate past (the server clock is pinned there while the engine
+   * processes a timeline entry); null in every other mode.
+   */
+  until: string | null;
   day: number | null;
   total_days: number | null;
   speed: number;

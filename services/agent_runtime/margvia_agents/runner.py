@@ -501,6 +501,12 @@ class BoundedRunEngine:
             for rank, entry in enumerate(ranking.ordered, start=1)
         }
         selected_id = ranking.selected.plan_id if ranking.selected else None
+        # Merchant-facing DISPLAY stamp (PRD 22.3): during a Scenario Lab run
+        # the plan must read as created on the virtual timeline its incident
+        # lives on. Identity without a run; never fed into simulation/ranking.
+        business_created_at = (
+            await business_now(self._store, ctx.goal.store_id, self._clock.now())
+        ).isoformat()
         for plan in candidates:
             policy = policies[plan.plan_id]
             rank, score = ranked_scores.get(plan.plan_id, (None, None))
@@ -536,6 +542,7 @@ class BoundedRunEngine:
                     "rank": rank,
                     "status": plan_status,
                     "selected": plan.plan_id == selected_id,
+                    "business_created_at": business_created_at,
                     "trace_id": trace_id,
                     "span_id": span_id,
                     "schema_version": 1,
@@ -691,6 +698,12 @@ class BoundedRunEngine:
                 **verification.model_dump(mode="json"),
                 "entity_ids": entity_ids,
                 "action_ids": action_ids,
+                # DISPLAY stamp (PRD 22.3): the merchant sees the verification
+                # scheduled at the business instant; ``scheduled_for`` and the
+                # window math stay on the real clock (deterministic).
+                "business_scheduled_for": (
+                    await business_now(self._store, ctx.goal.store_id, self._clock.now())
+                ).isoformat(),
             },
         )
         await self.enqueue_verification_task(

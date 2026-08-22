@@ -320,12 +320,20 @@ class VerificationEngine:
                 )
 
                 trace_id, span_id = self._current_trace_ids()
+                # Merchant-facing DISPLAY stamp (PRD 22.3): the verdict reads
+                # on the virtual timeline; ``evaluated_at`` stays on the real
+                # clock (the metric read above is deterministic and must not
+                # depend on the interpolated virtual clock).
+                business_evaluated_at = (
+                    await business_now(self._store, store_id, self._clock.now())
+                ).isoformat()
                 await self._store.patch(
                     VERIFICATIONS,
                     verification_id,
                     {
                         "observed_value": observed,
                         "evaluated_at": self._clock.now().isoformat(),
+                        "business_evaluated_at": business_evaluated_at,
                         "outcome": outcome.value,
                         "next_decision": next_decision,
                         "workflow_run_id": recorder.workflow_run_id,
@@ -343,6 +351,7 @@ class VerificationEngine:
                     entity_ids=entity_ids,
                     already_extended=verification.extension_count >= 1,
                     recorder=recorder,
+                    business_now_iso=business_evaluated_at,
                 )
                 status = outcome.value
                 logger.info("verification.completed")
@@ -419,6 +428,7 @@ class VerificationEngine:
         entity_ids: list[str],
         already_extended: bool,
         recorder: RunRecorder,
+        business_now_iso: str | None = None,
     ) -> None:
         incident_doc = await self._store.get(INCIDENTS, verification.incident_id)
         incident = parse_model(Incident, incident_doc) if incident_doc else None
@@ -427,7 +437,16 @@ class VerificationEngine:
             if incident is not None and incident.status is IncidentStatus.MONITORING:
                 incident.transition(IncidentStatus.RESOLVED)
                 incident.resolved_at = self._clock.now()
-                await self._patch_incident(incident)
+                # business_resolved_at is the DISPLAY twin of resolved_at
+                # (same instant the verdict was stamped with above).
+                await self._patch_incident(
+                    incident,
+                    extra=(
+                        {"business_resolved_at": business_now_iso}
+                        if business_now_iso is not None
+                        else None
+                    ),
+                )
             return
 
         if outcome is VerificationOutcome.INCONCLUSIVE:

@@ -132,8 +132,10 @@ async def test_ledger_record_has_prd_18_fields_and_parses(gateway, platform):
     await gateway.execute(req)
     doc = await platform.store.get("actions", req.action_id)
     assert LEDGER_FIELDS <= set(doc)
+    # Additive display fields (business_started_at) ride alongside the strict
+    # PRD-18 record, same contract as parse_model: validate the model's fields.
     record = ActionRecord.model_validate(
-        {k: v for k, v in doc.items() if not k.startswith("_")}
+        {k: v for k, v in doc.items() if k in ActionRecord.model_fields}
     )
     assert record.tool == "update_product_price"
     assert record.actor == "agent"

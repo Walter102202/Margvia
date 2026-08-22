@@ -23,6 +23,13 @@ Run status drives the mode: ``running`` interpolates from the anchor at
 ``time_scale`` speed (capped at the next entry), ``paused``/``failed`` freeze,
 ``completed`` freezes where the engine left it, and ``extended`` — the
 post-week "play" state — advances uncapped with no timeline left.
+
+The API payload additionally exposes the interpolation cap as ``until``: for
+mode ``running`` it is the instant clients must not extrapolate past
+(``next_virtual_at``, falling back to ``virtual_end_at``), so a client ticking
+ahead of the polls can never overshoot the server clock and jump backwards on
+the next poll. Every other mode carries ``until: None`` (``extended``
+deliberately advances uncapped).
 """
 
 from __future__ import annotations
@@ -122,9 +129,17 @@ def compute_business_clock(run: dict | None, real_now: datetime) -> dict[str, An
         if total_days is not None and mode != "extended":
             day = min(day, total_days)
 
+    # The client-side extrapolation cap: while running, the display must never
+    # tick past the entry playback is sleeping toward (mirrors the cap inside
+    # business_now_from_run); every other mode advances uncapped or not at all.
+    until: datetime | None = None
+    if mode == "running" and run is not None:
+        until = _parse_dt(run.get("next_virtual_at")) or _parse_dt(run.get("virtual_end_at"))
+
     return {
         "mode": mode,
         "now": now.isoformat(),
+        "until": until.isoformat() if until is not None else None,
         "day": day,
         "total_days": total_days,
         "speed": speed if mode != "real" else 1.0,
