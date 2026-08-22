@@ -41,6 +41,7 @@ pnpm --dir apps/web dev                # Next.js app on :3000 (/ storefront, /co
 
 uv run python scripts/check.py         # ALL gates in one command (= what CI runs); --py-only/--web-only/--skip-build
 uv run pytest                          # full battery (packages + services + tests/)
+uv run pytest -m "not slow"            # quick loop (~50s): skips e2e + the evals subprocess
 uv run pytest packages/platform/tests  # one package's tests
 uv run pytest packages/platform/tests/test_settings.py::test_name   # single test
 uv run ruff check .                    # lint (excludes apps/, infra/)

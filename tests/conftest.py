@@ -55,6 +55,31 @@ SEED_FILE_NAMES = [
 ]
 
 
+_TESTS_DIR = Path(__file__).resolve().parent
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark the root suites by location (markers registered in pytest.ini).
+
+    Location is the source of truth, so a new test file can never forget its
+    marker: ``tests/e2e`` -> ``e2e`` + ``slow``, ``tests/integration`` ->
+    ``integration``, and the evals-runner subprocess test -> ``slow``.
+    ``uv run pytest -m "not slow"`` is the quick loop.
+    """
+    for item in items:
+        try:
+            rel = Path(item.path).resolve().relative_to(_TESTS_DIR)
+        except ValueError:  # an item outside tests/ (hook runs repo-wide when rootdir collects)
+            continue
+        if rel.parts[0] == "e2e":
+            item.add_marker(pytest.mark.e2e)
+            item.add_marker(pytest.mark.slow)
+        elif rel.parts[0] == "integration":
+            item.add_marker(pytest.mark.integration)
+        elif rel.name == "test_evals_runner.py":
+            item.add_marker(pytest.mark.slow)
+
+
 def load_seed_file(name: str) -> Any:
     return json.loads((SEED_DATA_DIR / name).read_text(encoding="utf-8"))
 
