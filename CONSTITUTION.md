@@ -121,12 +121,12 @@ A clone that skips that step has no guard at all — the convention is then the 
 | --- | --- |
 | any Python | `uv run pytest` and `uv run ruff check .` |
 | agent graph, prompts, policy, simulator, eval cases | `uv run python evals/runner.py` — **must be 100% green** |
-| `apps/web` | `pnpm --dir apps/web lint` and `pnpm --dir apps/web build` |
+| `apps/web` | `pnpm --dir apps/web test`, `pnpm --dir apps/web lint` and `pnpm --dir apps/web build` |
 | seed or scenario data | `uv run python scripts/seed.py` |
 
 Narrow loops are fine while working (`uv run pytest packages/platform/tests`, or a single test), but the full battery runs before the branch is called finished.
 
-**`apps/web` has no test runner.** Its `package.json` defines only `dev`, `build`, `start` and `lint` — there is no unit or E2E suite. A web change is verified by: lint, production build, and *looking at the running app* (`uv run python scripts/dev_all.py` plus `pnpm --dir apps/web dev`, then `/`, `/console`, `/lab` on :3000). Never claim a web change is "tested".
+**Keep web tests narrow.** `apps/web` uses Vitest for behavior that benefits from a stable regression check; do not multiply cases around presentation details. A web change is verified by: the relevant tests, lint, production build, and *looking at the running app* (`uv run python scripts/dev_all.py` plus `pnpm --dir apps/web dev`, then `/`, `/console`, `/lab` on :3000).
 
 Other rules:
 

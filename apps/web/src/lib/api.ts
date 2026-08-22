@@ -14,6 +14,7 @@ import type {
   AgentRunTrigger,
   CampaignMetricsIn,
   CheckoutIn,
+  CompileError,
   CompileGoalResponse,
   CostChangeIn,
   DailySales,
@@ -22,6 +23,8 @@ import type {
   GoalContract,
   GoalContractDraft,
   GoalCosts,
+  GuidedGoalCompileRequest,
+  GuidedGoalCompileResponse,
   Health,
   Incident,
   IncidentList,
@@ -104,10 +107,20 @@ const post = <T>(path: string, body?: unknown): Promise<T> =>
 
 const get = <T>(path: string): Promise<T> => request<T>(path);
 
+function compileGoal(sourceText: string): Promise<CompileGoalResponse>;
+function compileGoal(
+  requestBody: GuidedGoalCompileRequest,
+): Promise<GuidedGoalCompileResponse | CompileError>;
+function compileGoal(
+  input: string | GuidedGoalCompileRequest,
+): Promise<CompileGoalResponse | GuidedGoalCompileResponse> {
+  const body = typeof input === "string" ? { source_text: input } : input;
+  return post<CompileGoalResponse | GuidedGoalCompileResponse>("/v1/goals/compile", body);
+}
+
 export const api = {
   // -- Merchant: goals (PRD 21) -------------------------------------------
-  compileGoal: (sourceText: string) =>
-    post<CompileGoalResponse>("/v1/goals/compile", { source_text: sourceText }),
+  compileGoal,
   createGoal: (contract: GoalContractDraft) => post<GoalContract>("/v1/goals", contract),
   activateGoal: (goalId: string) =>
     post<GoalContract>(`/v1/goals/${encodeURIComponent(goalId)}/activate`),

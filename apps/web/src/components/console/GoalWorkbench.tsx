@@ -23,7 +23,11 @@ import {
   formatUsd,
 } from "@/lib/console";
 import type { ContractFormState } from "@/lib/console";
-import type { GoalContract } from "@/lib/types";
+import type {
+  GoalContract,
+  GoalIntakeMessage,
+  GuidedGoalCompileResponse,
+} from "@/lib/types";
 import { isCompileError } from "@/lib/types";
 import ContractEditor from "./ContractEditor";
 import { Badge, EmptyState, KeyValueGrid, LoadingState, Panel } from "./primitives";
@@ -40,6 +44,27 @@ const GOAL_STATUS_TONE: Record<string, string> = {
   paused: "border-brass/50 bg-linen text-brass",
   completed: "border-line bg-linen text-moss",
   cancelled: "border-[#8a3b2e]/50 bg-[#8a3b2e]/10 text-[#8a3b2e]",
+};
+
+const FORM_EDIT_PATHS: Partial<Record<keyof ContractFormState, string>> = {
+  metric: "objective.metric",
+  direction: "objective.direction",
+  target_value: "objective.target_value",
+  comparison_baseline: "objective.comparison_baseline",
+  start_at: "horizon.start_at",
+  end_at: "horizon.end_at",
+  timezone: "horizon.timezone",
+  minimum_gross_margin_pct: "hard_constraints.minimum_gross_margin_pct",
+  maximum_marketing_spend: "hard_constraints.maximum_marketing_spend",
+  maximum_price_change_pct_per_action:
+    "risk_constraints.maximum_price_change_pct_per_action",
+  maximum_discount_pct: "risk_constraints.maximum_discount_pct",
+  maximum_stockout_probability_after_action:
+    "risk_constraints.maximum_stockout_probability_after_action",
+  maximum_expected_downside: "risk_constraints.maximum_expected_downside",
+  minimum_plan_confidence: "risk_constraints.minimum_plan_confidence",
+  allowed_actions: "allowed_actions",
+  autonomy_mode: "autonomy_mode",
 };
 
 function ErrorLines({ lines }: { lines: string[] }) {
@@ -204,24 +229,46 @@ function CurrentGoalCard({
 
 function GoalComposer({ onActivated }: { onActivated: () => void }) {
   const [sourceText, setSourceText] = useState("");
+  const [messageText, setMessageText] = useState("");
+  const [messages, setMessages] = useState<GoalIntakeMessage[]>([]);
+  const [intake, setIntake] = useState<GuidedGoalCompileResponse | null>(null);
+  const [editedFields, setEditedFields] = useState<string[]>([]);
   const [form, setForm] = useState<ContractFormState | null>(null);
   const [draft, setDraft] = useState<GoalContract | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
 
-  const compile = async () => {
+  const compile = async (suggestedAnswer?: string) => {
+    const content = (suggestedAnswer ?? messageText).trim();
+    if (!content || busy) return;
+    const replacesUnsupportedObjective =
+      intake?.status === "unsupported" && intake.question?.field === "objective";
+    const originalRequest = replacesUnsupportedObjective ? content : sourceText || content;
+    const nextMessages: GoalIntakeMessage[] = [...messages, { role: "user", content }];
     setBusy(true);
     setErrors([]);
-    setDraft(null);
     setConfirming(false);
+    setMessages(nextMessages);
+    setMessageText("");
+    if (!sourceText || replacesUnsupportedObjective) setSourceText(originalRequest);
     try {
-      const result = await api.compileGoal(sourceText);
+      const result = await api.compileGoal({
+        source_text: originalRequest,
+        guided: true,
+        messages: nextMessages,
+        ...(form ? { draft: contractFromForm(form) } : {}),
+        ...(editedFields.length > 0 ? { edited_fields: editedFields } : {}),
+      });
       if (isCompileError(result)) {
-        setForm(null);
         setErrors([`${result.error}: ${result.explanation}`]);
       } else {
-        setForm(formFromContract(result));
+        setIntake(result);
+        setMessages([
+          ...nextMessages,
+          { role: "assistant", content: result.assistant_message },
+        ]);
+        if (result.draft) setForm(formFromContract(result.draft));
       }
     } catch (error) {
       setErrors(toLines(error));
@@ -253,6 +300,10 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
     try {
       await api.activateGoal(draft.goal_id);
       setSourceText("");
+      setMessageText("");
+      setMessages([]);
+      setIntake(null);
+      setEditedFields([]);
       setForm(null);
       setDraft(null);
       setConfirming(false);
@@ -264,73 +315,210 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
     }
   };
 
+  const ready = intake?.status === "ready";
+  const confirmedCount = intake?.confirmed_fields.length ?? 0;
+
+  const updateForm = (next: ContractFormState) => {
+    if (form) {
+      const paths = Object.entries(FORM_EDIT_PATHS)
+        .filter(([key]) => {
+          const field = key as keyof ContractFormState;
+          return JSON.stringify(form[field]) !== JSON.stringify(next[field]);
+        })
+        .map(([, path]) => path);
+      if (paths.length > 0) {
+        setEditedFields((current) => Array.from(new Set([...current, ...paths])));
+      }
+    }
+    setForm(next);
+  };
+
   return (
-    <Panel title="Create a goal">
-      <label className="flex flex-col gap-1">
-        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-moss">
-          Natural-language objective
-        </span>
-        <textarea
-          value={sourceText}
-          onChange={(event) => setSourceText(event.target.value)}
-          rows={3}
-          disabled={busy}
-          placeholder="Maximize net revenue for the next 7 days. Keep gross margin at or above 30%, spend at most $300 on campaigns, and avoid stockouts on best sellers."
-          className="w-full rounded-sm border border-line bg-paper px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-moss/60 disabled:opacity-60"
-        />
-      </label>
-      <div className="mt-2 flex items-center gap-3">
-        <button
-          className={PRIMARY_BUTTON}
-          onClick={compile}
-          disabled={busy || sourceText.trim().length === 0}
-        >
-          {busy && !form ? "Compiling…" : "Compile objective"}
-        </button>
-        <span className="text-[11px] text-moss">
-          The Objective Compiler parses the sentence into a typed contract you can edit.
-        </span>
+    <Panel
+      title="Goal conversation"
+      aside={
+        intake ? (
+          <Badge
+            toneClass={
+              ready
+                ? "border-moss/50 bg-moss/10 text-moss"
+                : "border-brass/50 bg-linen text-brass"
+            }
+          >
+            {ready ? "ready for review" : `${confirmedCount} / 3 decisions`}
+          </Badge>
+        ) : undefined
+      }
+    >
+      <div
+        role="log"
+        aria-live="polite"
+        aria-label="Goal conversation transcript"
+        className="flex flex-col gap-3"
+      >
+        <article className="border-l-2 border-brass pl-3">
+          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-brass">Margvia</p>
+          <p className="mt-1 text-sm leading-relaxed text-ink">
+            Tell me what you want the store to accomplish. A short phrase is enough — I’ll help
+            turn it into a safe operating goal.
+          </p>
+        </article>
+
+        {messages.map((message, index) => (
+          <article
+            key={`${message.role}-${index}`}
+            className={
+              message.role === "assistant"
+                ? "border-l-2 border-brass pl-3"
+                : "ml-6 rounded-sm border border-line bg-linen px-3 py-2"
+            }
+          >
+            <p
+              className={`font-mono text-[10px] uppercase tracking-[0.18em] ${
+                message.role === "assistant" ? "text-brass" : "text-moss"
+              }`}
+            >
+              {message.role === "assistant" ? "Margvia" : "You"}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-ink">{message.content}</p>
+          </article>
+        ))}
+
+        {busy && (
+          <p className="border-l-2 border-line pl-3 text-sm text-moss" role="status">
+            Margvia is shaping the next step…
+          </p>
+        )}
       </div>
+
+      {intake?.question && (
+        <div className="mt-4 border-t border-line pt-3">
+          <p className="text-sm font-medium text-ink">{intake.question.prompt}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {intake.question.options.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={option.recommended ? PRIMARY_BUTTON : SECONDARY_BUTTON}
+                disabled={busy}
+                onClick={() => void compile(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!ready && (
+        <form
+          className="mt-4 border-t border-line pt-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void compile();
+          }}
+        >
+          <label className="flex flex-col gap-1">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-moss">
+              {messages.length === 0 ? "Your goal" : "Your answer"}
+            </span>
+            <textarea
+              value={messageText}
+              onChange={(event) => setMessageText(event.target.value)}
+              rows={2}
+              disabled={busy}
+              placeholder={
+                messages.length === 0
+                  ? "For example: I want to sell more"
+                  : "Answer in your own words, or choose a recommendation above"
+              }
+              className="w-full rounded-sm border border-line bg-paper px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-moss/60 disabled:opacity-60"
+            />
+          </label>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              className={PRIMARY_BUTTON}
+              disabled={busy || messageText.trim().length === 0}
+            >
+              {busy
+                ? "Thinking…"
+                : messages.length === 0
+                  ? "Start conversation"
+                  : "Send answer"}
+            </button>
+            <span className="text-[11px] text-moss">
+              The ADK goal agent asks only for decisions it still needs.
+            </span>
+          </div>
+        </form>
+      )}
 
       {form && (
         <div className="mt-5 border-t border-line pt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="font-display text-base font-medium text-ink">
-              Parsed contract {draft ? `· ${draft.goal_id}` : "(editable draft)"}
-            </p>
-            {draft && <Badge toneClass={GOAL_STATUS_TONE.draft}>draft — not active</Badge>}
-          </div>
-          <ContractEditor form={form} onChange={setForm} disabled={busy} />
-
-          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            {!draft ? (
-              <button className={PRIMARY_BUTTON} onClick={createDraft} disabled={busy}>
-                {busy ? "Saving…" : "Save draft goal"}
-              </button>
-            ) : !confirming ? (
-              <>
-                <button className={SECONDARY_BUTTON} onClick={createDraft} disabled={busy}>
-                  Save edits to draft
-                </button>
-                <button className={PRIMARY_BUTTON} onClick={() => setConfirming(true)} disabled={busy}>
-                  Activate goal…
-                </button>
-              </>
+            <div>
+              <h3 className="font-display text-base font-medium text-ink">
+                {ready ? "Contract ready for review" : "Contract in progress"}
+              </h3>
+              <p className="mt-0.5 text-[11px] text-moss">
+                {ready
+                  ? "Review or edit every value before saving the draft."
+                  : "Recommended values keep the contract visible while the conversation continues."}
+              </p>
+            </div>
+            {draft ? (
+              <Badge toneClass={GOAL_STATUS_TONE.draft}>draft — not active</Badge>
             ) : (
-              <>
-                <span className="text-[12px] text-ink">
-                  Activation hands operation to the agent within these constraints. No action runs
-                  before this confirmation.
-                </span>
-                <button className={PRIMARY_BUTTON} onClick={activate} disabled={busy}>
-                  {busy ? "Activating…" : "Confirm activation"}
-                </button>
-                <button className={SECONDARY_BUTTON} onClick={() => setConfirming(false)} disabled={busy}>
-                  Back
-                </button>
-              </>
+              <Badge toneClass="border-line bg-linen text-moss">editable preview</Badge>
             )}
           </div>
+          <ContractEditor form={form} onChange={updateForm} disabled={busy} />
+
+          {ready ? (
+            <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+              {!draft ? (
+                <button className={PRIMARY_BUTTON} onClick={createDraft} disabled={busy}>
+                  {busy ? "Saving…" : "Save draft goal"}
+                </button>
+              ) : !confirming ? (
+                <>
+                  <button className={SECONDARY_BUTTON} onClick={createDraft} disabled={busy}>
+                    Save edits to draft
+                  </button>
+                  <button
+                    className={PRIMARY_BUTTON}
+                    onClick={() => setConfirming(true)}
+                    disabled={busy}
+                  >
+                    Activate goal…
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="text-[12px] text-ink">
+                    Activation hands operation to the agent within these constraints. No action runs
+                    before this confirmation.
+                  </span>
+                  <button className={PRIMARY_BUTTON} onClick={activate} disabled={busy}>
+                    {busy ? "Activating…" : "Confirm activation"}
+                  </button>
+                  <button
+                    className={SECONDARY_BUTTON}
+                    onClick={() => setConfirming(false)}
+                    disabled={busy}
+                  >
+                    Back
+                  </button>
+                </>
+              )}
+            </div>
+          ) : (
+            <p className="mt-5 border-t border-line pt-3 text-[12px] text-moss">
+              Continue the conversation above. Editing this preview is safe; nothing can be saved or
+              activated until the goal is complete.
+            </p>
+          )}
         </div>
       )}
       <ErrorLines lines={errors} />
@@ -352,7 +540,7 @@ export default function GoalWorkbench() {
       ) : error ? (
         <EmptyState>Could not load the current goal (API unreachable?). Retrying…</EmptyState>
       ) : (
-        <EmptyState>No goal is active or paused. Compile one below to begin.</EmptyState>
+        <EmptyState>No goal is active or paused. Start a conversation below to create one.</EmptyState>
       )}
 
       {(!goal || goal.status === "completed" || goal.status === "cancelled") && (

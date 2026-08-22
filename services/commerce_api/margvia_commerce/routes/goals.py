@@ -1,6 +1,6 @@
 """Merchant goal endpoints (PRD section 21): compile, CRUD/lifecycle, current, costs."""
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
@@ -22,7 +22,18 @@ router = APIRouter(prefix="/v1/goals", tags=["goals"])
 class CompileIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    source_text: str = Field(min_length=1)
+    source_text: str = Field(min_length=1, max_length=2_000)
+    guided: bool = False
+    messages: list["CompileMessage"] = Field(default_factory=list, max_length=20)
+    draft: dict[str, Any] | None = None
+    edited_fields: list[str] = Field(default_factory=list, max_length=16)
+
+
+class CompileMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=1_000)
 
 
 def _raise_for(exc: Exception) -> None:
@@ -42,7 +53,8 @@ def _raise_for(exc: Exception) -> None:
 async def compile_goal(
     body: CompileIn, service: Annotated[GoalService, Depends(get_goal_service)]
 ) -> JSONResponse:
-    status_code, payload = await service.compile(body.source_text)
+    request = body.model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+    status_code, payload = await service.compile(request)
     return JSONResponse(status_code=status_code, content=payload)
 
 

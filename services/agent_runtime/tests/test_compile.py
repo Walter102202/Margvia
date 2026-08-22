@@ -90,3 +90,78 @@ async def test_compile_horizon_defaults_to_seven_days(client: httpx.AsyncClient)
     start = datetime.fromisoformat(draft["horizon"]["start_at"])
     end = datetime.fromisoformat(draft["horizon"]["end_at"])
     assert round((end - start).total_seconds() / 86_400) == 7
+
+
+async def test_guided_compile_leads_an_incomplete_goal_to_a_valid_draft(
+    client: httpx.AsyncClient,
+) -> None:
+    source_text = "Quiero vender más"
+    messages = [{"role": "user", "content": source_text}]
+
+    first_response = await client.post(
+        "/internal/compile",
+        json={
+            "source_text": source_text,
+            "store_id": "demo_store",
+            "guided": True,
+            "messages": messages,
+        },
+        headers=AUTH,
+    )
+    assert first_response.status_code == 200
+    first = first_response.json()
+    assert first["status"] == "clarifying"
+    assert first["question"]["field"] == "horizon"
+    assert first["assistant_message"]
+    provisional = GoalContract.model_validate(first["draft"])
+    assert validate_contract(provisional) == []
+    first["draft"]["hard_constraints"]["minimum_gross_margin_pct"] = 0.40
+
+    messages.extend(
+        [
+            {"role": "assistant", "content": first["assistant_message"]},
+            {"role": "user", "content": "Durante 7 días"},
+        ]
+    )
+    second_response = await client.post(
+        "/internal/compile",
+        json={
+            "source_text": source_text,
+            "store_id": "demo_store",
+            "guided": True,
+            "messages": messages,
+            "draft": first["draft"],
+            "edited_fields": ["hard_constraints.minimum_gross_margin_pct"],
+        },
+        headers=AUTH,
+    )
+    assert second_response.status_code == 200
+    second = second_response.json()
+    assert second["status"] == "clarifying"
+    assert second["question"]["field"] == "guardrails"
+
+    messages.extend(
+        [
+            {"role": "assistant", "content": second["assistant_message"]},
+            {"role": "user", "content": "Usa los límites recomendados"},
+        ]
+    )
+    final_response = await client.post(
+        "/internal/compile",
+        json={
+            "source_text": source_text,
+            "store_id": "demo_store",
+            "guided": True,
+            "messages": messages,
+            "draft": second["draft"],
+            "edited_fields": ["hard_constraints.minimum_gross_margin_pct"],
+        },
+        headers=AUTH,
+    )
+    assert final_response.status_code == 200
+    final = final_response.json()
+    assert final["status"] == "ready"
+    assert final["question"] is None
+    contract = GoalContract.model_validate(final["draft"])
+    assert validate_contract(contract) == []
+    assert contract.hard_constraints.minimum_gross_margin_pct == 0.40

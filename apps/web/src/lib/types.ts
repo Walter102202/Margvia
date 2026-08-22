@@ -187,11 +187,52 @@ export interface CompileError {
   explanation: string;
 }
 
+export type GoalIntakeStatus = "clarifying" | "ready" | "unsupported";
+export type GoalIntakeField = "objective" | "horizon" | "guardrails";
+
+export interface GoalIntakeMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface GoalIntakeOption {
+  label: string;
+  value: string;
+  recommended: boolean;
+}
+
+export interface GoalIntakeQuestion {
+  field: GoalIntakeField;
+  prompt: string;
+  options: GoalIntakeOption[];
+}
+
+export interface GuidedGoalCompileRequest {
+  source_text: string;
+  guided: true;
+  messages: GoalIntakeMessage[];
+  draft?: GoalContractDraft;
+  edited_fields?: string[];
+}
+
+export interface GuidedGoalCompileResponse {
+  status: GoalIntakeStatus;
+  assistant_message: string;
+  confirmed_fields: GoalIntakeField[];
+  question: GoalIntakeQuestion | null;
+  draft: GoalContract | null;
+}
+
 /** POST /v1/goals/compile returns a draft contract or a structured error. */
 export type CompileGoalResponse = (Partial<GoalContract> & Record<string, unknown>) | CompileError;
 
-export function isCompileError(res: CompileGoalResponse): res is CompileError {
-  return typeof (res as CompileError).error === "string";
+export function isCompileError(res: unknown): res is CompileError {
+  return (
+    res !== null &&
+    typeof res === "object" &&
+    "error" in res &&
+    typeof (res as CompileError).error === "string"
+  );
 }
 
 // --------------------------------------------------------------------------

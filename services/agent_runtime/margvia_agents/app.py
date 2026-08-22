@@ -327,7 +327,18 @@ def create_app(
                 status_code=422, content={"error": "source_text is required"}
             )
         store_id = str(body.get("store_id") or settings.store_id)
-        result = await engine.compile_goal(source_text, store_id)
+        result = await engine.compile_goal(
+            source_text,
+            store_id,
+            guided=body.get("guided") is True,
+            messages=body.get("messages") if isinstance(body.get("messages"), list) else [],
+            draft=body.get("draft") if isinstance(body.get("draft"), dict) else None,
+            edited_fields=(
+                [field for field in body.get("edited_fields", []) if isinstance(field, str)]
+                if isinstance(body.get("edited_fields"), list)
+                else []
+            ),
+        )
         return JSONResponse(status_code=200, content=result)
 
     @app.post("/internal/verifications/{verification_id}/run")

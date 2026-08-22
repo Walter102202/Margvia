@@ -33,6 +33,21 @@ async def test_compile_unsupported_goal_passthrough(client):
     assert body["explanation"]
 
 
+async def test_guided_compile_passes_the_conversation_and_draft_to_adk(client):
+    payload = {
+        "source_text": "I want to sell more",
+        "guided": True,
+        "messages": [{"role": "user", "content": "I want to sell more"}],
+        "draft": {"objective": {"metric": "net_revenue"}},
+        "edited_fields": ["hard_constraints.minimum_gross_margin_pct"],
+    }
+
+    response = await client.post("/v1/goals/compile", json=payload)
+
+    assert response.status_code == 200
+    assert response.json()["request"] == {**payload, "store_id": "demo_store"}
+
+
 # --- create -----------------------------------------------------------------------------------
 
 

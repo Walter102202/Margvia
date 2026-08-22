@@ -30,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -75,6 +76,25 @@ logger = logging.getLogger(__name__)
 
 PLANS = "plans"
 VERIFICATIONS = "verifications"
+
+MERCHANT_EDIT_PATHS = {
+    "objective.metric",
+    "objective.direction",
+    "objective.target_value",
+    "objective.comparison_baseline",
+    "horizon.start_at",
+    "horizon.end_at",
+    "horizon.timezone",
+    "hard_constraints.minimum_gross_margin_pct",
+    "hard_constraints.maximum_marketing_spend",
+    "risk_constraints.maximum_price_change_pct_per_action",
+    "risk_constraints.maximum_discount_pct",
+    "risk_constraints.maximum_stockout_probability_after_action",
+    "risk_constraints.maximum_expected_downside",
+    "risk_constraints.minimum_plan_confidence",
+    "allowed_actions",
+    "autonomy_mode",
+}
 
 PRODUCER_VERSION = "0.1.0"
 
@@ -735,12 +755,24 @@ class BoundedRunEngine:
 
     # --------------------------------------------------------------- compile
 
-    async def compile_goal(self, source_text: str, store_id: str) -> dict[str, Any]:
+    async def compile_goal(
+        self,
+        source_text: str,
+        store_id: str,
+        *,
+        guided: bool = False,
+        messages: list[Any] | None = None,
+        draft: dict[str, Any] | None = None,
+        edited_fields: list[str] | None = None,
+    ) -> dict[str, Any]:
         """Objective Compiler: LLM draft + deterministic validator (PRD 10.3).
 
         Returns a draft GoalContract dict (``status="draft"``) or
         ``{"error": "UNSUPPORTED_GOAL", "explanation": ...}``.
         """
+        merchant_edits = [
+            field for field in (edited_fields or []) if field in MERCHANT_EDIT_PATHS
+        ]
         workflow_run_id = self.new_run_id()
         recorder = RunRecorder(
             self._platform,
@@ -763,12 +795,33 @@ class BoundedRunEngine:
                 output = await self.stage_invoker.invoke(
                     objective_compiler.spec(),
                     session_id,
-                    {"source_text": source_text, "store_id": store_id},
+                    {
+                        "source_text": source_text,
+                        "store_id": store_id,
+                        "guided": guided,
+                        "messages": messages or [],
+                        "draft": draft,
+                        "edited_fields": merchant_edits,
+                    },
                     recorder,
                 )
                 assert isinstance(output, CompiledGoal)
-                result = self._validated_draft(output, source_text, store_id)
-                status = "SUCCESS" if "error" not in result else "UNSUPPORTED_GOAL"
+                result = (
+                    self._guided_compile_result(
+                        output,
+                        source_text,
+                        store_id,
+                        submitted_draft=draft,
+                        edited_fields=merchant_edits,
+                    )
+                    if guided
+                    else self._validated_draft(output, source_text, store_id)
+                )
+                status = (
+                    "SUCCESS"
+                    if "error" not in result and result.get("status") != "unsupported"
+                    else "UNSUPPORTED_GOAL"
+                )
         except SchemaViolationError as exc:
             recorder.record_error(f"{exc.stage}: {exc.detail}"[:500])
             status = "FAILED_SCHEMA"
@@ -780,6 +833,77 @@ class BoundedRunEngine:
             if not recorder.finalized:
                 await recorder.finalize(status)
         return result
+
+    def _guided_compile_result(
+        self,
+        output: CompiledGoal,
+        source_text: str,
+        store_id: str,
+        *,
+        submitted_draft: dict[str, Any] | None,
+        edited_fields: list[str],
+    ) -> dict[str, Any]:
+        if not output.supported or output.contract is None:
+            return {
+                "status": "unsupported",
+                "assistant_message": output.assistant_message or output.explanation,
+                "confirmed_fields": list(output.confirmed_fields),
+                "question": output.question.model_dump(mode="json") if output.question else None,
+                "draft": None,
+            }
+
+        draft = self._validated_draft(output, source_text, store_id)
+        if "error" in draft:
+            return draft
+        draft = self._preserve_merchant_edits(draft, submitted_draft, edited_fields)
+        if "error" in draft:
+            return draft
+        return {
+            "status": output.status,
+            "assistant_message": output.assistant_message or output.explanation,
+            "confirmed_fields": list(output.confirmed_fields),
+            "question": output.question.model_dump(mode="json") if output.question else None,
+            "draft": draft,
+        }
+
+    @staticmethod
+    def _preserve_merchant_edits(
+        generated: dict[str, Any],
+        submitted: dict[str, Any] | None,
+        edited_fields: list[str],
+    ) -> dict[str, Any]:
+        if submitted is None or not edited_fields:
+            return generated
+        merged = deepcopy(generated)
+        for path in edited_fields:
+            if path not in MERCHANT_EDIT_PATHS:
+                continue
+            parts = path.split(".")
+            source: Any = submitted
+            target: Any = merged
+            for part in parts[:-1]:
+                if not isinstance(source, dict) or part not in source:
+                    break
+                source = source[part]
+                if not isinstance(target, dict) or part not in target:
+                    break
+                target = target[part]
+            else:
+                field = parts[-1]
+                if isinstance(source, dict) and field in source and isinstance(target, dict):
+                    target[field] = deepcopy(source[field])
+
+        errors = validate_contract(merged)
+        if errors:
+            return {
+                "error": "INVALID_GOAL_EDIT",
+                "explanation": "; ".join(f"{error.code}: {error.message}" for error in errors),
+                "validation_errors": [error.model_dump(mode="json") for error in errors],
+            }
+        try:
+            return GoalContract.model_validate(merged).model_dump(mode="json")
+        except ValueError as exc:
+            return {"error": "INVALID_GOAL_EDIT", "explanation": str(exc)}
 
     def _validated_draft(
         self, output: CompiledGoal, source_text: str, store_id: str

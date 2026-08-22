@@ -80,7 +80,7 @@ class GoalService:
 
     # -- compile proxy (WF3 addendum item 5) --------------------------------
 
-    async def compile(self, source_text: str) -> tuple[int, dict]:
+    async def compile(self, compile_request: dict[str, Any]) -> tuple[int, dict]:
         """Proxy the natural-language objective to the agent runtime's compiler.
 
         Returns ``(status_code, body)`` verbatim from
@@ -109,7 +109,7 @@ class GoalService:
                     f"at {base_url}"
                 ),
             }
-        body = {"source_text": source_text, "store_id": self._settings.store_id}
+        body = {**compile_request, "store_id": self._settings.store_id}
         try:
             async with self._client_factory() as client:
                 response = await client.post(url, json=body, headers=headers)

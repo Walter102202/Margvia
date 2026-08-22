@@ -1,4 +1,4 @@
-"""ObjectiveCompiler prompt v2: explicit units so a real model emits valid drafts.
+"""ObjectiveCompiler prompt: units and guided intake rules for real models.
 
 A live gpt-5.6-luna compile emitted ``minimum_gross_margin_pct: 28.0`` (the
 validator wants the fraction 0.28) and ``maximum_price_change_pct_per_action:
@@ -12,9 +12,9 @@ from margvia_agents.llm import fake
 from margvia_domain import TOOL_NAMES
 
 
-def test_prompt_v2_states_fraction_units_and_bounds() -> None:
+def test_prompt_v3_states_fraction_units_and_bounds() -> None:
     instruction = objective_compiler.INSTRUCTION
-    assert objective_compiler.PROMPT_TEMPLATE_VERSION == "v2"
+    assert objective_compiler.PROMPT_TEMPLATE_VERSION == "v3"
     assert instruction.startswith(f"{STAGE_MARKER_PREFIX}ObjectiveCompiler")
     # The exact failure modes seen live must be ruled out in the prompt text.
     assert '"28%" means 0.28' in instruction

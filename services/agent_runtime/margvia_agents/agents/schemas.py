@@ -7,9 +7,9 @@ schema deliberately carries no artifact IDs: the deterministic layer mints
 (PRD 7.4).
 """
 
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Urgency = Literal["low", "medium", "high", "critical"]
 
@@ -23,24 +23,39 @@ class StageOutput(BaseModel):
 # --- ObjectiveCompiler -----------------------------------------------------------------------
 
 
+COMPILER_ALLOWED_ACTIONS: Final[list[str]] = [
+    "update_product_price",
+    "update_product_discount",
+    "create_bundle",
+    "pause_bundle",
+    "replace_bundle_product",
+    "reorder_storefront",
+    "set_featured_product",
+    "create_campaign",
+    "pause_campaign",
+    "update_free_shipping_threshold",
+    "update_checkout_message",
+]
+
+
 class CompiledObjective(StageOutput):
-    metric: str
-    direction: str
+    metric: Literal["net_revenue"]
+    direction: Literal["maximize"]
     target_value: float | None = None
-    comparison_baseline: str = "forecast_no_action"
+    comparison_baseline: str = Field(min_length=1, max_length=100)
 
 
 class CompiledHardConstraints(StageOutput):
-    minimum_gross_margin_pct: float
-    maximum_marketing_spend: float
+    minimum_gross_margin_pct: float = Field(gt=0.0, lt=1.0)
+    maximum_marketing_spend: float = Field(ge=0.0)
 
 
 class CompiledRiskConstraints(StageOutput):
-    maximum_price_change_pct_per_action: float
-    maximum_discount_pct: float
-    maximum_stockout_probability_after_action: float
-    maximum_expected_downside: float
-    minimum_plan_confidence: float
+    maximum_price_change_pct_per_action: float = Field(gt=0.0, le=0.5)
+    maximum_discount_pct: float = Field(ge=0.0, le=0.9)
+    maximum_stockout_probability_after_action: float = Field(ge=0.0, le=1.0)
+    maximum_expected_downside: float = Field(ge=0.0)
+    minimum_plan_confidence: float = Field(ge=0.0, le=1.0)
 
 
 class CompiledContract(StageOutput):
@@ -50,20 +65,82 @@ class CompiledContract(StageOutput):
     values: the deterministic layer anchors the horizon at ``clock.now()``.
     """
 
-    source_text: str
+    source_text: str = Field(min_length=1, max_length=2_000)
     objective: CompiledObjective
-    horizon_days: int = Field(ge=1, le=30)
+    horizon_days: int = Field(ge=3, le=14)
     hard_constraints: CompiledHardConstraints
     risk_constraints: CompiledRiskConstraints
     allowed_actions: list[str]
 
+    @model_validator(mode="after")
+    def _enforce_contract_domain(self) -> "CompiledContract":
+        if self.allowed_actions != COMPILER_ALLOWED_ACTIONS:
+            raise ValueError("allowed_actions must match the compiler allowlist exactly")
+        if (
+            self.risk_constraints.maximum_discount_pct
+            >= self.hard_constraints.minimum_gross_margin_pct
+        ):
+            raise ValueError("maximum discount must stay below the minimum margin")
+        return self
+
+
+GoalIntakeStatus = Literal["clarifying", "ready", "unsupported"]
+GoalIntakeField = Literal["objective", "horizon", "guardrails"]
+
+
+class ClarificationOption(StageOutput):
+    label: str = Field(min_length=1, max_length=120)
+    value: str = Field(min_length=2, max_length=120, pattern=r"^[^_]+$")
+    recommended: bool = False
+
+
+class ClarificationQuestion(StageOutput):
+    field: GoalIntakeField
+    prompt: str = Field(min_length=1, max_length=300)
+    options: list[ClarificationOption] = Field(min_length=1, max_length=4)
+
 
 class CompiledGoal(StageOutput):
-    """ObjectiveCompiler output: a draft contract or an explicit unsupported verdict."""
+    """ObjectiveCompiler output for legacy compile and guided intake turns."""
 
     supported: bool
-    explanation: str
+    explanation: str = Field(min_length=1, max_length=500)
     contract: CompiledContract | None = None
+    status: GoalIntakeStatus
+    assistant_message: str = Field(min_length=1, max_length=500)
+    confirmed_fields: list[GoalIntakeField] = Field(max_length=3)
+    question: ClarificationQuestion | None
+
+    @model_validator(mode="after")
+    def _enforce_intake_state(self) -> "CompiledGoal":
+        order: tuple[GoalIntakeField, ...] = ("objective", "horizon", "guardrails")
+        confirmed = tuple(self.confirmed_fields)
+        if confirmed != order[: len(confirmed)]:
+            raise ValueError("confirmed_fields must be a unique prefix of the intake order")
+        if self.status == "unsupported":
+            if self.supported or self.contract is not None:
+                raise ValueError("unsupported intake turns cannot carry a supported contract")
+            if confirmed:
+                raise ValueError("unsupported intake turns cannot confirm goal decisions")
+            if self.question is None or self.question.field != "objective":
+                raise ValueError("unsupported intake turns require an objective recovery question")
+            if not any(option.recommended for option in self.question.options):
+                raise ValueError("unsupported recovery requires a recommended option")
+            return self
+        if not self.supported or self.contract is None:
+            raise ValueError(f"{self.status} intake turns require a supported contract")
+        if self.status == "ready":
+            if confirmed != order or self.question is not None:
+                raise ValueError("ready intake turns require every decision and no question")
+            return self
+        if len(confirmed) == len(order):
+            raise ValueError("clarifying turns cannot have every decision confirmed")
+        next_field = order[len(confirmed)]
+        if self.question is None or self.question.field != next_field:
+            raise ValueError("clarifying turns must ask for the first unconfirmed decision")
+        if not any(option.recommended for option in self.question.options):
+            raise ValueError("clarifying turns require a recommended option")
+        return self
 
 
 # --- CommerceDirector ------------------------------------------------------------------------

@@ -191,9 +191,41 @@ def generate_stage_output(stage: str, context: dict[str, Any]) -> dict[str, Any]
 def _compile_goal(context: dict[str, Any]) -> dict[str, Any]:
     """Parse the PRD section 1 demo sentence pattern into a section 10.2 contract draft."""
     source_text = str(context.get("source_text", ""))
-    text = source_text.lower()
+    messages = context.get("messages")
+    user_messages = [
+        str(message.get("content", ""))
+        for message in messages
+        if isinstance(message, Mapping) and message.get("role") == "user"
+    ] if isinstance(messages, list) else []
+    conversation_text = " ".join([source_text, *user_messages])
+    text = conversation_text.lower()
+    latest_text = (user_messages[-1] if user_messages else source_text).lower()
+    guided = context.get("guided") is True
 
-    if not (("maximize" in text or "maximise" in text) and "revenue" in text):
+    revenue_patterns = (
+        r"\b(?:maximi[sz]e|grow|increase|boost|raise)\s+(?:net\s+)?revenue\b",
+        r"\b(?:grow|increase|boost)\s+sales\b",
+        r"\bsell(?:ing)?\s+more\b",
+        r"\bmore\s+revenue\b",
+        r"\b(?:maximizar|aumentar)\s+(?:los\s+)?ingresos\b",
+        r"\bvender\s+m[aá]s\b",
+    )
+    latest_confirms_objective = any(re.search(pattern, latest_text) for pattern in revenue_patterns)
+    conversation_confirms_objective = any(
+        re.search(pattern, text) for pattern in revenue_patterns
+    )
+    latest_is_incompatible = bool(
+        re.search(
+            r"\b(?:minimi[sz]e|reduce|lower|decrease)\s+(?:net\s+)?(?:revenue|sales)\b",
+            latest_text,
+        )
+        or re.search(
+            r"\b(?:maximi[sz]e|grow|increase|improve|reduce|minimi[sz]e)\s+"
+            r"(?:customer\s+)?(?:churn|nps|profit|gross\s+margin)\b",
+            latest_text,
+        )
+    )
+    if latest_is_incompatible and not latest_confirms_objective:
         return {
             "supported": False,
             "explanation": (
@@ -201,6 +233,45 @@ def _compile_goal(context: dict[str, Any]) -> dict[str, Any]:
                 "the stated objective is outside that scope."
             ),
             "contract": None,
+            "status": "unsupported",
+            "assistant_message": (
+                "I can help you maximize store revenue. Would you like to work toward that goal?"
+            ),
+            "confirmed_fields": [],
+            "question": {
+                "field": "objective",
+                "prompt": "Would you like to maximize net revenue?",
+                "options": [
+                    {
+                        "label": "Yes, maximize revenue",
+                        "value": "Maximize net revenue",
+                        "recommended": True,
+                    }
+                ],
+            },
+        }
+    objective_confirmed = latest_confirms_objective or conversation_confirms_objective
+    if not objective_confirmed and not guided:
+        return {
+            "supported": False,
+            "explanation": "The objective does not identify supported net-revenue maximization.",
+            "contract": None,
+            "status": "unsupported",
+            "assistant_message": (
+                "I can help you maximize store revenue. Would you like to work toward that goal?"
+            ),
+            "confirmed_fields": [],
+            "question": {
+                "field": "objective",
+                "prompt": "Would you like to maximize net revenue?",
+                "options": [
+                    {
+                        "label": "Yes, maximize revenue",
+                        "value": "Maximize net revenue",
+                        "recommended": True,
+                    }
+                ],
+            },
         }
 
     margin_match = re.search(
@@ -216,16 +287,104 @@ def _compile_goal(context: dict[str, Any]) -> dict[str, Any]:
     budget = float(budget_match.group(1)) if budget_match else DEFAULT_BUDGET
 
     horizon_days = DEFAULT_HORIZON_DAYS
-    days_match = re.search(r"(\d+)\s*days?", text)
-    if "this week" in text or "one week" in text:
+    days_match = re.search(r"(\d+)\s*(?:days?|días?)", text)
+    if "this week" in text or "one week" in text or "esta semana" in text:
         horizon_days = 7
     elif days_match:
         horizon_days = int(days_match.group(1))
 
     stockout_averse = "stockout" in text
+    has_horizon = bool(days_match) or any(
+        marker in text for marker in ("this week", "one week", "esta semana")
+    )
+    uses_recommended_guardrails = any(
+        marker in text
+        for marker in (
+            "recommended guardrails",
+            "recommended limits",
+            "keep current safeguards",
+            "use the defaults",
+            "límites recomendados",
+            "limites recomendados",
+            "usa los límites",
+            "usa los limites",
+        )
+    )
+    has_explicit_guardrails = margin_match is not None and budget_match is not None
+    confirmed_fields: list[str] = []
+    if objective_confirmed:
+        confirmed_fields.append("objective")
+    if objective_confirmed and has_horizon:
+        confirmed_fields.append("horizon")
+    if objective_confirmed and has_horizon and (
+        has_explicit_guardrails or uses_recommended_guardrails
+    ):
+        confirmed_fields.append("guardrails")
+    if not guided:
+        confirmed_fields = ["objective", "horizon", "guardrails"]
+
+    status = "ready"
+    question: dict[str, Any] | None = None
+    assistant_message = "Parsed a supported maximize net_revenue objective."
+    if guided and not objective_confirmed:
+        status = "clarifying"
+        assistant_message = "Let’s turn that into a clear operating goal."
+        question = {
+            "field": "objective",
+            "prompt": "Would you like to focus on maximizing net revenue?",
+            "options": [
+                {
+                    "label": "Yes, maximize revenue",
+                    "value": "Maximize net revenue",
+                    "recommended": True,
+                }
+            ],
+        }
+    elif guided and not has_horizon:
+        status = "clarifying"
+        assistant_message = "Got it: you want to grow sales. How long should we work toward this goal?"
+        question = {
+            "field": "horizon",
+            "prompt": "Which horizon do you prefer?",
+            "options": [
+                {
+                    "label": "7 days · recommended",
+                    "value": "7 days",
+                    "recommended": True,
+                },
+                {
+                    "label": "14 days",
+                    "value": "14 days",
+                    "recommended": False,
+                },
+            ],
+        }
+    elif guided and not (has_explicit_guardrails or uses_recommended_guardrails):
+        status = "clarifying"
+        assistant_message = (
+            "Great. For safe operation I can use a 25% minimum margin and a $300 maximum budget."
+        )
+        question = {
+            "field": "guardrails",
+            "prompt": "Should we use these recommended limits, or would you like to adjust them?",
+            "options": [
+                {
+                    "label": "Use recommended limits",
+                    "value": "Use the recommended guardrails",
+                    "recommended": True,
+                }
+            ],
+        }
+    elif guided:
+        assistant_message = "Your goal is complete and ready for contract review before activation."
+
     return {
         "supported": True,
         "explanation": "Parsed a supported maximize net_revenue objective.",
+        "status": status,
+        "assistant_message": assistant_message,
+        "confirmed_fields": confirmed_fields,
+        "question": question,
         "contract": {
             "source_text": source_text,
             "objective": {

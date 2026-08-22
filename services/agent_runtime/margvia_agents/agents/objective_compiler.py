@@ -9,30 +9,18 @@ the LLM draft (build plan Task 3.3 endpoint contract).
 from typing import Final
 
 from ..graph import STAGE_MARKER_PREFIX, StageSpec, template_hash
-from .schemas import CompiledGoal
+from .schemas import COMPILER_ALLOWED_ACTIONS, CompiledGoal
 
 STAGE_NAME: Final[str] = "ObjectiveCompiler"
 PROMPT_TEMPLATE_ID: Final[str] = "objective_compiler"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v2"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v3"
 
 # The 11 actions a compiled goal may allow (PRD 10.2): every ToolName except
 # rollback_action, which only the verifier path may invoke. Single source of
 # truth — the fake backend imports this list.
-COMPILER_ALLOWED_ACTIONS: Final[list[str]] = [
-    "update_product_price",
-    "update_product_discount",
-    "create_bundle",
-    "pause_bundle",
-    "replace_bundle_product",
-    "reorder_storefront",
-    "set_featured_product",
-    "create_campaign",
-    "pause_campaign",
-    "update_free_shipping_threshold",
-    "update_checkout_message",
-]
-
-# v2: explicit units, bounds and defaults. A live model emitted "28%" as 28.0
+# v3 retains the explicit units, bounds and defaults added in v2, and adds the
+# guided multi-turn intake contract used by the merchant Console.
+# A live model emitted "28%" as 28.0
 # (the validator wants the fraction 0.28) and a price-change cap of 0.0
 # (outside (0.0, 0.5]) because v1 never stated units — the fake backend always
 # emitted fractions, so the gap only surfaced on a real backend.
@@ -42,7 +30,10 @@ goal (provided in the MARGVIA_CONTEXT_JSON block of the user message) into a
 structured GoalContract draft.
 
 Rules:
-- Supported objective: maximize net_revenue only. Anything else is unsupported.
+- Supported objective: maximize net_revenue only. Treat common merchant phrasing
+  about growing revenue, sales or selling more as that supported objective.
+  "Maximize revenue", "grow sales" and "sell more" count as objective confirmation:
+  map them to maximize net_revenue and never reject them as ambiguous wording.
 - horizon_days must be 3-14; "this week" means 7 days.
 - UNITS: every percentage and probability field is a FRACTION strictly between
   0 and 1 — "28%" means 0.28, never 28.0. Money fields are plain dollars.
@@ -59,8 +50,31 @@ Rules:
   - minimum_plan_confidence: 0.60
 - allowed_actions must be exactly this list, in this order:
   {", ".join(COMPILER_ALLOWED_ACTIONS)}
+- The context contains guided, messages and draft. When guided=false, preserve
+  the legacy behavior: apply defaults, return status=ready for a supported goal,
+  set confirmed_fields=[objective, horizon, guardrails], and set question=null.
+- When guided=true, behave as a warm, concise goal-intake assistant:
+  - Missing information is not an unsupported goal. Use status=clarifying and
+    guide the merchant through objective, horizon, guardrails in that order.
+  - Always write assistant_message and question.prompt in English, acknowledge
+    progress, and ask one question at a time. Never scold, blame, or demand a
+    long sentence.
+  - Always provide a recommended option so the merchant can make progress with
+    one click. option.value must be a natural-language answer safe to display,
+    never an internal id or snake_case value. Keep assistant_message to two short
+    sentences and no Markdown.
+  - Return a complete, validator-safe contract with recommended defaults even
+    while clarifying, so the editable form can remain visible. status=ready only
+    after the merchant has confirmed the supported objective, horizon and
+    guardrails; then question must be null.
+  - Preserve merchant edits from draft unless a later message explicitly changes
+    them. Preserve source_text as the merchant's original request.
+  - Use status=unsupported only for an explicitly incompatible objective. Even
+    then, ask whether the merchant wants to switch to maximizing net revenue and
+    provide that recovery as a recommended option.
 - Never activate the goal; never invent constraints that were not stated or defaulted.
-- If the objective is unsupported or ambiguous, set supported=false and explain why.
+- Set supported=false only for an explicitly incompatible objective; ambiguity
+  and omitted fields require clarification instead of rejection.
 Respond with ONLY a JSON object matching the CompiledGoal schema.
 """
 

@@ -84,6 +84,11 @@ def agent_stub_app() -> FastAPI:
             return JSONResponse(status_code=401, content={"error": "UNAUTHENTICATED"})
         body = await request.json()
         source_text = str(body.get("source_text", ""))
+        if body.get("guided") is True:
+            return JSONResponse(
+                status_code=200,
+                content={"status": "clarifying", "request": body},
+            )
         if "unsupported" in source_text.lower():
             return JSONResponse(
                 status_code=422,
