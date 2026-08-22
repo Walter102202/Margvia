@@ -231,6 +231,9 @@ export const api = {
     post<ScenarioRun>(`/v1/scenarios/${encodeURIComponent(scenarioId)}/step`),
   pauseScenario: (scenarioId: string) =>
     post<ScenarioRun>(`/v1/scenarios/${encodeURIComponent(scenarioId)}/pause`),
+  /** Resume the business clock past a completed timeline (post-week play). */
+  continueScenario: (scenarioId: string) =>
+    post<ScenarioRun>(`/v1/scenarios/${encodeURIComponent(scenarioId)}/continue`),
   scenarioRun: (runId: string) => get<ScenarioRun>(`/v1/scenarios/runs/${encodeURIComponent(runId)}`),
   scenarioRunEvents: (runId: string) =>
     get<ScenarioEventList>(`/v1/scenarios/runs/${encodeURIComponent(runId)}/events`),

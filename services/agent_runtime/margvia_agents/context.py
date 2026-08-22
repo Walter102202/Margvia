@@ -121,6 +121,11 @@ async def load_run_context(
 ) -> RunContext:
     """Build the full structured run context from the document store."""
     store = platform.store
+    # Deliberately the REAL clock, not the business clock: horizon_days_remaining
+    # feeds the deterministic simulation, and the interpolated virtual clock
+    # varies with real scheduling jitter x time_scale — outcomes must never
+    # depend on machine load (determinism conventions; the business clock
+    # governs event stamps and display, see margvia_domain.business_clock).
     now = platform.clock.now()
 
     # Active goal: explicit reference first, else the single active goal.

@@ -43,6 +43,7 @@ from typing import Any, Literal
 
 from margvia_domain import CausationRef
 from margvia_domain.action import ActionRecord
+from margvia_domain.business_clock import business_now
 from margvia_domain.enums import ToolName
 from margvia_domain.ids import new_id
 from margvia_domain.plan import CandidatePlan
@@ -267,8 +268,14 @@ class ToolGateway:
             emitted_events: list[RawEvent] = []
             emitted_event_ids: list[str] = []
             if status == "SUCCESS" and out is not None:
+                # Business time, not wall time: during a Scenario Lab run the
+                # whole event timeline is virtual, and a real-clock stamp here
+                # would snap the merchant console back to today.
+                occurred_at = await business_now(
+                    self._store, self._settings.store_id, self._clock.now()
+                )
                 for draft in out.events:
-                    event = self._build_event(req, draft)
+                    event = self._build_event(req, draft, occurred_at)
                     emitted_event_ids.append(event.event_id)
                     emitted_events.append(event)
 
@@ -598,7 +605,7 @@ class ToolGateway:
             )
         return CausationRef(artifact_type="plan", artifact_id=req.plan_id)
 
-    def _build_event(self, req: ToolCallRequest, draft: EventDraft) -> RawEvent:
+    def _build_event(self, req: ToolCallRequest, draft: EventDraft, occurred_at) -> RawEvent:
         """Materialize one child event with the PRD section 12.5 causation shape."""
         return action_caused_event(
             req.action_id,
@@ -611,7 +618,7 @@ class ToolGateway:
             source=EVENT_SOURCE,
             producer_service=PRODUCER_SERVICE,
             producer_version=self._producer_version,
-            occurred_at=self._clock.now(),
+            occurred_at=occurred_at,
         )
 
     async def _persist_event(self, event: RawEvent) -> dict:

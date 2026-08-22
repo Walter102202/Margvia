@@ -16,6 +16,11 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from margvia_domain.business_clock import (
+    business_now_from_run,
+    compute_business_clock,
+    latest_scenario_run,
+)
 from margvia_forecasting import days_of_supply
 from margvia_obs import business_span
 from margvia_platform.ports import DocumentStore, Platform
@@ -290,6 +295,9 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
     store_id = platform.settings.store_id
     now = platform.clock.now()
     with business_span("dashboard.build", {"store_id": store_id}):
+        latest_run = await latest_scenario_run(store, store_id)
+        business_clock = compute_business_clock(latest_run, now)
+        business_now = business_now_from_run(latest_run, now)
         snapshot = await store.get(SNAPSHOTS, f"current_{store_id}") or {}
         extras = snapshot.get("extras") or {}
 
@@ -333,29 +341,23 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
 
         # Live Scenario Lab run, so the console can mirror it — in particular
         # the degenerate "running without an active goal" state (PRD 13.2).
-        live_runs = await store.query(
-            SCENARIO_RUNS,
-            [("store_id", "==", store_id), ("status", "==", "running")],
-            order_by="virtual_start",
-            descending=True,
-            limit=1,
-        )
         lab = (
             {
-                "scenario_run_id": live_runs[0].get("scenario_run_id"),
-                "scenario_id": live_runs[0].get("scenario_id"),
-                "status": live_runs[0].get("status"),
-                "current_index": live_runs[0].get("current_index"),
-                "total_entries": live_runs[0].get("total_entries"),
-                "virtual_day": live_runs[0].get("virtual_day"),
+                "scenario_run_id": latest_run.get("scenario_run_id"),
+                "scenario_id": latest_run.get("scenario_id"),
+                "status": latest_run.get("status"),
+                "current_index": latest_run.get("current_index"),
+                "total_entries": latest_run.get("total_entries"),
+                "virtual_day": latest_run.get("virtual_day"),
             }
-            if live_runs
+            if latest_run is not None and latest_run.get("status") in ("running", "extended")
             else None
         )
 
         return {
             "store_id": store_id,
             "as_of": business_as_of(snapshot, now).isoformat(),
+            "business_clock": business_clock,
             "state_version": snapshot.get("state_version", 0),
             "revenue_realized": revenue_realized,
             "baseline_forecast": baseline_forecast,
@@ -371,7 +373,7 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
                 if goal
                 else None
             ),
-            "next_daily_review": _next_daily_review(goal, now),
+            "next_daily_review": _next_daily_review(goal, business_now),
             "active_incidents": active_incidents,
             "active_incident_count": len(active_incidents),
             "goal": (

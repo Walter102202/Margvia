@@ -165,3 +165,36 @@ async def test_guided_compile_leads_an_incomplete_goal_to_a_valid_draft(
     contract = GoalContract.model_validate(final["draft"])
     assert validate_contract(contract) == []
     assert contract.hard_constraints.minimum_gross_margin_pct == 0.40
+
+
+async def test_compile_horizon_follows_the_business_clock(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    virtual_now = datetime(2026, 8, 26, 9, 0, 0, tzinfo=UTC)
+    await platform.store.put(
+        "scenario_runs",
+        "scn_clock",
+        {
+            "scenario_run_id": "scn_clock",
+            "scenario_id": "weekly_autopilot",
+            "store_id": "demo_store",
+            "status": "paused",
+            "time_scale": 20000,
+            "virtual_start": (virtual_now - timedelta(days=4)).isoformat(),
+            "virtual_now": virtual_now.isoformat(),
+        },
+    )
+
+    response = await client.post(
+        "/internal/compile",
+        json={"source_text": DEMO_SENTENCE, "store_id": "demo_store"},
+        headers=AUTH,
+    )
+    draft = response.json()
+    assert "error" not in draft
+    assert datetime.fromisoformat(draft["horizon"]["start_at"]) == virtual_now
+    assert datetime.fromisoformat(draft["horizon"]["end_at"]) == virtual_now + timedelta(
+        days=7
+    )

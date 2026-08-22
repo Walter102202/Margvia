@@ -25,6 +25,7 @@ import {
 } from "@/lib/lab";
 import type { ScenarioRun } from "@/lib/types";
 
+import BusinessClockStrip from "../BusinessClockStrip";
 import { ErrorState } from "../console/primitives";
 import DetectorRunsTable from "./DetectorRunsTable";
 import EventFeed from "./EventFeed";
@@ -43,6 +44,7 @@ function friendlyRunStatus(status: ScenarioRun["status"]): string {
     running: "Running",
     paused: "Paused",
     completed: "Completed",
+    extended: "Week extended",
     failed: "Needs attention",
   }[status];
 }
@@ -133,12 +135,17 @@ export default function RunView({ runId }: { runId: string }) {
             {scenario?.title ?? "Business scenario"}
           </h1>
           {run && (
-            <Chip tone={runStatusTone(run.status)} live={run.status === "running"}>
+            <Chip
+              tone={runStatusTone(run.status)}
+              live={run.status === "running" || run.status === "extended"}
+            >
               {friendlyRunStatus(run.status)}
             </Chip>
           )}
         </div>
       </header>
+
+      {run && <BusinessClockStrip clock={run.business_clock} onChanged={() => void mutate()} />}
 
       {run && data ? (
         <RunStory
@@ -167,7 +174,11 @@ export default function RunView({ runId }: { runId: string }) {
                 label="Run automatically"
                 primary
                 busy={controls.pending === "run"}
-                disabled={controls.pending !== null || run.status === "completed"}
+                disabled={
+                  controls.pending !== null ||
+                  run.status === "completed" ||
+                  run.status === "extended"
+                }
                 onClick={() => void controls.invoke("run")}
               />
               <LabButton
@@ -176,15 +187,25 @@ export default function RunView({ runId }: { runId: string }) {
                 disabled={
                   controls.pending !== null ||
                   run.status === "running" ||
-                  run.status === "completed"
+                  run.status === "completed" ||
+                  run.status === "extended"
                 }
                 onClick={() => void controls.invoke("step")}
               />
               <LabButton
                 label="Pause"
                 busy={controls.pending === "pause"}
-                disabled={controls.pending !== null || run.status !== "running"}
+                disabled={
+                  controls.pending !== null ||
+                  (run.status !== "running" && run.status !== "extended")
+                }
                 onClick={() => void controls.invoke("pause")}
+              />
+              <LabButton
+                label="Continue the week"
+                busy={controls.pending === "continue"}
+                disabled={controls.pending !== null || run.status !== "completed"}
+                onClick={() => void controls.invoke("continue")}
               />
             </div>
           </div>

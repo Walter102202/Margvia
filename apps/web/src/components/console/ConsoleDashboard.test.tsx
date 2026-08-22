@@ -15,6 +15,16 @@ vi.mock("./TickerValue", () => ({
 const apiState = vi.hoisted(() => ({
   dashboardError: undefined as { status: number; detail: string } | undefined,
   operatingError: undefined as { status: number; detail: string } | undefined,
+  businessClock: {
+    mode: "real",
+    now: "2026-08-22T00:30:00+00:00",
+    day: null,
+    total_days: null,
+    speed: 1,
+    scenario_id: null,
+    scenario_run_id: null,
+    virtual_start: null,
+  } as Record<string, unknown>,
   decisions: [
     {
       decision_id: "inc_inventory_1",
@@ -30,6 +40,9 @@ vi.mock("@/lib/api", () => {
   const dashboard = {
     store_id: "demo_store",
     as_of: "2026-08-22T00:30:00+00:00",
+    get business_clock() {
+      return apiState.businessClock;
+    },
     state_version: 42,
     revenue_realized: 24404,
     baseline_forecast: 28000,
@@ -125,6 +138,16 @@ vi.mock("@/lib/api", () => {
       isValidating: false,
       mutate: vi.fn(),
     }),
+    api: {
+      pauseScenario: vi.fn(async () => ({})),
+      runScenario: vi.fn(async () => ({})),
+      continueScenario: vi.fn(async () => ({})),
+      resetScenario: vi.fn(async () => ({})),
+    },
+    ApiError: class ApiError extends Error {
+      status = 0;
+      detail: unknown = null;
+    },
     useDailySales: (query: { days?: number; startDate?: string; endDate?: string } | null) => {
       const hasApiError = query && "startDate" in query && query.startDate === "2026-01-01";
       return {
@@ -148,6 +171,16 @@ vi.mock("@/lib/api", () => {
 afterEach(() => {
   apiState.dashboardError = undefined;
   apiState.operatingError = undefined;
+  apiState.businessClock = {
+    mode: "real",
+    now: "2026-08-22T00:30:00+00:00",
+    day: null,
+    total_days: null,
+    speed: 1,
+    scenario_id: null,
+    scenario_run_id: null,
+    virtual_start: null,
+  };
   apiState.decisions = [
     {
       decision_id: "inc_inventory_1",
@@ -250,6 +283,48 @@ describe("Merchant overview", () => {
     assert.equal(screen.queryByRole("link", { name: /Checkout abandonment/ }), null);
     assert.equal(screen.queryByText(/resolved situation stays out/), null);
     assert.ok(screen.getByText("4 active situations, ordered by business priority."));
+  });
+
+  test("keeps the business clock out of sight in real time", () => {
+    render(<ConsoleDashboard />);
+
+    assert.equal(screen.queryByLabelText("Business time"), null);
+  });
+
+  test("shows the running business clock above the operating brief", () => {
+    apiState.businessClock = {
+      mode: "paused",
+      now: "2026-08-26T09:30:00+00:00",
+      day: 5,
+      total_days: 7,
+      speed: 20000,
+      scenario_id: "weekly_autopilot",
+      scenario_run_id: "scn_1",
+      virtual_start: "2026-08-22T09:30:00+00:00",
+    };
+    render(<ConsoleDashboard />);
+
+    const strip = screen.getByLabelText("Business time");
+    assert.match(strip.textContent ?? "", /Day 5 of 7/);
+    const brief = screen.getAllByRole("heading", { level: 2 })[0];
+    assert.ok(strip.compareDocumentPosition(brief) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  test("goal health reports the completed simulated week", () => {
+    apiState.businessClock = {
+      mode: "completed",
+      now: "2026-08-29T01:00:00+00:00",
+      day: 7,
+      total_days: 7,
+      speed: 20000,
+      scenario_id: "weekly_autopilot",
+      scenario_run_id: "scn_1",
+      virtual_start: "2026-08-22T00:00:00+00:00",
+    };
+    render(<ConsoleDashboard />);
+
+    assert.ok(screen.getByText("Week complete"));
+    assert.ok(screen.getByText("The simulated week is complete."));
   });
 
   test("keeps implementation telemetry out of the business overview", () => {

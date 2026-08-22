@@ -33,6 +33,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from margvia_domain.business_clock import business_now_from_run, compute_business_clock
 from margvia_domain.ids import new_id
 from margvia_events.factory import new_root_event
 from margvia_obs import business_span
@@ -387,6 +388,8 @@ class ScenarioEngine:
             counts = await SeedLoader(seed_dir).load(self._platform, self._producer_version)
             run_id = new_id("scn")
             now = self._clock.now()
+            offsets = [entry.offset_seconds for entry in definition.timeline]
+            last_offset = offsets[-1] if offsets else 0.0
             run_doc = {
                 "scenario_run_id": run_id,
                 "scenario_id": scenario_id,
@@ -399,6 +402,17 @@ class ScenarioEngine:
                 "errors": [],
                 "virtual_day": 0,
                 "virtual_start": now.isoformat(),
+                # Business-clock bookkeeping (margvia_domain.business_clock):
+                # the virtual instant we are at, the next entry's instant (the
+                # interpolation cap), the timeline's end, and the REAL instant
+                # at which virtual_now was current.
+                "virtual_now": now.isoformat(),
+                "next_virtual_at": (
+                    (now + timedelta(seconds=offsets[0])).isoformat() if offsets else None
+                ),
+                "virtual_end_at": (now + timedelta(seconds=last_offset)).isoformat(),
+                "total_virtual_days": max(1, -(-int(last_offset) // 86_400)),
+                "clock_anchor_at": now.isoformat(),
                 "started_at": None,
                 "completed_at": None,
                 "time_scale": definition.time_scale,
@@ -414,15 +428,20 @@ class ScenarioEngine:
         run = await self._latest_run(scenario_id)
         if run is None:
             raise ScenarioError(409, f"scenario {scenario_id!r} has no run; reset it first")
-        if run["status"] == "running":
+        if run["status"] in ("running", "extended"):
             return run
         if run["status"] == "completed":
             raise ScenarioError(409, "scenario run already completed; reset to replay")
         await self._require_active_goal(allow_without_goal)
+        now = self._clock.now()
         await self._store.patch(
             SCENARIO_RUNS,
             str(run["scenario_run_id"]),
-            {"status": "running", "started_at": self._clock.now().isoformat()},
+            {
+                "status": "running",
+                "started_at": now.isoformat(),
+                "clock_anchor_at": now.isoformat(),
+            },
         )
         definition = self.load_scenario(scenario_id)
         run_id = str(run["scenario_run_id"])
@@ -440,7 +459,7 @@ class ScenarioEngine:
             raise ScenarioError(409, f"scenario {scenario_id!r} has no run; reset it first")
         if run["status"] == "running":
             raise ScenarioError(409, "scenario run is playing automatically; pause it first")
-        if run["status"] == "completed":
+        if run["status"] in ("completed", "extended"):
             raise ScenarioError(409, "scenario run already completed; reset to replay")
         await self._require_active_goal(allow_without_goal)
         definition = self.load_scenario(scenario_id)
@@ -453,9 +472,48 @@ class ScenarioEngine:
         if run is None:
             raise ScenarioError(409, f"scenario {scenario_id!r} has no run; reset it first")
         run_id = str(run["scenario_run_id"])
-        if run["status"] in ("running", "ready"):
-            await self._store.patch(SCENARIO_RUNS, run_id, {"status": "paused"})
+        status = run["status"]
+        if status in ("running", "ready", "extended"):
+            now = self._clock.now()
+            # An extension freezes back to "completed" (the play control can
+            # continue it again); a timeline in progress freezes to "paused".
+            fields: dict[str, Any] = {
+                "status": "completed" if status == "extended" else "paused",
+                "clock_anchor_at": now.isoformat(),
+            }
+            if status in ("running", "extended"):
+                fields["virtual_now"] = business_now_from_run(run, now).isoformat()
+            await self._store.patch(SCENARIO_RUNS, run_id, fields)
         return await self._store.get(SCENARIO_RUNS, run_id) or run
+
+    async def continue_run(self, scenario_id: str) -> dict:
+        """Let the business clock keep running past a completed timeline (PRD 23).
+
+        The timeline never replays; extension just resumes the virtual clock so
+        post-week activity (ad-hoc injected events) has a coherent "now".
+        """
+        run = await self._latest_run(scenario_id)
+        if run is None:
+            raise ScenarioError(409, f"scenario {scenario_id!r} has no run; reset it first")
+        run_id = str(run["scenario_run_id"])
+        if run["status"] == "extended":
+            return await self._store.get(SCENARIO_RUNS, run_id) or run
+        if run["status"] != "completed":
+            raise ScenarioError(
+                409,
+                "scenario timeline is still in progress; the clock can only be "
+                "continued after the run completes",
+            )
+        await self._store.patch(
+            SCENARIO_RUNS,
+            run_id,
+            {"status": "extended", "clock_anchor_at": self._clock.now().isoformat()},
+        )
+        return await self._store.get(SCENARIO_RUNS, run_id) or run
+
+    def with_clock(self, run: dict) -> dict:
+        """Attach the computed business clock (response-only, never persisted)."""
+        return {**run, "business_clock": compute_business_clock(run, self._clock.now())}
 
     async def get_run(self, run_id: str) -> dict | None:
         run = await self._store.get(SCENARIO_RUNS, run_id)
@@ -516,7 +574,6 @@ class ScenarioEngine:
 
     async def _playback(self, run_id: str, definition: ScenarioDefinition) -> None:
         try:
-            previous_offset = 0.0
             while True:
                 run = await self._store.get(SCENARIO_RUNS, run_id)
                 if run is None or run["status"] != "running":
@@ -530,8 +587,12 @@ class ScenarioEngine:
                     )
                     return
                 entry = definition.timeline[index]
+                # Delay relative to the PREVIOUS entry's offset (stateless so a
+                # paused-then-resumed run never re-waits already-elapsed time).
+                previous_offset = (
+                    definition.timeline[index - 1].offset_seconds if index > 0 else 0.0
+                )
                 delay = (entry.offset_seconds - previous_offset) / definition.time_scale
-                previous_offset = entry.offset_seconds
                 if delay > 0:
                     await asyncio.sleep(delay)
                     refreshed = await self._store.get(SCENARIO_RUNS, run_id)
@@ -561,7 +622,18 @@ class ScenarioEngine:
         virtual_start = _parse_dt(run.get("virtual_start")) or self._clock.now()
         occurred_at = virtual_start + timedelta(seconds=entry.offset_seconds)
 
-        fields: dict[str, Any] = {"current_index": index + 1}
+        fields: dict[str, Any] = {
+            "current_index": index + 1,
+            "virtual_now": occurred_at.isoformat(),
+            "next_virtual_at": (
+                (
+                    virtual_start + timedelta(seconds=entries[index + 1].offset_seconds)
+                ).isoformat()
+                if index + 1 < len(entries)
+                else None
+            ),
+            "clock_anchor_at": self._clock.now().isoformat(),
+        }
         with business_span(
             "scenario.entry",
             {"scenario_run_id": run_id, "index": index, "kind": entry.kind},

@@ -38,6 +38,7 @@ from margvia_domain import (
     VerificationRun,
     default_next_decision,
 )
+from margvia_domain.business_clock import business_now
 from margvia_forecasting import (
     campaign_incremental_profit,
     days_of_supply,
@@ -286,6 +287,9 @@ class VerificationEngine:
                 # used for the baseline read at scheduling time).
                 horizon_days = 7
                 if goal is not None:
+                    # Deliberately the REAL clock (matches LoadContext): the
+                    # interpolated business clock varies with scheduling jitter
+                    # x time_scale and a metric read must stay deterministic.
                     remaining_seconds = (
                         goal.horizon.end_at - self._clock.now()
                     ).total_seconds()
@@ -525,7 +529,11 @@ class VerificationEngine:
             incident_id=verification.incident_id,
             correlation_id=verification.correlation_id,
             root_trigger_id=verification.root_trigger_id,
-            occurred_at=self._clock.now().isoformat(),
+            occurred_at=(
+                await business_now(
+                    self._store, verification.store_id, self._clock.now()
+                )
+            ).isoformat(),
             ref_id=verification.verification_run_id,
         )
         recorder.record_stage("ReplanTriggered")

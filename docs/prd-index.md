@@ -74,7 +74,7 @@ are ever added or renumbered, update this index in the same change.
   - §22.3 Decisions — The canonical merchant workspace: scannable decision rail, five-part business story per decision.
   - §22.4 Technical details — The collapsed disclosure preserving the complete proof: evidence, alternatives, policy checks, actions, model calls, Cloud Trace deep link.
   - §22.5 Storefront — State changes the storefront must visibly reflect after tool execution.
-- **§23 — Scenario Lab** — Reproducible demo harness: raw-event-only rule, controls, reset semantics, the eight scenarios.
+- **§23 — Scenario Lab** — Reproducible demo harness: raw-event-only rule, controls and the business clock, reset semantics, the eight scenarios.
   - Core rule — Buttons inject raw events, never signals; the full chain must run.
   - Reset semantics and the goal precondition — Reset wipes the goal; run/step return 409 NO_ACTIVE_GOAL without one.
   - Integrated week scenario — The nine requirements of `weekly_autopilot`, the primary demo story.

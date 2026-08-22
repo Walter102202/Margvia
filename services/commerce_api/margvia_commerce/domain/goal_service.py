@@ -22,6 +22,7 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
+from margvia_domain.business_clock import business_now
 from margvia_domain.goal import GoalContract, GoalValidationError, validate_contract
 from margvia_domain.ids import new_id
 from margvia_events.factory import new_root_event
@@ -178,7 +179,11 @@ class GoalService:
                 source="merchant_console",
                 producer_service=PRODUCER_SERVICE,
                 producer_version=self._producer_version,
-                occurred_at=now,
+                # Business time: during a Scenario Lab run the activation joins
+                # the virtual timeline (margvia_domain.business_clock).
+                occurred_at=await business_now(
+                    self._store, self._settings.store_id, now
+                ),
             )
             bind_log_context(
                 goal_id=goal_id,

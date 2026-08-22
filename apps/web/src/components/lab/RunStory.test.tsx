@@ -380,6 +380,29 @@ test("shows up to three selectable stories and links to the rest", async () => {
   );
 });
 
+test("tells the merchant business time keeps running on an extended run", () => {
+  render(
+    <RunStory
+      run={{
+        ...run,
+        status: "extended",
+        injected_events: [],
+        virtual_start: "2026-08-22T00:00:00Z",
+      }}
+      aggregate={aggregate()}
+      decisions={[]}
+      goalSource="Increase revenue while protecting margin."
+      productNamesBySku={{}}
+    />,
+  );
+
+  assert.ok(
+    screen.getByText(
+      "The simulated week is over, but business time keeps running — Margvia stays on watch.",
+    ),
+  );
+});
+
 test("shows the operating summary as the final goal report", () => {
   render(
     <RunStory

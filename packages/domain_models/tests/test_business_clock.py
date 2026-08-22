@@ -1,0 +1,158 @@
+"""Business clock: one virtual "now" derived from the active scenario run.
+
+The clock is the coherence layer between the Scenario Lab (which compresses a
+7-day week into minutes via ``time_scale``) and everything merchant-facing:
+charts, goal horizon, event stamping. Pure function of the run doc + the real
+clock, so commerce_api, signal_worker and agent_runtime all compute the exact
+same instant from the shared store.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+from margvia_domain.business_clock import (
+    business_now_from_run,
+    compute_business_clock,
+)
+
+REAL_NOW = datetime(2026, 8, 22, 17, 0, 0, tzinfo=UTC)
+VIRTUAL_START = datetime(2026, 8, 22, 13, 0, 0, tzinfo=UTC)
+
+
+def _run(**overrides) -> dict:
+    base = {
+        "scenario_run_id": "scn_test",
+        "scenario_id": "weekly_autopilot",
+        "status": "running",
+        "time_scale": 100.0,
+        "total_virtual_days": 7,
+        "virtual_start": VIRTUAL_START.isoformat(),
+        "virtual_now": VIRTUAL_START.isoformat(),
+        "next_virtual_at": (VIRTUAL_START + timedelta(hours=12)).isoformat(),
+        "virtual_end_at": (VIRTUAL_START + timedelta(days=7)).isoformat(),
+        "clock_anchor_at": REAL_NOW.isoformat(),
+    }
+    base.update(overrides)
+    return base
+
+
+def test_no_run_is_real_time():
+    clock = compute_business_clock(None, REAL_NOW)
+    assert clock["mode"] == "real"
+    assert clock["now"] == REAL_NOW.isoformat()
+    assert clock["day"] is None
+    assert clock["total_days"] is None
+    assert clock["speed"] == 1.0
+    assert clock["scenario_run_id"] is None
+
+
+def test_ready_run_stays_on_real_time_but_announces_the_scale():
+    clock = compute_business_clock(_run(status="ready"), REAL_NOW)
+    assert clock["mode"] == "ready"
+    assert clock["now"] == REAL_NOW.isoformat()
+    assert clock["day"] is None
+    assert clock["total_days"] == 7
+    assert clock["speed"] == 100.0
+    assert clock["scenario_id"] == "weekly_autopilot"
+
+
+def test_running_interpolates_from_the_anchor_at_time_scale():
+    anchor = REAL_NOW - timedelta(seconds=30)
+    clock = compute_business_clock(_run(clock_anchor_at=anchor.isoformat()), REAL_NOW)
+    assert clock["mode"] == "running"
+    # 30 real seconds x 100 = 3000 virtual seconds past virtual_now.
+    assert clock["now"] == (VIRTUAL_START + timedelta(seconds=3000)).isoformat()
+    assert clock["day"] == 1
+
+
+def test_running_never_outruns_the_next_timeline_entry():
+    anchor = REAL_NOW - timedelta(hours=1)  # would be +100 virtual hours
+    clock = compute_business_clock(_run(clock_anchor_at=anchor.isoformat()), REAL_NOW)
+    assert clock["now"] == (VIRTUAL_START + timedelta(hours=12)).isoformat()
+
+
+def test_running_with_no_next_entry_caps_at_virtual_end():
+    anchor = REAL_NOW - timedelta(hours=48)
+    clock = compute_business_clock(
+        _run(clock_anchor_at=anchor.isoformat(), next_virtual_at=None), REAL_NOW
+    )
+    assert clock["now"] == (VIRTUAL_START + timedelta(days=7)).isoformat()
+    assert clock["day"] == 7
+
+
+def test_paused_is_frozen_at_virtual_now():
+    frozen = VIRTUAL_START + timedelta(days=2, hours=3)
+    clock = compute_business_clock(
+        _run(status="paused", virtual_now=frozen.isoformat()), REAL_NOW
+    )
+    assert clock["mode"] == "paused"
+    assert clock["now"] == frozen.isoformat()
+    assert clock["day"] == 3
+
+
+def test_completed_is_frozen_where_the_engine_left_it():
+    end = VIRTUAL_START + timedelta(days=7)
+    clock = compute_business_clock(
+        _run(status="completed", virtual_now=end.isoformat(), next_virtual_at=None),
+        REAL_NOW,
+    )
+    assert clock["mode"] == "completed"
+    assert clock["now"] == end.isoformat()
+    assert clock["day"] == 7
+
+
+def test_failed_freezes_like_paused():
+    clock = compute_business_clock(_run(status="failed"), REAL_NOW)
+    assert clock["mode"] == "paused"
+    assert clock["now"] == VIRTUAL_START.isoformat()
+
+
+def test_extended_advances_uncapped_beyond_the_week():
+    end = VIRTUAL_START + timedelta(days=7)
+    anchor = REAL_NOW - timedelta(hours=1)  # +100 virtual hours past the end
+    clock = compute_business_clock(
+        _run(
+            status="extended",
+            virtual_now=end.isoformat(),
+            next_virtual_at=None,
+            clock_anchor_at=anchor.isoformat(),
+        ),
+        REAL_NOW,
+    )
+    assert clock["mode"] == "extended"
+    assert clock["now"] == (end + timedelta(hours=100)).isoformat()
+    assert clock["day"] == 12  # 7 days + 100h; the day counter keeps counting
+    assert clock["total_days"] == 7
+
+
+def test_day_is_clamped_to_total_days_for_non_extended_modes():
+    beyond = VIRTUAL_START + timedelta(days=9)
+    clock = compute_business_clock(
+        _run(status="completed", virtual_now=beyond.isoformat()), REAL_NOW
+    )
+    assert clock["day"] == 7
+
+
+def test_legacy_run_doc_without_clock_fields_degrades_safely():
+    run = _run()
+    for field in ("virtual_now", "next_virtual_at", "virtual_end_at", "clock_anchor_at"):
+        run.pop(field)
+    clock = compute_business_clock(run, REAL_NOW)
+    assert clock["mode"] == "running"
+    # virtual_now falls back to virtual_start; no anchor means no interpolation.
+    assert clock["now"] == VIRTUAL_START.isoformat()
+
+
+def test_naive_timestamps_are_treated_as_utc():
+    clock = compute_business_clock(
+        _run(virtual_now="2026-08-24T13:00:00", status="paused"), REAL_NOW
+    )
+    assert clock["now"] == datetime(2026, 8, 24, 13, 0, 0, tzinfo=UTC).isoformat()
+    assert clock["day"] == 3
+
+
+def test_business_now_from_run_returns_the_same_instant_as_datetime():
+    anchor = REAL_NOW - timedelta(seconds=10)
+    run = _run(clock_anchor_at=anchor.isoformat())
+    now = business_now_from_run(run, REAL_NOW)
+    assert now == VIRTUAL_START + timedelta(seconds=1000)
+    assert business_now_from_run(None, REAL_NOW) == REAL_NOW

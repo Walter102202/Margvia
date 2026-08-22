@@ -339,3 +339,43 @@ async def test_unknown_payload_fields_rejected(client, seeded):
         "/v1/inventory/adjustments", json={"sku": "SKU-1", "delta": 1, "bogus": True}
     )
     assert response.status_code == 422
+
+
+# --- business-time stamping (margvia_domain.business_clock) ---------------------------------------
+
+
+async def test_order_without_occurred_at_uses_business_time(client, seeded):
+    from datetime import UTC, datetime, timedelta
+
+    virtual_now = datetime(2026, 8, 26, 9, 0, 0, tzinfo=UTC)
+    await seeded.store.put(
+        "scenario_runs",
+        "scn_clock",
+        {
+            "scenario_run_id": "scn_clock",
+            "scenario_id": "weekly_autopilot",
+            "store_id": STORE_ID,
+            "status": "paused",
+            "time_scale": 20000,
+            "virtual_start": (virtual_now - timedelta(days=4)).isoformat(),
+            "virtual_now": virtual_now.isoformat(),
+        },
+    )
+
+    body = (
+        await client.post(
+            "/v1/orders",
+            json={
+                "order_id": "ord_vt",
+                "items": [
+                    {"sku": "SKU-1", "quantity": 1, "unit_price": 20.0, "unit_cost": 8.0}
+                ],
+            },
+        )
+    ).json()
+
+    event = await seeded.store.get("events", body["event_id"])
+    assert datetime.fromisoformat(event["occurred_at"]) == virtual_now
+    # The order document lives on the same instant as its event.
+    order = await seeded.store.get("orders", "ord_vt")
+    assert datetime.fromisoformat(order["occurred_at"]) == virtual_now

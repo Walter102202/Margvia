@@ -106,9 +106,13 @@ GET  /v1/scenarios                GET  /v1/scenarios/runs/{run_id}
 GET  /v1/scenarios/runs/{run_id}/events
 POST /v1/scenarios/{id}/reset     POST /v1/scenarios/{id}/run
 POST /v1/scenarios/{id}/step      POST /v1/scenarios/{id}/pause
+POST /v1/scenarios/{id}/continue
 POST /internal/actions/rollback   POST /internal/actions/{tool_name}
 POST /internal/plans/execute      GET  /healthz
 ```
+
+`POST /v1/scenarios/{id}/continue` resumes the business clock past a completed
+timeline → run status `extended` (see "The business clock" below).
 
 **signal_worker :8002** (`margvia_signals.app`)
 
@@ -123,6 +127,23 @@ POST /internal/agent-runs         POST /internal/agent-runs/push
 POST /internal/compile            POST /internal/verifications/{id}/run
 GET  /healthz
 ```
+
+## The business clock
+
+`margvia_domain.business_clock` derives one virtual "now" — shared by all three
+services — as a pure function of the latest `scenario_runs` doc plus the real clock.
+The scenario engine maintains the bookkeeping on the run doc (`virtual_now`,
+`next_virtual_at`, `virtual_end_at`, `clock_anchor_at`, `total_virtual_days`); run
+status drives the mode (`running` advances capped at the next entry, `paused`/`failed`/
+`completed` freeze, `extended` advances uncapped). Business time stamps tool-gateway
+effect events, commerce-event defaults, `goal.activated` and replan triggers, and sets
+the compiled goal horizon; `GET /v1/dashboard` returns it as `business_clock` and
+computes `next_daily_review` on it. Deliberately NOT on business time: LoadContext's
+`now` and the verifier's remaining-horizon read stay on the real clock — the
+interpolated virtual clock varies with real scheduling jitter × time_scale, and
+deterministic simulation/verification outcomes must never depend on machine load.
+Without any scenario run the business clock is the real clock — identity, so the
+GCP/production path is unchanged.
 
 ## Stage message protocol
 

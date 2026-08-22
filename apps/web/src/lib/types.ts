@@ -289,9 +289,35 @@ export interface IncidentSummary {
   opened_at: string;
 }
 
+/**
+ * The single virtual "now" shared by every service (margvia_domain.business_clock).
+ * During a Scenario Lab run time is compressed by `speed`; without a run the
+ * clock degrades to real time (`mode: "real"`). `extended` is the post-week
+ * play state: the timeline is done but business time keeps flowing.
+ */
+export type BusinessClockMode =
+  | "real"
+  | "ready"
+  | "running"
+  | "paused"
+  | "completed"
+  | "extended";
+
+export interface BusinessClock {
+  mode: BusinessClockMode;
+  now: string;
+  day: number | null;
+  total_days: number | null;
+  speed: number;
+  scenario_id: string | null;
+  scenario_run_id: string | null;
+  virtual_start: string | null;
+}
+
 export interface Dashboard {
   store_id: string;
   as_of: string;
+  business_clock: BusinessClock;
   state_version: number;
   revenue_realized: number;
   baseline_forecast: number;
@@ -681,7 +707,13 @@ export interface ScenarioList {
   count: number;
 }
 
-export type ScenarioRunStatus = "ready" | "running" | "paused" | "completed" | "failed";
+export type ScenarioRunStatus =
+  | "ready"
+  | "running"
+  | "paused"
+  | "completed"
+  | "failed"
+  | "extended";
 
 export interface ScenarioRun extends VersionedDoc {
   scenario_run_id: string;
@@ -699,6 +731,8 @@ export interface ScenarioRun extends VersionedDoc {
   completed_at: string | null;
   time_scale: number;
   seed_counts: Record<string, number>;
+  /** Response-only: the business clock computed from this run (never persisted). */
+  business_clock?: BusinessClock;
   /** Reset responses only: the active/paused goal the reset deleted (never persisted). */
   wiped_goal?: { goal_id: string; status: GoalStatus; source_text: string } | null;
 }

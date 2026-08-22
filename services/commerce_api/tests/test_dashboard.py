@@ -209,3 +209,75 @@ async def test_dashboard_surfaces_running_lab_scenario(client, platform):
         "total_entries": 40,
         "virtual_day": 1,
     }
+
+
+# --- business clock on the dashboard (margvia_domain.business_clock) ---------------------------
+
+
+async def test_dashboard_exposes_the_business_clock(client, platform):
+    from datetime import UTC, datetime, timedelta
+
+    body = (await client.get("/v1/dashboard")).json()
+    assert body["business_clock"]["mode"] == "real"
+
+    virtual_now = datetime(2026, 8, 26, 9, 0, 0, tzinfo=UTC)
+    await platform.store.put(
+        "scenario_runs",
+        "scn_clock",
+        {
+            "scenario_run_id": "scn_clock",
+            "scenario_id": "weekly_autopilot",
+            "store_id": STORE_ID,
+            "status": "paused",
+            "time_scale": 20000,
+            "total_virtual_days": 7,
+            "virtual_start": (virtual_now - timedelta(days=4)).isoformat(),
+            "virtual_now": virtual_now.isoformat(),
+        },
+    )
+
+    clock = (await client.get("/v1/dashboard")).json()["business_clock"]
+    assert clock["mode"] == "paused"
+    assert datetime.fromisoformat(clock["now"]) == virtual_now
+    assert clock["day"] == 5
+    assert clock["total_days"] == 7
+    assert clock["speed"] == 20000
+
+
+async def test_next_daily_review_follows_the_business_clock(client, platform):
+    from datetime import UTC, datetime, timedelta
+
+    virtual_now = datetime(2026, 8, 26, 9, 0, 0, tzinfo=UTC)
+    await platform.store.put(
+        "scenario_runs",
+        "scn_clock",
+        {
+            "scenario_run_id": "scn_clock",
+            "scenario_id": "weekly_autopilot",
+            "store_id": STORE_ID,
+            "status": "paused",
+            "time_scale": 20000,
+            "virtual_start": (virtual_now - timedelta(days=4)).isoformat(),
+            "virtual_now": virtual_now.isoformat(),
+        },
+    )
+    await platform.store.put(
+        "goals",
+        "goal_clock",
+        {
+            "goal_id": "goal_clock",
+            "store_id": STORE_ID,
+            "status": "active",
+            "source_text": "Maximize revenue this week.",
+            "autonomy_mode": "autonomous_within_policy",
+            "horizon": {
+                "start_at": (virtual_now - timedelta(days=4)).isoformat(),
+                "end_at": (virtual_now + timedelta(days=3)).isoformat(),
+                "timezone": "UTC",
+            },
+        },
+    )
+
+    body = (await client.get("/v1/dashboard")).json()
+    # The next review is the next VIRTUAL midnight, not tonight's real one.
+    assert body["next_daily_review"] == "2026-08-27T00:00:00+00:00"

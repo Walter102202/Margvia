@@ -1,0 +1,151 @@
+"""The business clock: one virtual "now" shared by every service (PRD 23).
+
+The Scenario Lab compresses a multi-day timeline into minutes via
+``time_scale``. Everything merchant-facing (charts, goal horizon, event
+stamping, "next review") must follow that same virtual clock or the console
+mixes two timelines. This module derives the single business instant as a
+pure function of the persisted scenario-run document plus the real clock, so
+commerce_api, signal_worker and agent_runtime all agree bit-for-bit reading
+the shared store. Without a run (production / GCP mode / evals) the clock
+degrades to the real clock — same code path, identity behavior.
+
+Clock bookkeeping on the run doc (maintained by the scenario engine):
+
+- ``virtual_now``      — virtual instant of the last processed timeline entry
+                         (or wherever a pause froze the clock);
+- ``next_virtual_at``  — virtual instant of the next pending entry (interpolation
+                         cap while playback sleeps; ``None`` when exhausted);
+- ``virtual_end_at``   — virtual instant of the final timeline entry;
+- ``clock_anchor_at``  — REAL instant at which ``virtual_now`` was current;
+- ``total_virtual_days`` — timeline span in whole days (7 for the weekly).
+
+Run status drives the mode: ``running`` interpolates from the anchor at
+``time_scale`` speed (capped at the next entry), ``paused``/``failed`` freeze,
+``completed`` freezes where the engine left it, and ``extended`` — the
+post-week "play" state — advances uncapped with no timeline left.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
+
+#: Collection holding scenario-run documents (owned by the commerce_api engine).
+SCENARIO_RUNS_COLLECTION = "scenario_runs"
+
+_FROZEN_STATUSES = frozenset({"paused", "failed"})
+
+
+class _QueryableStore(Protocol):
+    async def query(
+        self,
+        collection: str,
+        filters: list[tuple[str, str, Any]],
+        *,
+        order_by: str | None = ...,
+        descending: bool = ...,
+        limit: int | None = ...,
+    ) -> list[dict]: ...
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def business_now_from_run(run: dict | None, real_now: datetime) -> datetime:
+    """The current business instant as a datetime (see module docstring)."""
+    real_now = _as_utc(real_now)
+    if run is None:
+        return real_now
+    status = str(run.get("status") or "")
+    if status in ("", "ready"):
+        return real_now
+    virtual_now = _parse_dt(run.get("virtual_now")) or _parse_dt(run.get("virtual_start"))
+    if virtual_now is None:
+        return real_now
+    if status in _FROZEN_STATUSES or status == "completed":
+        return virtual_now
+    anchor = _parse_dt(run.get("clock_anchor_at"))
+    if anchor is None:
+        return virtual_now
+    try:
+        speed = float(run.get("time_scale") or 1.0)
+    except (TypeError, ValueError):
+        speed = 1.0
+    advanced = virtual_now + timedelta(
+        seconds=max((real_now - anchor).total_seconds(), 0.0) * speed
+    )
+    if status == "extended":
+        return advanced
+    # running: never outrun the entry playback is still sleeping toward.
+    cap = _parse_dt(run.get("next_virtual_at")) or _parse_dt(run.get("virtual_end_at"))
+    return min(advanced, cap) if cap is not None else advanced
+
+
+def compute_business_clock(run: dict | None, real_now: datetime) -> dict[str, Any]:
+    """JSON-ready clock payload for API responses (all instants ISO-8601 UTC)."""
+    real_now = _as_utc(real_now)
+    now = business_now_from_run(run, real_now)
+    status = str(run.get("status") or "") if run else ""
+    if run is None or status == "":
+        mode = "real"
+    elif status == "ready":
+        mode = "ready"
+    elif status in _FROZEN_STATUSES:
+        mode = "paused"
+    elif status in ("completed", "extended", "running"):
+        mode = status
+    else:
+        mode = "real"
+
+    try:
+        speed = float(run.get("time_scale") or 1.0) if run else 1.0
+    except (TypeError, ValueError):
+        speed = 1.0
+    total_days_raw = run.get("total_virtual_days") if run else None
+    total_days = int(total_days_raw) if total_days_raw else None
+
+    day: int | None = None
+    virtual_start = _parse_dt(run.get("virtual_start")) if run else None
+    if mode not in ("real", "ready") and virtual_start is not None:
+        day = max(1, int((now - virtual_start).total_seconds() // 86_400) + 1)
+        if total_days is not None and mode != "extended":
+            day = min(day, total_days)
+
+    return {
+        "mode": mode,
+        "now": now.isoformat(),
+        "day": day,
+        "total_days": total_days,
+        "speed": speed if mode != "real" else 1.0,
+        "scenario_id": (run or {}).get("scenario_id"),
+        "scenario_run_id": (run or {}).get("scenario_run_id"),
+        "virtual_start": virtual_start.isoformat() if virtual_start else None,
+    }
+
+
+async def latest_scenario_run(store: _QueryableStore, store_id: str) -> dict | None:
+    """Most recent scenario run for the store (any scenario, any status)."""
+    docs = await store.query(
+        SCENARIO_RUNS_COLLECTION,
+        [("store_id", "==", store_id)],
+        order_by="virtual_start",
+        descending=True,
+        limit=1,
+    )
+    return docs[0] if docs else None
+
+
+async def business_now(store: _QueryableStore, store_id: str, real_now: datetime) -> datetime:
+    """Fetch-and-compute convenience for event stamping (PRD 12.5 emitters)."""
+    return business_now_from_run(await latest_scenario_run(store, store_id), real_now)

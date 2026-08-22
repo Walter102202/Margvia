@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { useDashboard, useDecisions, useOperatingSummary } from "@/lib/api";
 import { formatDateTime, formatPct, formatUsd } from "@/lib/console";
+import BusinessClockStrip from "../BusinessClockStrip";
 import { EmptyState, ErrorState, LiveBadge, LoadingState, Panel } from "./primitives";
 import OperatingSummary from "./OperatingSummary";
 import SalesByCategory from "./SalesByCategory";
@@ -54,9 +55,26 @@ export default function ConsoleDashboard() {
     (story) => !CLOSED_STATUSES.has(story.status),
   );
   const handledStories = activeStories.slice(0, 3);
+  const clock = data.business_clock;
+  const goalEndAt = data.goal?.horizon?.end_at;
+  const goalWeekComplete = Boolean(
+    clock &&
+      goalEndAt &&
+      (clock.mode === "completed" || clock.mode === "extended") &&
+      new Date(clock.now).getTime() >= new Date(goalEndAt).getTime(),
+  );
 
   return (
     <div className="flex flex-col gap-5 pb-4">
+      <BusinessClockStrip
+        clock={clock}
+        onChanged={() => {
+          void dashboard.mutate();
+          void operating.mutate();
+          void decisions.mutate();
+        }}
+      />
+
       {liveUpdatesInterrupted && (
         <div
           role="status"
@@ -169,14 +187,16 @@ export default function ConsoleDashboard() {
         aside={
           <LiveBadge
             value={
-              summary.goal_health === "at_risk"
-                ? "Needs attention"
-                : summary.goal_health === "on_track"
-                  ? "On track"
-                  : "No active goal"
+              goalWeekComplete
+                ? "Week complete"
+                : summary.goal_health === "at_risk"
+                  ? "Needs attention"
+                  : summary.goal_health === "on_track"
+                    ? "On track"
+                    : "No active goal"
             }
             toneClass={
-              summary.goal_health === "at_risk"
+              !goalWeekComplete && summary.goal_health === "at_risk"
                 ? "border-[#8a3b2e]/50 bg-[#8a3b2e]/10 text-[#8a3b2e]"
                 : "border-moss/50 bg-moss/10 text-moss"
             }
@@ -205,7 +225,11 @@ export default function ConsoleDashboard() {
               <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-moss">
                 Next review
               </p>
-              <p className="mt-1">{formatDateTime(data.next_daily_review)}</p>
+              <p className="mt-1">
+                {goalWeekComplete
+                  ? "The simulated week is complete."
+                  : formatDateTime(data.next_daily_review)}
+              </p>
               <p className="mt-1 text-[11px] text-moss">
                 Updated {formatDateTime(data.as_of, "UTC")}
               </p>

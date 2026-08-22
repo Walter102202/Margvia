@@ -1,6 +1,6 @@
 """Goal lifecycle per PRD sections 10, 21, 25: compile, validate, single-active, controls."""
 
-from .conftest import make_contract
+from .conftest import STORE_ID, make_contract
 
 
 async def _create(client, **overrides) -> dict:
@@ -208,3 +208,31 @@ async def test_current_falls_back_to_paused_then_404(client):
     response = await client.get("/v1/goals/current")
     assert response.status_code == 200
     assert response.json()["status"] == "paused"
+
+
+# --- business-time stamping (margvia_domain.business_clock) ------------------------------------
+
+
+async def test_activation_event_is_stamped_with_business_time(client, platform):
+    from datetime import UTC, datetime, timedelta
+
+    virtual_now = datetime(2026, 8, 26, 9, 0, 0, tzinfo=UTC)
+    await platform.store.put(
+        "scenario_runs",
+        "scn_clock",
+        {
+            "scenario_run_id": "scn_clock",
+            "scenario_id": "weekly_autopilot",
+            "store_id": STORE_ID,
+            "status": "paused",
+            "time_scale": 20000,
+            "virtual_start": (virtual_now - timedelta(days=4)).isoformat(),
+            "virtual_now": virtual_now.isoformat(),
+        },
+    )
+
+    goal = await _create(client)
+    body = (await client.post(f"/v1/goals/{goal['goal_id']}/activate")).json()
+
+    event = await platform.store.get("events", body["activation_event_id"])
+    assert datetime.fromisoformat(event["occurred_at"]) == virtual_now

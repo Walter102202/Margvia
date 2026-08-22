@@ -25,7 +25,7 @@ async def list_scenarios(engine: Engine) -> dict:
 @router.post("/{scenario_id}/reset")
 async def reset_scenario(scenario_id: str, engine: Engine) -> dict:
     try:
-        return await engine.reset(scenario_id)
+        return engine.with_clock(await engine.reset(scenario_id))
     except ScenarioError as exc:
         raise _http(exc) from exc
 
@@ -37,7 +37,9 @@ async def run_scenario(
     allow_without_goal: Annotated[bool, Query()] = False,
 ) -> dict:
     try:
-        return await engine.run(scenario_id, allow_without_goal=allow_without_goal)
+        return engine.with_clock(
+            await engine.run(scenario_id, allow_without_goal=allow_without_goal)
+        )
     except ScenarioError as exc:
         raise _http(exc) from exc
 
@@ -49,7 +51,9 @@ async def step_scenario(
     allow_without_goal: Annotated[bool, Query()] = False,
 ) -> dict:
     try:
-        return await engine.step(scenario_id, allow_without_goal=allow_without_goal)
+        return engine.with_clock(
+            await engine.step(scenario_id, allow_without_goal=allow_without_goal)
+        )
     except ScenarioError as exc:
         raise _http(exc) from exc
 
@@ -57,7 +61,16 @@ async def step_scenario(
 @router.post("/{scenario_id}/pause")
 async def pause_scenario(scenario_id: str, engine: Engine) -> dict:
     try:
-        return await engine.pause(scenario_id)
+        return engine.with_clock(await engine.pause(scenario_id))
+    except ScenarioError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{scenario_id}/continue")
+async def continue_scenario(scenario_id: str, engine: Engine) -> dict:
+    """Resume the business clock past a completed timeline (PRD 23 controls)."""
+    try:
+        return engine.with_clock(await engine.continue_run(scenario_id))
     except ScenarioError as exc:
         raise _http(exc) from exc
 
@@ -67,7 +80,7 @@ async def get_scenario_run(run_id: str, engine: Engine) -> dict:
     run = await engine.get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"scenario run {run_id!r} does not exist")
-    return run
+    return engine.with_clock(run)
 
 
 @router.get("/runs/{run_id}/events")

@@ -577,7 +577,7 @@ export function useLabAggregate(): SWRResponse<LabAggregate, Error> {
 // Scenario controls (PRD 23: reset / run / step / pause)
 // --------------------------------------------------------------------------
 
-export type ScenarioControlKind = "reset" | "run" | "step" | "pause";
+export type ScenarioControlKind = "reset" | "run" | "step" | "pause" | "continue";
 
 export interface ScenarioControls {
   pending: ScenarioControlKind | null;
@@ -611,7 +611,13 @@ export function businessErrorMessage(error: unknown): string {
     return "Prepare this scenario before starting it.";
   }
   if (detail.includes("already completed")) {
-    return "This scenario is complete. Prepare it again to run a fresh simulation.";
+    return (
+      "This scenario's timeline is complete. Continue the week to keep business " +
+      "time running, or prepare it again for a fresh simulation."
+    );
+  }
+  if (detail.includes("continued after the run completes")) {
+    return "The business week is still in progress; it can only be continued after it completes.";
   }
   if (detail.includes("playing automatically")) {
     return "Pause the automatic run before stepping through it manually.";
@@ -645,6 +651,7 @@ export function useScenarioControls(
           run: api.runScenario,
           step: api.stepScenario,
           pause: api.pauseScenario,
+          continue: api.continueScenario,
         }[kind];
         const run = await call(scenarioId);
         rememberRunId(scenarioId, run.scenario_run_id);
@@ -763,6 +770,7 @@ export type ChipTone = "moss" | "brass" | "amber" | "red" | "neutral" | "ink";
 export function runStatusTone(status: string): ChipTone {
   switch (status) {
     case "running":
+    case "extended":
       return "brass";
     case "completed":
       return "moss";

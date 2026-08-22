@@ -1545,6 +1545,10 @@ The first heading is the dynamic operating sentence returned by
 4. Goal health, availability and next review.
 5. Sales by category.
 
+The `GET /v1/dashboard` response also carries a `business_clock` object — the
+virtual clock of §23 — and `next_daily_review` is computed on business time; with
+no scenario run, business time equals real time.
+
 The sentence is composed from the active goal and ranked current decisions; it must
 work for zero, one or several situations. Model calls, estimated model cost, state
 version, incident IDs and signal names are not dashboard content.
@@ -1673,6 +1677,7 @@ Raw events
 - Run automatically.
 - Step through events.
 - Pause.
+- Continue past the completed week (run state `extended`).
 - Reset demo data inside `Technical details` with an explicit destructive warning.
 - View raw event payloads.
 - View current state and emitted signals.
@@ -1682,6 +1687,19 @@ Raw events
 - Open the technical Cloud Trace.
 - Inspect model calls, tokens and estimated cost.
 - Inspect tool calls and state mutations.
+
+Every surface follows one **business clock**: a single virtual now derived from the
+active scenario run and shared by every service, so charts, event stamps, the goal
+horizon and the next review never mix two timelines. Run and step advance virtual
+time at the scenario's time scale; pause freezes it. Once the timeline completes,
+continue resumes the clock without replaying any timeline entry — the run enters the
+`extended` state and ad-hoc activity (manual orders, injected events) keeps flowing
+on simulation time; pausing an extension freezes the run back to `completed`. Reset —
+ending the simulation — returns every surface to real time and erases the simulation
+data, the active goal included. The run document carries the clock bookkeeping
+(`virtual_now`, `next_virtual_at`, `virtual_end_at`, `clock_anchor_at`,
+`total_virtual_days`); with no scenario run the business clock is the real clock and
+the production path is unchanged.
 
 Runtime and API failures follow the same layering: the default surface explains
 what the merchant can do next, while status codes, internal reasons and raw error

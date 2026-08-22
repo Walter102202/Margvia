@@ -505,3 +505,150 @@ async def test_run_after_completion_409(client, app, scenario_files):
     await app.state.scenario_engine.wait(run["scenario_run_id"])
     response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
     assert response.status_code == 409
+
+
+# --- business clock (margvia_domain.business_clock; PRD 23 continue control) -----------------
+
+
+async def _complete(client, app, run: dict) -> None:
+    await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
+    await app.state.scenario_engine.wait(run["scenario_run_id"])
+
+
+async def test_reset_persists_clock_bookkeeping(client, scenario_files):
+    run = await _reset(client)
+    start = datetime.fromisoformat(run["virtual_start"])
+    assert datetime.fromisoformat(run["virtual_now"]) == start
+    # The demo timeline's first entry sits at offset 0, its last at day 1.
+    assert datetime.fromisoformat(run["next_virtual_at"]) == start
+    assert datetime.fromisoformat(run["virtual_end_at"]) == start + timedelta(days=1)
+    assert run["total_virtual_days"] == 1
+    assert datetime.fromisoformat(run["clock_anchor_at"]) == start
+
+
+async def test_step_advances_the_clock_bookkeeping(client, scenario_files):
+    initial = await _reset(client)
+    await _activate_goal(client)
+    start = datetime.fromisoformat(initial["virtual_start"])
+
+    first = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")).json()
+    assert datetime.fromisoformat(first["virtual_now"]) == start
+    assert datetime.fromisoformat(first["next_virtual_at"]) == start + timedelta(seconds=5)
+
+    second = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")).json()
+    assert datetime.fromisoformat(second["virtual_now"]) == start + timedelta(seconds=5)
+    assert datetime.fromisoformat(second["next_virtual_at"]) == start + timedelta(days=1)
+
+
+async def test_run_reads_include_the_business_clock(client, scenario_files):
+    run = await _reset(client)
+    got = (await client.get(f"/v1/scenarios/runs/{run['scenario_run_id']}")).json()
+    clock = got["business_clock"]
+    assert clock["mode"] == "ready"
+    assert clock["scenario_run_id"] == run["scenario_run_id"]
+    assert clock["speed"] == 100000
+
+
+async def test_continue_without_any_run_409(client, scenario_files):
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/continue")
+    assert response.status_code == 409
+
+
+async def test_continue_requires_a_completed_run(client, scenario_files):
+    await _reset(client)
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/continue")
+    assert response.status_code == 409
+
+
+async def test_continue_extends_time_past_the_completed_week(client, app, scenario_files):
+    run = await _reset(client)
+    await _activate_goal(client)
+    await _complete(client, app, run)
+
+    extended = await client.post(f"/v1/scenarios/{SCENARIO_ID}/continue")
+    assert extended.status_code == 200
+    body = extended.json()
+    assert body["status"] == "extended"
+    assert body["business_clock"]["mode"] == "extended"
+
+    # Continuing an extension is an idempotent no-op...
+    again = await client.post(f"/v1/scenarios/{SCENARIO_ID}/continue")
+    assert again.status_code == 200
+    assert again.json()["status"] == "extended"
+
+    # ...and the plain run control never restarts a finished timeline.
+    rerun = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
+    assert rerun.status_code == 200
+    assert rerun.json()["status"] == "extended"
+
+
+async def test_pausing_an_extension_freezes_the_clock_again(client, app, scenario_files):
+    run = await _reset(client)
+    await _activate_goal(client)
+    await _complete(client, app, run)
+    await client.post(f"/v1/scenarios/{SCENARIO_ID}/continue")
+
+    # Stepping has no timeline left to advance and must not demote the run.
+    step = await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
+    assert step.status_code == 409
+
+    paused = await client.post(f"/v1/scenarios/{SCENARIO_ID}/pause")
+    assert paused.status_code == 200
+    body = paused.json()
+    # Frozen again where the extension got to; play (continue) can pick it back up.
+    assert body["status"] == "completed"
+    end = datetime.fromisoformat(body["virtual_end_at"])
+    assert datetime.fromisoformat(body["virtual_now"]) >= end
+    assert body["business_clock"]["mode"] == "completed"
+
+
+async def test_resume_waits_only_the_remaining_offset(client, app, scenario_files):
+    """Resuming a paused run must not re-wait the full elapsed virtual offset."""
+    _write_json(
+        scenario_files / "resume_flow" / "scenario.json",
+        {
+            "scenario_id": "resume_flow",
+            "title": "Resume Flow",
+            "goal_text": "Maximize revenue this week.",
+            "time_scale": 86400,
+            "timeline": [
+                {
+                    "kind": "event",
+                    "at_offset_s": 86390,
+                    "endpoint": "/v1/orders",
+                    "payload": {
+                        "order_id": "ord_r1",
+                        "items": [{"sku": "SKU-1", "quantity": 1}],
+                    },
+                },
+                {
+                    "kind": "event",
+                    "at_offset_s": 86400,
+                    "endpoint": "/v1/orders",
+                    "payload": {
+                        "order_id": "ord_r2",
+                        "items": [{"sku": "SKU-1", "quantity": 1}],
+                    },
+                },
+            ],
+            "expected": {},
+        },
+    )
+    reset = await client.post("/v1/scenarios/resume_flow/reset")
+    run = reset.json()
+    await _activate_goal(client)
+    stepped = await client.post("/v1/scenarios/resume_flow/step")
+    assert stepped.json()["current_index"] == 1
+
+    import time
+
+    started = time.monotonic()
+    await client.post("/v1/scenarios/resume_flow/run")
+    await app.state.scenario_engine.wait(run["scenario_run_id"])
+    elapsed = time.monotonic() - started
+
+    final = (await client.get(f"/v1/scenarios/runs/{run['scenario_run_id']}")).json()
+    assert final["status"] == "completed"
+    # Remaining offset is 10 virtual seconds at x86400 (~instant); the old bug
+    # re-waited the full 86400s offset (a whole real second at this scale).
+    assert elapsed < 0.9

@@ -24,6 +24,9 @@ function statusSentence(run: ScenarioRun, stage: ReturnType<typeof businessStage
       ? "The scenario is complete and Margvia has measured the result of its decision."
       : "The business activity is complete; Margvia is waiting for enough evidence to measure the result.";
   }
+  if (run.status === "extended") {
+    return "The simulated week is over, but business time keeps running — Margvia stays on watch.";
+  }
   return `The scenario is running. Margvia is currently at ${stage.toLowerCase()}.`;
 }
 

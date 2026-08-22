@@ -23,6 +23,7 @@ import logging
 from datetime import UTC, date, datetime
 from typing import Any, Literal
 
+from margvia_domain.business_clock import business_now
 from margvia_domain.entities import (
     Checkout,
     InventoryItem,
@@ -196,8 +197,18 @@ class EventService:
 
     # -- envelope plumbing -------------------------------------------------
 
-    def _occurred_at(self, env: EventEnvelopeIn) -> datetime:
-        value = env.occurred_at or self._clock.now()
+    async def _occurred_at(self, env: EventEnvelopeIn) -> datetime:
+        """Client-supplied instant, else the business clock (never the raw wall clock).
+
+        During a Scenario Lab run the event timeline is virtual; a storefront
+        purchase made mid-simulation must land on the simulated "today". With
+        no scenario run the business clock IS the real clock.
+        """
+        value = env.occurred_at
+        if value is None:
+            value = await business_now(
+                self._store, self._settings.store_id, self._clock.now()
+            )
         if value.tzinfo is None:
             value = value.replace(tzinfo=UTC)
         return value.astimezone(UTC)
@@ -217,8 +228,8 @@ class EventService:
         event_type: EventType,
         entity_ids: list[str],
         payload: dict[str, Any],
+        occurred_at: datetime,
     ) -> RawEvent:
-        occurred_at = self._occurred_at(env)
         if env.correlation_id and env.root_trigger_id:
             causation = (
                 (env.causation_ref.artifact_type, env.causation_ref.artifact_id)
@@ -267,8 +278,11 @@ class EventService:
         event_type: EventType,
         entity_ids: list[str],
         payload: dict[str, Any],
+        occurred_at: datetime | None = None,
     ) -> RawEvent:
-        event = self._build_event(env, event_type, entity_ids, payload)
+        if occurred_at is None:
+            occurred_at = await self._occurred_at(env)
+        event = self._build_event(env, event_type, entity_ids, payload, occurred_at)
         bind_log_context(
             store_id=self._settings.store_id,
             correlation_id=event.correlation_id,
@@ -300,7 +314,7 @@ class EventService:
             # Natural-key idempotency: replaying the same order never mutates twice.
             return {"order_id": order_id, "event_id": None, "deduplicated": True}
 
-        occurred_at = self._occurred_at(body)
+        occurred_at = await self._occurred_at(body)
         items = [await self._resolve_item(item) for item in body.items]
         order = Order(
             order_id=order_id,
@@ -329,6 +343,7 @@ class EventService:
                 "net_revenue": revenue,
                 "items": [item.model_dump(mode="json") for item in items],
             },
+            occurred_at=occurred_at,
         )
         return {"order_id": order_id, "event_id": event.event_id, "deduplicated": False}
 
@@ -450,7 +465,7 @@ class EventService:
             replay = await self._deduplicated(body)
             if replay is not None:
                 return replay
-            eta = body.eta or self._occurred_at(body).date()
+            eta = body.eta or (await self._occurred_at(body)).date()
             doc = await self._store.get(INVENTORY, body.sku)
             if doc is None:
                 item = InventoryItem(
@@ -523,7 +538,7 @@ class EventService:
             replay = await self._deduplicated(body)
             if replay is not None:
                 return replay
-            occurred_at = self._occurred_at(body)
+            occurred_at = await self._occurred_at(body)
             session_id = body.session_id or new_id("ses")
             session = WebSession(
                 session_id=session_id,
@@ -549,6 +564,7 @@ class EventService:
                     "cart_updates": body.cart_updates,
                     "segment_id": body.segment_id,
                 },
+                occurred_at=occurred_at,
             )
             return {"session_id": session_id, "event_id": event.event_id, "deduplicated": False}
 
@@ -561,7 +577,7 @@ class EventService:
             replay = await self._deduplicated(body)
             if replay is not None:
                 return replay
-            occurred_at = self._occurred_at(body)
+            occurred_at = await self._occurred_at(body)
             checkout_id = body.checkout_id or new_id("chk")
             abandon_reason = body.abandon_reason
             if body.status == "abandoned" and abandon_reason is None:
@@ -605,6 +621,7 @@ class EventService:
                     "abandon_reason": abandon_reason,
                     "order_id": body.order_id,
                 },
+                occurred_at=occurred_at,
             )
             return {
                 "checkout_id": checkout_id,

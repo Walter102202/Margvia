@@ -32,6 +32,7 @@ import logging
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -50,6 +51,7 @@ from margvia_domain import (
     VerificationRun,
     validate_contract,
 )
+from margvia_domain.business_clock import business_now
 from margvia_domain.ids import new_id
 from margvia_obs import bind_log_context, business_span, current_trace_ids, inject_headers
 from margvia_platform.ports import Platform
@@ -806,16 +808,21 @@ class BoundedRunEngine:
                     recorder,
                 )
                 assert isinstance(output, CompiledGoal)
+                # Horizon anchored to the business clock so a compiled "this
+                # week" spans the SIMULATED week during a Scenario Lab run
+                # (identity without a run — margvia_domain.business_clock).
+                now = await business_now(self._store, store_id, self._clock.now())
                 result = (
                     self._guided_compile_result(
                         output,
                         source_text,
                         store_id,
+                        now,
                         submitted_draft=draft,
                         edited_fields=merchant_edits,
                     )
                     if guided
-                    else self._validated_draft(output, source_text, store_id)
+                    else self._validated_draft(output, source_text, store_id, now)
                 )
                 status = (
                     "SUCCESS"
@@ -839,6 +846,7 @@ class BoundedRunEngine:
         output: CompiledGoal,
         source_text: str,
         store_id: str,
+        now: datetime,
         *,
         submitted_draft: dict[str, Any] | None,
         edited_fields: list[str],
@@ -852,7 +860,7 @@ class BoundedRunEngine:
                 "draft": None,
             }
 
-        draft = self._validated_draft(output, source_text, store_id)
+        draft = self._validated_draft(output, source_text, store_id, now)
         if "error" in draft:
             return draft
         draft = self._preserve_merchant_edits(draft, submitted_draft, edited_fields)
@@ -906,12 +914,11 @@ class BoundedRunEngine:
             return {"error": "INVALID_GOAL_EDIT", "explanation": str(exc)}
 
     def _validated_draft(
-        self, output: CompiledGoal, source_text: str, store_id: str
+        self, output: CompiledGoal, source_text: str, store_id: str, now: datetime
     ) -> dict[str, Any]:
         if not output.supported or output.contract is None:
             return {"error": "UNSUPPORTED_GOAL", "explanation": output.explanation}
         compiled = output.contract
-        now = self._clock.now()
         from datetime import timedelta
 
         draft = {
