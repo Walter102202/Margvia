@@ -36,6 +36,7 @@ from fastapi.responses import JSONResponse
 from margvia_obs import attrs_extract, setup_json_logging, setup_telemetry
 from margvia_platform import Platform, Settings, build_platform
 from margvia_platform.ports import VersionConflictError
+from margvia_platform.security import INTERNAL_HEADER, internal_request_allowed
 from opentelemetry import context as otel_context
 
 from .context import MissingContextError
@@ -117,10 +118,11 @@ def create_app(
     @app.middleware("http")
     async def internal_auth(request: Request, call_next):  # type: ignore[no-untyped-def]
         if request.url.path.startswith("/internal"):
-            token = request.headers.get("X-Margvia-Internal")
-            bearer = request.headers.get("Authorization", "")
-            oidc_ok = settings.mode == "gcp" and bearer.startswith("Bearer ")
-            if token != settings.internal_token and not oidc_ok:
+            if not internal_request_allowed(
+                settings,
+                request.headers.get(INTERNAL_HEADER),
+                request.headers.get("Authorization"),
+            ):
                 return JSONResponse(status_code=401, content={"error": "unauthorized"})
         return await call_next(request)
 

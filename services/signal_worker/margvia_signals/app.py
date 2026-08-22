@@ -38,13 +38,13 @@ from margvia_obs import (
     setup_telemetry,
 )
 from margvia_platform import Platform, Settings, build_platform
+from margvia_platform.security import INTERNAL_HEADER, internal_request_allowed
 from opentelemetry import context as otel_context
 from pydantic import ValidationError
 
 from margvia_signals.ingest import handle
 
 SERVICE_NAME = "signal-worker"
-INTERNAL_HEADER = "X-Margvia-Internal"
 
 logger = logging.getLogger("margvia_signals.app")
 
@@ -103,12 +103,13 @@ def create_app(platform: Platform | None = None) -> FastAPI:
     app.state.platform = platform
 
     def require_internal(request: Request) -> None:
-        token = request.headers.get(INTERNAL_HEADER)
-        bearer = request.headers.get("Authorization", "")
         # Pub/Sub push cannot send custom headers; on GCP it sends an OIDC bearer
         # token that Cloud Run ingress + IAM already validated (PRD section 21).
-        oidc_ok = settings.mode == "gcp" and bearer.startswith("Bearer ")
-        if token != settings.internal_token and not oidc_ok:
+        if not internal_request_allowed(
+            settings,
+            request.headers.get(INTERNAL_HEADER),
+            request.headers.get("Authorization"),
+        ):
             raise HTTPException(status_code=401, detail="missing or invalid internal token")
 
     @app.post("/internal/events/push")

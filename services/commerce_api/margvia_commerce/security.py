@@ -1,19 +1,23 @@
 """Internal-route authentication (PRD section 21).
 
-Internal endpoints require the demo-only signed token in local mode
-(``X-Margvia-Internal: {settings.internal_token}``). GCP mode will use
-Cloud Run OIDC service-to-service identity; the middleware accepts either,
-and the shared-token check is the local-mode implementation.
+The decision itself lives in :mod:`margvia_platform.security` — one predicate
+shared by all three services. This module only adapts it to a FastAPI router
+dependency. The OIDC bearer branch (gcp mode) is accepted here exactly as in
+the other services; the shared token works in every mode.
 """
 
 from fastapi import HTTPException, Request
+from margvia_platform.security import INTERNAL_HEADER, internal_request_allowed
 
-INTERNAL_HEADER = "X-Margvia-Internal"
+__all__ = ["INTERNAL_HEADER", "require_internal"]
 
 
 async def require_internal(request: Request) -> None:
-    """FastAPI dependency: reject internal calls without the shared token (401)."""
+    """FastAPI dependency: reject unauthorized internal calls (401)."""
     settings = request.app.state.platform.settings
-    token = request.headers.get(INTERNAL_HEADER)
-    if token != settings.internal_token:
+    if not internal_request_allowed(
+        settings,
+        request.headers.get(INTERNAL_HEADER),
+        request.headers.get("Authorization"),
+    ):
         raise HTTPException(status_code=401, detail="invalid or missing internal token")

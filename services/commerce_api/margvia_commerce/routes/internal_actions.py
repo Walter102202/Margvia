@@ -1,8 +1,9 @@
 """Internal tool-execution endpoints (PRD section 21 "Internal"; WF3 addendum item 2).
 
-All routes require the ``X-Margvia-Internal`` token (local mode) — GCP mode
-will use OIDC service-to-service identity. These endpoints are how the agent
-runtime mutates commerce state: exclusively through the typed ToolGateway.
+All routes require the ``X-Margvia-Internal`` token; gcp mode additionally
+accepts OIDC service-to-service identity (``margvia_platform.security`` is the
+single shared predicate). These endpoints are how the agent runtime mutates
+commerce state: exclusively through the typed ToolGateway.
 """
 
 from dataclasses import asdict
