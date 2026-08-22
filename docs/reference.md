@@ -1,0 +1,142 @@
+# Reference card
+
+One page of the registries and surfaces you otherwise grep for. Everything here is
+extracted from the code (paths given per section); the cross-registry relationships are
+guarded by `tests/test_registry_sync.py`. Deeper reading: `docs/architecture.md`,
+`docs/prd-index.md`, `docs/gcp-connection.md`.
+
+## Names: directory ≠ distribution ≠ import
+
+The pyproject **distribution** name (dashes — what Dockerfiles and `uv` speak) differs
+from the **import** name (underscores) for every member:
+
+| Directory | Distribution | Import |
+| --- | --- | --- |
+| `packages/detectors` | `margvia-detectors` | `margvia_detectors` |
+| `packages/domain_models` | `margvia-domain` | `margvia_domain` |
+| `packages/event_schemas` | `margvia-events` | `margvia_events` |
+| `packages/forecasting` | `margvia-forecasting` | `margvia_forecasting` |
+| `packages/observability` | `margvia-obs` | `margvia_obs` |
+| `packages/platform` | `margvia-platform` | `margvia_platform` |
+| `packages/policy_engine` | `margvia-policy` | `margvia_policy` |
+| `packages/pricing_catalog` | `margvia-pricing` | `margvia_pricing` |
+| `packages/simulator` | `margvia-sim` | `margvia_sim` |
+| `packages/tool_gateway` | `margvia-tools` | `margvia_tools` |
+| `services/agent_runtime` | `margvia-agents` | `margvia_agents` |
+| `services/commerce_api` | `margvia-commerce` | `margvia_commerce` |
+| `services/signal_worker` | `margvia-signals` | `margvia_signals` |
+
+## The 12 gateway tools
+
+`packages/tool_gateway/margvia_tools/catalog.py` (`TOOL_CATALOG`); PRD section 17.
+All are reversible except `rollback_action`, which is system-initiated (never
+merchant-granted, hence absent from `COMPILER_ALLOWED_ACTIONS`):
+
+`update_product_price` · `update_product_discount` · `create_bundle` · `pause_bundle` ·
+`replace_bundle_product` · `reorder_storefront` · `set_featured_product` ·
+`create_campaign` · `pause_campaign` · `update_free_shipping_threshold` ·
+`update_checkout_message` · `rollback_action`
+
+## The 9 policy-gate rules (10 reason codes)
+
+`packages/policy_engine/margvia_policy/reasons.py`; PRD section 16.3. Nine rules map to
+ten codes because the price/discount limit rule splits per change family:
+
+| Reason code | Rule |
+| --- | --- |
+| `MARGIN_BELOW_MINIMUM` | Expected gross margin is below the minimum. |
+| `BUDGET_EXCEEDED` | Total projected marketing spend exceeds the remaining budget. |
+| `PRICE_CHANGE_LIMIT` | A price change exceeds its limit. |
+| `DISCOUNT_LIMIT` | A discount change exceeds its limit. |
+| `STOCKOUT_RISK_LIMIT` | Post-action stockout probability exceeds the maximum. |
+| `DOWNSIDE_LIMIT` | Expected downside exceeds the merchant's limit. |
+| `CONFIDENCE_BELOW_MINIMUM` | Confidence is below the minimum. |
+| `TOOL_NOT_ALLOWED` | A requested tool is not allowed. |
+| `RESOURCE_LOCKED` | A product or campaign is locked by a higher-priority incident. |
+| `NO_ROLLBACK_STRATEGY` | A step lacks a valid rollback strategy when rollback is required. |
+
+## The 7 detectors
+
+`packages/detectors/margvia_detectors/registry.py` (PRD section 14 order). Careful:
+`detector.name` ≠ `detector.signal_type`, and two pairs of detectors share a priority.
+An active hard-constraint breach overrides any of these to `HARD_CONSTRAINT_BREACH` (1);
+`GOAL_OFF_TRACK_DAILY_REVIEW` (6) is minted by the daily review, not by a detector.
+
+| Detector (`name`) | Emits (`signal_type`) | Incident priority |
+| --- | --- | --- |
+| `inventory_risk` | `inventory_plan_at_risk` | `IMMINENT_STOCKOUT_OR_HARMFUL_ACTION` (2) |
+| `conversion_drop` | `conversion_drop_detected` | `CHECKOUT_OR_CONVERSION_DEGRADATION` (4) |
+| `margin_floor` | `margin_floor_at_risk` | `MARGIN_RISK` (3) |
+| `campaign_underperforming` | `campaign_underperforming` | `CAMPAIGN_UNDERPERFORMANCE` (5) |
+| `bundle_opportunity` | `bundle_opportunity_detected` | `PROACTIVE_OPPORTUNITY` (7) |
+| `overstock` | `overstock_risk_detected` | `PROACTIVE_OPPORTUNITY` (7) |
+| `checkout_friction` | `checkout_friction_detected` | `CHECKOUT_OR_CONVERSION_DEGRADATION` (4) |
+
+## HTTP surface (as served, not as specced)
+
+Dumped from the FastAPI apps' OpenAPI. `/internal/*` routes require the
+`X-Margvia-Internal` token; everything else is the public PRD section 21 surface.
+Route-order gotcha: `/internal/actions/rollback` is declared before
+`/internal/actions/{tool_name}` — keep it that way.
+
+**commerce_api :8001** (`margvia_commerce.app`)
+
+```
+POST /v1/goals/compile            POST /v1/goals
+POST /v1/goals/{id}/activate      POST /v1/goals/{id}/pause
+POST /v1/goals/{id}/resume        POST /v1/goals/{id}/cancel
+GET  /v1/goals/current            GET  /v1/goals/{id}/costs
+GET  /v1/dashboard                GET  /v1/dashboard/sales
+GET  /v1/incidents                GET  /v1/incidents/{id}
+GET  /v1/incidents/{id}/trace     GET  /v1/detector-runs
+GET  /v1/actions/{id}             POST /v1/actions/{id}/rollback
+POST /v1/orders                   POST /v1/sessions
+POST /v1/checkouts                POST /v1/inventory/adjustments
+POST /v1/inventory/inbound        POST /v1/products/{id}/cost
+POST /v1/campaigns/{id}/metrics   GET  /v1/storefront
+GET  /v1/scenarios                GET  /v1/scenarios/runs/{run_id}
+POST /v1/scenarios/{id}/reset     POST /v1/scenarios/{id}/run
+POST /v1/scenarios/{id}/step      POST /v1/scenarios/{id}/pause
+POST /internal/actions/rollback   POST /internal/actions/{tool_name}
+POST /internal/plans/execute      GET  /healthz
+```
+
+**signal_worker :8002** (`margvia_signals.app`)
+
+```
+POST /internal/events/push        GET|POST /healthz
+```
+
+**agent_runtime :8003** (`margvia_agents.app`)
+
+```
+POST /internal/agent-runs         POST /internal/agent-runs/push
+POST /internal/compile            POST /internal/verifications/{id}/run
+GET  /healthz
+```
+
+## Stage message protocol
+
+`services/agent_runtime/margvia_agents/graph.py`. Every stage message carries three
+markers, which is how the fake backend (and any log reader) knows what it is looking at:
+
+- `MARGVIA_STAGE: <name>` — one of `ObjectiveCompiler`, `CommerceDirector`,
+  `ActionPlanner`, `RiskAuditor`, `VerifierSummary` (the five `StageSpec`s; the fake
+  LLM's `_STAGE_GENERATORS` must cover exactly this set).
+- `MARGVIA_CONTEXT_JSON:` — header of the structured stage context; instructions stay
+  constant, all variability lives in this block.
+- `MARGVIA_SCHEMA_REPAIR:` — header of the single repair retry after a schema-invalid
+  output; a second failure is `FAILED_SCHEMA` and no tools execute.
+
+## Model backends
+
+`margvia_agents.llm.factory.get_model`, switched by `MARGVIA_MODEL_BACKEND`:
+
+| Backend | What runs | Extra env |
+| --- | --- | --- |
+| `fake` (default) | `FakeGeminiLlm`, deterministic, must be 100% green | — |
+| `vertex` | Gemini on Vertex AI (the GCP-day switch) | `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GOOGLE_GENAI_USE_VERTEXAI=1` |
+| `litellm` | Any LiteLLM model via ADK's wrapper (dev convenience only — the submission runs on Vertex) | `MARGVIA_LITELLM_MODEL` (default `openai/gpt-5.6-luna`), `OPENAI_API_KEY` |
+
+`fake` and `vertex` never import `litellm`; local mode never imports `google.cloud`
+(both are lazily imported and test-enforced).

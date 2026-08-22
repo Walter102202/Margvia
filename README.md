@@ -176,6 +176,7 @@ uv run python scripts/new_worktree.py feat/<short-name>    # branch + worktree f
 
 - [Margvia_PRD_v2.0.md](Margvia_PRD_v2.0.md) — the authoritative spec; navigate it via [docs/prd-index.md](docs/prd-index.md)
 - [docs/architecture.md](docs/architecture.md) — topology, event flow, ADK graph, observability layers
+- [docs/reference.md](docs/reference.md) — one-page reference card: tools, policy rules, detectors, HTTP routes, name mappings
 - [docs/gcp-connection.md](docs/gcp-connection.md) — **the** "just connect GCP" runbook
 - [docs/demo-script.md](docs/demo-script.md) — four-minute video script
 - [docs/build-log.md](docs/build-log.md) — honest build log

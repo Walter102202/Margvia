@@ -100,7 +100,9 @@ Workspace member directories differ from their Python package/import names:
 
 ## Fan-out checklists
 
-`tests/test_registry_sync.py` guards these registries — run it first when adding a tool or
+`docs/reference.md` is the one-page lookup for what these registries contain (tools,
+policy rules, detectors, HTTP routes, name mappings). `tests/test_registry_sync.py`
+guards these registries — run it first when adding a tool or
 detector; it names the point you missed. The two SILENT points are the ones agents lose
 hours on: a tool absent from `_EFFECTS` simulates as a no-op, and a tool/stage the fake
 LLM doesn't know is simply never exercised locally.
