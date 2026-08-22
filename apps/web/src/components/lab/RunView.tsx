@@ -212,17 +212,6 @@ export default function RunView({ runId }: { runId: string }) {
       </header>
 
       <Section
-        title="Injected raw events"
-        meta={run ? `${run.injected_events.length} injected` : "…"}
-      >
-        {run ? (
-          <EventFeed injectedIds={run.injected_events} eventsById={data?.eventsById ?? {}} />
-        ) : (
-          <EmptyState>loading run…</EmptyState>
-        )}
-      </Section>
-
-      <Section
         title="Detector runs"
         meta={
           data
@@ -293,6 +282,19 @@ export default function RunView({ runId }: { runId: string }) {
           <VerificationsPanel verifications={data.verifications} />
         ) : (
           <EmptyState>aggregating incident traces…</EmptyState>
+        )}
+      </Section>
+
+      <Section
+        title="Injected raw events"
+        meta={run ? `${run.injected_events.length} injected` : "…"}
+        collapsible
+        defaultOpen={false}
+      >
+        {run ? (
+          <EventFeed injectedIds={run.injected_events} eventsById={data?.eventsById ?? {}} />
+        ) : (
+          <EmptyState>loading run…</EmptyState>
         )}
       </Section>
 

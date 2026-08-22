@@ -41,6 +41,15 @@ import type {
   ToolCallRequest,
   ToolCallResult,
 } from "./types";
+// Type-only import (no runtime cycle): the persisted DetectorRun doc shape
+// lives with the other trace-surfaced document shapes in lib/lab.
+import type { DetectorRunDoc } from "./lab";
+
+/** `GET /v1/detector-runs` response. */
+export interface DetectorRunList {
+  detector_runs: DetectorRunDoc[];
+  count: number;
+}
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001";
 
@@ -162,6 +171,18 @@ export const api = {
   },
   incident: (incidentId: string) =>
     get<Incident>(`/v1/incidents/${encodeURIComponent(incidentId)}`),
+  /**
+   * Live DetectorRun list — read companion to the incident trace so the Lab
+   * can show each detector sweep as it happens (every evaluation is
+   * persisted, even suppressed) instead of waiting for the first incident
+   * trace to surface the correlated history in bulk.
+   */
+  listDetectorRuns: (options: { limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (options.limit) params.set("limit", String(options.limit));
+    const query = params.toString();
+    return get<DetectorRunList>(`/v1/detector-runs${query ? `?${query}` : ""}`);
+  },
   incidentTrace: (incidentId: string) =>
     get<IncidentTrace>(`/v1/incidents/${encodeURIComponent(incidentId)}/trace`),
   action: (actionId: string) => get<ActionRecord>(`/v1/actions/${encodeURIComponent(actionId)}`),

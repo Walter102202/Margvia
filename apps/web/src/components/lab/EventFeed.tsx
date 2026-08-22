@@ -32,12 +32,21 @@ export default function EventFeed({
   const newestFirst = useMemo(() => [...injectedIds].reverse(), [injectedIds]);
   useFeedSlideIn(listRef, newestFirst.join("|"));
 
+  const pendingCount = injectedIds.filter((id) => !eventsById[id]).length;
+
   if (injectedIds.length === 0) {
     return <EmptyState>no events injected yet — run or step the scenario</EmptyState>;
   }
 
   return (
-    <ol ref={listRef} className="divide-y divide-line">
+    <>
+      {pendingCount > 0 && (
+        <p className="border-b border-line px-3 py-1.5 font-mono text-[10px] text-moss/70">
+          {pendingCount} payload{pendingCount === 1 ? "" : "s"} not yet visible — raw events
+          surface through incident traces once a detector evaluation references them
+        </p>
+      )}
+      <ol ref={listRef} className="divide-y divide-line">
       {newestFirst.map((eventId, index) => {
         const doc = eventsById[eventId];
         const sequence = injectedIds.length - index;
@@ -61,19 +70,15 @@ export default function EventFeed({
               )}
               {doc && <span className="font-mono text-[10px] text-moss/70">src {doc.source}</span>}
             </div>
-            <div className="mt-1 pl-11">
-              {doc ? (
+            {doc && (
+              <div className="mt-1 pl-11">
                 <JsonViewer value={doc} label="raw event payload" />
-              ) : (
-                <p className="font-mono text-[10px] text-moss/70">
-                  payload not yet visible: raw events surface through incident traces once a
-                  detector evaluation references them
-                </p>
-              )}
-            </div>
+              </div>
+            )}
           </li>
         );
       })}
-    </ol>
+      </ol>
+    </>
   );
 }

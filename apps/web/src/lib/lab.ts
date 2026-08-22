@@ -205,10 +205,19 @@ function byStringField<T extends Record<string, unknown>>(field: string, descend
 }
 
 /** Merge every incident trace into one deduplicated Lab view (pure function). */
-export function aggregateTraces(incidents: Incident[], traces: IncidentTrace[]): LabAggregate {
+export function aggregateTraces(
+  incidents: Incident[],
+  traces: IncidentTrace[],
+  liveDetectorRuns: DetectorRunDoc[] = [],
+): LabAggregate {
   const eventsById: Record<string, RawEventDoc> = {};
   const generatedEventIds = new Set<string>();
   const detectorRuns = new Map<string, DetectorRunDoc>();
+  // Live reads first so every sweep shows as it happens; trace-surfaced copies
+  // of the same run overwrite below (same doc, but tied to incident context).
+  for (const doc of liveDetectorRuns) {
+    if (doc.detector_run_id) detectorRuns.set(doc.detector_run_id, doc);
+  }
   const signals = new Map<string, SignalDoc>();
   const agentRuns = new Map<string, AgentRunDoc>();
   const modelCalls = new Map<string, ModelCallDoc>();
@@ -285,7 +294,10 @@ export function aggregateTraces(incidents: Incident[], traces: IncidentTrace[]):
 }
 
 async function fetchLabAggregate(): Promise<LabAggregate> {
-  const list = await api.listIncidents({ limit: 200 });
+  const [list, liveRuns] = await Promise.all([
+    api.listIncidents({ limit: 200 }),
+    api.listDetectorRuns({ limit: 200 }).catch(() => null),
+  ]);
   const traces = await Promise.all(
     list.incidents.map((incident) =>
       api.incidentTrace(incident.incident_id).catch(() => null),
@@ -294,6 +306,7 @@ async function fetchLabAggregate(): Promise<LabAggregate> {
   return aggregateTraces(
     list.incidents,
     traces.filter((trace): trace is IncidentTrace => trace !== null),
+    liveRuns?.detector_runs ?? [],
   );
 }
 

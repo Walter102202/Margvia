@@ -45,27 +45,53 @@ export function Section({
   id,
   title,
   meta,
+  collapsible = false,
+  defaultOpen = true,
   children,
 }: {
   id?: string;
   title: string;
   meta?: ReactNode;
+  /** Renders as a native <details> so the whole section can fold away. */
+  collapsible?: boolean;
+  /** Only read when collapsible; the meta counter stays visible while closed. */
+  defaultOpen?: boolean;
   children: ReactNode;
 }) {
+  const metaNode = meta !== undefined && (
+    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-moss">{meta}</span>
+  );
+  if (!collapsible) {
+    return (
+      <section id={id} className="rounded-md border border-line bg-paper">
+        <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line bg-linen/60 px-3 py-2">
+          <h2 className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-ink">
+            {title}
+          </h2>
+          {metaNode}
+        </header>
+        <div className="overflow-x-auto">{children}</div>
+      </section>
+    );
+  }
   return (
-    <section id={id} className="rounded-md border border-line bg-paper">
-      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line bg-linen/60 px-3 py-2">
-        <h2 className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-ink">
-          {title}
-        </h2>
-        {meta !== undefined && (
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-moss">
-            {meta}
+    <details id={id} open={defaultOpen} className="group rounded-md border border-line bg-paper">
+      <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-line bg-linen/60 px-3 py-2 group-open:border-b [&::-webkit-details-marker]:hidden">
+        <span className="flex items-baseline gap-2">
+          <span
+            aria-hidden="true"
+            className="font-mono text-[10px] text-moss motion-safe:transition-transform group-open:rotate-90"
+          >
+            ▸
           </span>
-        )}
-      </header>
+          <h2 className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-ink">
+            {title}
+          </h2>
+        </span>
+        {metaNode}
+      </summary>
       <div className="overflow-x-auto">{children}</div>
-    </section>
+    </details>
   );
 }
 
