@@ -528,15 +528,32 @@ class ScenarioEngine:
         return run
 
     async def get_run_events(self, run_id: str) -> list[dict] | None:
-        """Return the exact raw events injected by one run, in playback order."""
+        """Every raw event a run produced, ascending by business ``occurred_at``.
+
+        The run doc tracks only playback-injected event ids; sandbox palette
+        injections (PRD 23) never touch the run doc (its playback task patches
+        it concurrently), so this READ path additionally merges the store's
+        ``source == "sandbox"`` events to keep the run event log complete.
+        """
         run = await self.get_run(run_id)
         if run is None:
             return None
         events: list[dict] = []
+        seen: set[str] = set()
         for event_id in run.get("injected_events") or []:
             event = await self._store.get("events", str(event_id))
             if event is not None and event.get("store_id") == self._settings.store_id:
                 events.append(event)
+                seen.add(str(event_id))
+        # Single equality filter (GCP-compat: no composite index); the source
+        # check happens in Python over the store's own events.
+        for event in await self._store.query(
+            "events", [("store_id", "==", self._settings.store_id)]
+        ):
+            if event.get("source") == "sandbox" and str(event.get("event_id")) not in seen:
+                events.append(event)
+                seen.add(str(event.get("event_id")))
+        events.sort(key=lambda event: str(event.get("occurred_at") or ""))
         return events
 
     async def wait(self, run_id: str) -> None:

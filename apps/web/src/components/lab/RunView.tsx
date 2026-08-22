@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback } from "react";
 
 import {
+  useCausalFeed,
   useCurrentGoal,
   useDecisions,
   useOperatingSummary,
@@ -27,6 +28,7 @@ import type { ScenarioRun } from "@/lib/types";
 
 import BusinessClockStrip from "../BusinessClockStrip";
 import { ErrorState } from "../console/primitives";
+import CausalFeed from "./CausalFeed";
 import DetectorRunsTable from "./DetectorRunsTable";
 import EventFeed from "./EventFeed";
 import IncidentsPanel from "./IncidentsPanel";
@@ -56,6 +58,7 @@ export default function RunView({ runId }: { runId: string }) {
   const scenarioEvents = useScenarioEvents(runId);
   const { data: scenarioList } = useScenarios();
   const aggregate = useLabAggregate();
+  const causalFeed = useCausalFeed(runId);
   const decisions = useDecisions();
   const operatingSummary = useOperatingSummary();
   const { data: goal } = useCurrentGoal();
@@ -116,8 +119,14 @@ export default function RunView({ runId }: { runId: string }) {
     run && run.total_entries > 0
       ? Math.min(100, Math.round((run.current_index / run.total_entries) * 100))
       : 0;
+  // "Did not trigger" spans every non-emitting decision — NO_MATERIAL_CHANGE is
+  // by far the most common one, SUPPRESSED is the explicit gate.
   const suppressedCount =
-    data?.detectorRuns.filter((detectorRun) => detectorRun.decision === "SUPPRESSED").length ?? 0;
+    data?.detectorRuns.filter(
+      (detectorRun) =>
+        detectorRun.decision !== "TRIGGERED" &&
+        detectorRun.decision !== "UPDATED_EXISTING_INCIDENT",
+    ).length ?? 0;
   const technicalErrors = [
     controls.error ? `control: ${controls.error}` : null,
     aggregate.error ? `evidence: ${errorMessage(aggregate.error)}` : null,
@@ -228,7 +237,25 @@ export default function RunView({ runId }: { runId: string }) {
         </section>
       )}
 
-      {run && <PerturbationPalette runStatus={run.status} />}
+      {run && (
+        <PerturbationPalette
+          runStatus={run.status}
+          onInjected={() => {
+            // An injection lands as ordinary raw events: refresh the journal
+            // and the evidence aggregate right away so the reaction is visible.
+            void causalFeed.mutate();
+            void aggregate.mutate();
+          }}
+        />
+      )}
+
+      <CausalFeed
+        feed={causalFeed.data}
+        error={causalFeed.error}
+        runStatus={run?.status}
+        stories={runDecisions}
+        productNamesBySku={productNamesBySku}
+      />
 
       {controls.error && <ErrorNote message={businessErrorMessage(controls.error)} />}
       {aggregate.error && (
@@ -284,7 +311,7 @@ export default function RunView({ runId }: { runId: string }) {
 
           <Section
             title="Detector runs"
-            meta={data ? `${data.detectorRuns.length} evaluations · ${suppressedCount} suppressed` : "…"}
+            meta={data ? `${data.detectorRuns.length} evaluations · ${suppressedCount} did not trigger` : "…"}
           >
             {data ? (
               <DetectorRunsTable runs={data.detectorRuns} incidentByCorrelation={data.incidentByCorrelation} />

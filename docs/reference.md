@@ -104,6 +104,7 @@ POST /v1/inventory/inbound        POST /v1/products/{id}/cost
 POST /v1/campaigns/{id}/metrics   GET  /v1/storefront
 GET  /v1/scenarios                GET  /v1/scenarios/runs/{run_id}
 GET  /v1/scenarios/runs/{run_id}/events
+GET  /v1/scenarios/runs/{run_id}/causal-feed
 POST /v1/scenarios/{id}/reset     POST /v1/scenarios/{id}/run
 POST /v1/scenarios/{id}/step      POST /v1/scenarios/{id}/pause
 POST /v1/scenarios/{id}/continue
@@ -120,6 +121,19 @@ timeline → run status `extended` (see "The business clock" below).
 palette"): server-side recipes that synthesize raw commerce events through the
 ordinary ingestion path; the POST answers 409 unless the latest scenario run is
 `running` or `extended`.
+
+`GET /v1/scenarios/runs/{run_id}/causal-feed` is the run's operations journal
+(PRD 23 "The causal feed"): every persisted detector run grouped into causal
+cycles by `correlation_id`, material cycles (`TRIGGERED` /
+`UPDATED_EXISTING_INCIDENT`) told end to end — trigger event, detector runs,
+incident, actions, verification — and non-material cycles collapsed into one
+per-day quiet aggregate; the `daily_review_gate` outcome is pinned to the day
+it reviewed (the event's `payload.virtual_day`, not its midnight `occurred_at`).
+Sandbox-injected cycles are labeled merchant-caused. A pure read model over the
+audit collections (single-equality store queries, aggregated in memory) — the
+route that bypasses the 500-row cap of `/v1/detector-runs`. The sibling
+`/events` read additionally merges `source == "sandbox"` events into the
+playback log, since sandbox injections never touch the run doc.
 
 `POST /internal/reviews/daily-due` is Cloud Scheduler's daily-review entry
 point (PRD 9.3): it emits the `goal.daily_review_due` root event through the

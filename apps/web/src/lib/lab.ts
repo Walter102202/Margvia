@@ -44,6 +44,8 @@ export interface RawEventDoc {
   entity_ids: string[];
   occurred_at: string;
   source: string;
+  /** Present on sandbox-injected events: the recipe + intensity that caused them. */
+  source_context?: Record<string, unknown> | null;
   correlation_id: string;
   root_trigger_id: string;
   causation_ref: { artifact_type: string; artifact_id: string } | null;
@@ -252,7 +254,8 @@ export interface BusinessActivityOptions {
   detectorRuns?: DetectorRunDoc[];
 }
 
-function businessName(identifier: unknown, namesBySku: Record<string, string>): string {
+/** Merchant-facing product name: catalog name if known, else a humanized token. */
+export function businessName(identifier: unknown, namesBySku: Record<string, string>): string {
   const token = String(identifier ?? "");
   if (namesBySku[token]) return namesBySku[token];
   const words = token
@@ -262,7 +265,8 @@ function businessName(identifier: unknown, namesBySku: Record<string, string>): 
   return words.join(" ") || "the product";
 }
 
-function reasonPhrase(reason: unknown): string {
+/** "damaged_shipment" -> "after a damaged shipment"; generic reasons read as "because of …". */
+export function reasonPhrase(reason: unknown): string {
   const text = String(reason ?? "an inventory update").replaceAll("_", " ");
   if (text === "damaged shipment") return "after a damaged shipment";
   if (text === "warehouse recount") return "after a warehouse recount";

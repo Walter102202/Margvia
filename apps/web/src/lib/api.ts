@@ -52,6 +52,9 @@ import { isCompileError } from "./types";
 // Type-only import (no runtime cycle): the persisted DetectorRun doc shape
 // lives with the other trace-surfaced document shapes in lib/lab.
 import type { DetectorRunDoc, RawEventDoc } from "./lab";
+// Type-only import (no runtime cycle): the causal-feed wire shapes live with
+// their merchant view-model helpers in lib/causal-feed.
+import type { CausalFeed } from "./causal-feed";
 
 /** `GET /v1/detector-runs` response. */
 export interface DetectorRunList {
@@ -240,6 +243,9 @@ export const api = {
   scenarioRun: (runId: string) => get<ScenarioRun>(`/v1/scenarios/runs/${encodeURIComponent(runId)}`),
   scenarioRunEvents: (runId: string) =>
     get<ScenarioEventList>(`/v1/scenarios/runs/${encodeURIComponent(runId)}/events`),
+  /** Chronological operations journal: one causal cycle per correlation_id. */
+  causalFeed: (runId: string) =>
+    get<CausalFeed>(`/v1/scenarios/runs/${encodeURIComponent(runId)}/causal-feed`),
 
   // -- Sandbox palette (PRD 23): perturb a live scenario run -------------------
   sandboxPerturbations: () => get<PerturbationCatalog>("/v1/sandbox/perturbations"),
@@ -509,6 +515,17 @@ export function useScenarioEvents(
   return useSWR<ScenarioEventList, ApiError>(
     runId ? `scenarios/runs/${runId}/events` : null,
     () => api.scenarioRunEvents(runId as string),
+    live,
+  );
+}
+
+/** Live causal feed for one run — the Lab's operations journal (2s polling). */
+export function useCausalFeed(
+  runId: string | null | undefined,
+): SWRResponse<CausalFeed, ApiError> {
+  return useSWR<CausalFeed, ApiError>(
+    runId ? `scenarios/runs/${runId}/causal-feed` : null,
+    () => api.causalFeed(runId as string),
     live,
   );
 }

@@ -1821,6 +1821,23 @@ below materiality); `large` is unmistakable. The run page renders the palette be
 the run controls and disables it outside a live run with the same explanation the
 API's 409 carries.
 
+### The causal feed (deterministic operations journal)
+
+The run view tells the week as one chronological journal, and the server owns the
+read model behind it: `GET /v1/scenarios/runs/{run_id}/causal-feed` groups every
+persisted DetectorRun into causal cycles by `correlation_id` — the raw business
+event, what Margvia saw (observed value against threshold), the incident it opened,
+the change applied and the measured result — assembled entirely from the audit
+collections with no model call anywhere. Cycles where at least one detector decided
+`TRIGGERED` or `UPDATED_EXISTING_INCIDENT` appear in full; everything else collapses
+into one per-day quiet aggregate ("N events — Margvia evaluated all of them; nothing
+needed action") — evidence of continuous vigilance, never silence. Sandbox-injected
+cycles are labeled merchant-caused from the events' `source = "sandbox"` marker, and
+each day carries its `daily_review_gate` outcome pinned to the day it reviewed (the
+event's `virtual_day`, since the review fires on the next midnight boundary). The
+endpoint is a pure read on business time — it never writes anything, the scenario-run
+document included — and days bucket against the run's `virtual_start`.
+
 ### Individual scenarios
 
 1. Unexpected inventory reduction.

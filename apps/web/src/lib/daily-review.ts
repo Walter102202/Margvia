@@ -47,11 +47,22 @@ export function latestDailyReviewGate(
 }
 
 /**
+ * Minimal shape `dailyReviewOutcome` needs: the gate decision plus the run's
+ * raw `gate` mapping. `DetectorRunDoc` satisfies it structurally (via its index
+ * signature), and so does the causal feed's `daily_review` payload — both
+ * surfaces share this one wording table instead of duplicating the strings.
+ */
+export interface DailyReviewGateView {
+  decision: string;
+  [key: string]: unknown;
+}
+
+/**
  * Merchant wording for a gate decision; `null` (no gate run recorded yet)
  * reads as the review being in progress. Composed after an em dash, e.g.
  * "Daily review — on track, no changes needed."
  */
-export function dailyReviewOutcome(gate: DetectorRunDoc | null): string {
+export function dailyReviewOutcome(gate: DailyReviewGateView | null): string {
   if (gate === null) return "Margvia is checking in";
   if (gate.decision === "TRIGGERED") return "Margvia took a closer look";
   if (gate.decision === "SUPPRESSED") {

@@ -3,13 +3,16 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from margvia_platform.ports import Platform
 
-from ..deps import get_scenario_engine
+from ..deps import get_platform, get_scenario_engine
+from ..domain.causal_feed_service import assemble_causal_feed
 from ..domain.scenario_engine import ScenarioEngine, ScenarioError
 
 router = APIRouter(prefix="/v1/scenarios", tags=["scenario-lab"])
 
 Engine = Annotated[ScenarioEngine, Depends(get_scenario_engine)]
+PlatformDep = Annotated[Platform, Depends(get_platform)]
 
 
 def _http(exc: ScenarioError) -> HTTPException:
@@ -89,3 +92,14 @@ async def get_scenario_run_events(run_id: str, engine: Engine) -> dict:
     if events is None:
         raise HTTPException(status_code=404, detail=f"scenario run {run_id!r} does not exist")
     return {"events": events, "count": len(events)}
+
+
+@router.get("/runs/{run_id}/causal-feed")
+async def get_scenario_run_causal_feed(
+    run_id: str, engine: Engine, platform: PlatformDep
+) -> dict:
+    """The run's operations journal: causal cycles grouped by correlation_id (PRD 23)."""
+    run = await engine.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"scenario run {run_id!r} does not exist")
+    return await assemble_causal_feed(platform, run)
