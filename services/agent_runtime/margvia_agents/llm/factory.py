@@ -24,11 +24,29 @@ def get_model(settings: Settings) -> BaseLlm | str:
         return FakeGeminiLlm()
     if settings.model_backend == "litellm":
         if not os.environ.get("OPENAI_API_KEY"):
-            raise RuntimeError(
-                "MARGVIA_MODEL_BACKEND=litellm requires OPENAI_API_KEY in the environment"
-            )
+            # The key conventionally lives in .env (never committed), but LiteLLM
+            # reads only the process environment — bridge exactly this one key
+            # (same cwd convention as Settings' env_file=".env"). Loading the whole
+            # file would let .env shadow real environment variables process-wide.
+            from dotenv import dotenv_values
+
+            key = dotenv_values(".env").get("OPENAI_API_KEY")
+            if key:
+                os.environ["OPENAI_API_KEY"] = key
+            else:
+                raise RuntimeError(
+                    "MARGVIA_MODEL_BACKEND=litellm requires OPENAI_API_KEY "
+                    "(environment or .env)"
+                )
         # Lazy: fake/vertex must never import litellm (mirrors the google.cloud rule).
         from .litellm_openai import MargviaLiteLlm
 
-        return MargviaLiteLlm(model=settings.litellm_model)
+        # OpenAI reasoning models reject temperature!=1 (400). drop_params strips
+        # registry-known unsupported params, but litellm's registry does not know
+        # post-release ids, so temperature is dropped explicitly on top.
+        return MargviaLiteLlm(
+            model=settings.litellm_model,
+            drop_params=True,
+            additional_drop_params=["temperature"],
+        )
     return PRIMARY_MODEL

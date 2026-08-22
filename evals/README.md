@@ -46,8 +46,8 @@ The runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself.
 `--backend litellm` selects `MargviaLiteLlm` (ADK's LiteLLM wrapper shipping
 each stage schema as non-strict `json_schema`) through the same factory seam.
 It requires `OPENAI_API_KEY` in the environment; the model id comes from
-`MARGVIA_LITELLM_MODEL` (default `openai/gpt-5.6-luna-max`) — validate it
-against `GET https://api.openai.com/v1/models` before a run.
+`MARGVIA_LITELLM_MODEL` (default `openai/gpt-5.6-luna`, validated against
+`GET /v1/models` on 2026-08-22) — re-validate there before trying a new id.
 
 Notes for the real-model (vertex or litellm) runs:
 

@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     model_backend: Literal["fake", "vertex", "litellm"] = "fake"
     # LiteLLM model id, used only when model_backend == "litellm"; the OpenAI key
     # is read by LiteLLM itself from OPENAI_API_KEY, never through Margvia code.
-    litellm_model: str = "openai/gpt-5.6-luna-max"
+    litellm_model: str = "openai/gpt-5.6-luna"
     telemetry: Literal["off", "console", "otlp", "gcp"] = "off"
     time_scale: float = 1.0  # >1 accelerates delays (Scenario Lab)
     store_id: str = "demo_store"
@@ -43,7 +43,9 @@ class Settings(BaseSettings):
     tasks_service_account_email: str | None = None
     internal_token: str = "local-dev-token"  # demo-only signed token, local mode (PRD §21)
     full_content_capture: bool = False  # PRD §24.8; may only be true when mode == "local"
-    model_config = SettingsConfigDict(env_prefix="MARGVIA_", env_file=".env")
+    # extra="ignore": the .env also carries secrets for other tools (e.g.
+    # OPENAI_API_KEY, read by LiteLLM itself) that must not break Settings.
+    model_config = SettingsConfigDict(env_prefix="MARGVIA_", env_file=".env", extra="ignore")
 
     @model_validator(mode="after")
     def _forbid_full_capture_outside_local(self) -> "Settings":

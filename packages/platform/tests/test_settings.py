@@ -12,7 +12,7 @@ def test_defaults_are_local_first():
     assert settings.bus == "local"
     assert settings.tasks == "local"
     assert settings.model_backend == "fake"
-    assert settings.litellm_model == "openai/gpt-5.6-luna-max"
+    assert settings.litellm_model == "openai/gpt-5.6-luna"
     assert settings.telemetry == "off"
     assert settings.time_scale == 1.0
     assert settings.store_id == "demo_store"
@@ -62,6 +62,15 @@ def test_litellm_backend_literal_and_model_override(monkeypatch):
     settings = Settings(_env_file=None)
     assert settings.model_backend == "litellm"
     assert settings.litellm_model == "openai/gpt-4.1-mini"
+
+
+def test_env_file_with_foreign_keys_is_tolerated(tmp_path):
+    """Secrets for other tools (e.g. OPENAI_API_KEY for the litellm backend)
+    live in the same .env; Settings must ignore them, not reject the file."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("OPENAI_API_KEY=sk-test-not-a-real-key\nMARGVIA_STORE_ID=env_store\n")
+    settings = Settings(_env_file=str(env_file))
+    assert settings.store_id == "env_store"
 
 
 def test_unprefixed_env_vars_are_ignored(monkeypatch):
