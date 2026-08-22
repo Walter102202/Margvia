@@ -27,10 +27,11 @@ simulation Monte-Carlo seed) is derived from the `case_id`, and the
 
 ## Backends
 
-| Backend  | Model                              | Use                                             |
-| -------- | ---------------------------------- | ----------------------------------------------- |
-| `fake`   | `FakeGeminiLlm` (deterministic)    | Default. Must be fully green (CI smoke test).   |
-| `vertex` | `gemini-3.7-flash` via Vertex AI   | GCP-day switch: first real-model eval run.      |
+| Backend   | Model                              | Use                                             |
+| --------- | ---------------------------------- | ----------------------------------------------- |
+| `fake`    | `FakeGeminiLlm` (deterministic)    | Default. Must be fully green (CI smoke test).   |
+| `vertex`  | `gemini-3.7-flash` via Vertex AI   | GCP-day switch: first real-model eval run.      |
+| `litellm` | OpenAI via ADK's LiteLLM wrapper   | Real-model runs locally, no GCP dependency.     |
 
 `--backend vertex` selects the primary model string through the production
 `margvia_agents.llm.factory.get_model` seam (the locked contract: switching is
@@ -40,17 +41,24 @@ pure configuration, the ADK graph is identical). It requires:
 - `GOOGLE_CLOUD_PROJECT=<project id>` in the environment;
 - optional `GOOGLE_CLOUD_LOCATION` (defaults to `us-central1`).
 
-The runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself. Notes for the vertex
-run:
+The runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself.
+
+`--backend litellm` selects `MargviaLiteLlm` (ADK's LiteLLM wrapper shipping
+each stage schema as non-strict `json_schema`) through the same factory seam.
+It requires `OPENAI_API_KEY` in the environment; the model id comes from
+`MARGVIA_LITELLM_MODEL` (default `openai/gpt-5.6-luna-max`) — validate it
+against `GET https://api.openai.com/v1/models` before a run.
+
+Notes for the real-model (vertex or litellm) runs:
 
 - `policy_compliance` is model-free (the deterministic PRD §16.3 gate is pure
-  code — "the LLM proposes; code controls"), so it behaves identically on both
-  backends.
+  code — "the LLM proposes; code controls"), so it behaves identically on every
+  backend.
 - `diagnosis`, `planning` and `tool_trajectories` invoke the live model. The
   expected values were pinned against the deterministic backend; a live model
   may phrase or choose differently, so score these suites against the PRD §27
   target ("at least 90% correct tool trajectory across curated eval cases")
-  rather than expecting 100% on the first vertex run.
+  rather than expecting 100% on the first real-model run.
 
 ## Suites
 

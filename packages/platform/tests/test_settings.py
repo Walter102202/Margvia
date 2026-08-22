@@ -12,6 +12,7 @@ def test_defaults_are_local_first():
     assert settings.bus == "local"
     assert settings.tasks == "local"
     assert settings.model_backend == "fake"
+    assert settings.litellm_model == "openai/gpt-5.6-luna-max"
     assert settings.telemetry == "off"
     assert settings.time_scale == 1.0
     assert settings.store_id == "demo_store"
@@ -53,6 +54,14 @@ def test_env_prefix_margvia_overrides(monkeypatch):
     assert settings.tasks_service_account_email == (
         "margvia-agent-runtime@margvia-demo.iam.gserviceaccount.com"
     )
+
+
+def test_litellm_backend_literal_and_model_override(monkeypatch):
+    monkeypatch.setenv("MARGVIA_MODEL_BACKEND", "litellm")
+    monkeypatch.setenv("MARGVIA_LITELLM_MODEL", "openai/gpt-4.1-mini")
+    settings = Settings(_env_file=None)
+    assert settings.model_backend == "litellm"
+    assert settings.litellm_model == "openai/gpt-4.1-mini"
 
 
 def test_unprefixed_env_vars_are_ignored(monkeypatch):

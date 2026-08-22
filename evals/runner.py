@@ -24,12 +24,13 @@ Suites (>= 6 cases each, ``evals/<suite>/cases/*.json``):
 
 Usage::
 
-    uv run python evals/runner.py [--suite SUITE] [--backend fake|vertex]
+    uv run python evals/runner.py [--suite SUITE] [--backend fake|vertex|litellm]
 
 ``--backend fake`` (default) uses the deterministic FakeGeminiLlm and must be
 fully green. ``--backend vertex`` is the GCP-day switch: the same suites run
-against ``gemini-3.7-flash`` on Vertex AI (see evals/README.md for the
-required environment). The PASS/FAIL table prints to stdout and the JSON
+against ``gemini-3.7-flash`` on Vertex AI. ``--backend litellm`` runs them
+against an OpenAI model through ADK's LiteLLM wrapper (``MARGVIA_LITELLM_MODEL``,
+requires ``OPENAI_API_KEY``); see evals/README.md for the required environment. The PASS/FAIL table prints to stdout and the JSON
 report is written to ``evals/out/report.json``. Exit code 0 iff every executed
 case passed.
 """
@@ -797,9 +798,14 @@ def load_cases(suite: str) -> list[dict[str, Any]]:
 
 
 def build_model(backend: str) -> Any:
-    """Model per the locked contract: FakeGeminiLlm locally, gemini-3.7-flash on Vertex."""
+    """Model per the locked contract: the same factory seam every backend uses."""
     from margvia_agents.llm.factory import get_model
 
+    if backend == "litellm" and not os.environ.get("OPENAI_API_KEY"):
+        raise SystemExit(
+            "--backend litellm requires OPENAI_API_KEY in the environment; "
+            "see evals/README.md."
+        )
     if backend == "vertex":
         os.environ.setdefault("GOOGLE_GENAI_USE_VERTEXAI", "1")
         os.environ.setdefault(
@@ -893,9 +899,12 @@ async def main_async(argv: list[str] | None = None) -> int:
     parser.add_argument("--suite", choices=SUITES, default=None, help="Run one suite (default: all).")
     parser.add_argument(
         "--backend",
-        choices=("fake", "vertex"),
+        choices=("fake", "vertex", "litellm"),
         default="fake",
-        help="Model backend: deterministic FakeGeminiLlm (default) or Vertex AI gemini-3.7-flash.",
+        help=(
+            "Model backend: deterministic FakeGeminiLlm (default), Vertex AI "
+            "gemini-3.7-flash, or an OpenAI model via LiteLLM (MARGVIA_LITELLM_MODEL)."
+        ),
     )
     parser.add_argument(
         "--report",
