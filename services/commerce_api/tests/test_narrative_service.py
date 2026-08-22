@@ -1,5 +1,6 @@
 """Deterministic merchant narratives projected from persisted incident artifacts."""
 
+from datetime import datetime
 from importlib import import_module
 from importlib.util import find_spec
 
@@ -453,8 +454,8 @@ async def test_failed_actions_do_not_offer_storefront_proof(platform):
         ("ROLLING_BACK", "Change reversed"),
         ("ROLLED_BACK", "Change reversed"),
         ("RESOLVED", "Resolved"),
-        ("POLICY_BLOCKED", "Watching"),
-        ("FAILED", "Watching"),
+        ("POLICY_BLOCKED", "Blocked — needs your review"),
+        ("FAILED", "Attempt failed — needs you"),
     ],
 )
 def test_merchant_status_hides_internal_lifecycle(internal: str, visible: str):
@@ -472,6 +473,51 @@ async def test_pending_verification_names_the_next_check(platform):
     assert story["status"] == "Measuring results"
     assert story["outcome"] is None
     assert story["next_check"] == "Results will be evaluated Aug 25 at 4:00 PM."
+
+
+async def test_prose_moments_prefer_business_time(platform):
+    goal = await _seed_inventory_story(platform, status="MONITORING")
+    await platform.store.patch(
+        "verifications",
+        "ver_story",
+        {"business_scheduled_for": "2026-08-26T09:00:00+00:00"},
+    )
+    await platform.store.patch(
+        "actions",
+        "act_story",
+        {"business_started_at": "2026-08-25T11:30:00+00:00"},
+    )
+
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+
+    assert story is not None
+    assert story["next_check"] == "Results will be evaluated Aug 26 at 9:00 AM."
+    assert story["actions"][0]["started_at"] == "2026-08-25T11:30:00+00:00"
+
+
+async def test_latest_verification_is_chosen_on_business_time(platform):
+    goal = await _seed_inventory_story(platform, status="RESOLVED")
+    original = await platform.store.get("verifications", "ver_story")
+    assert original is not None
+    # Older on the real clock, newer on the business clock: business time wins.
+    await platform.store.put(
+        "verifications",
+        "ver_story_late",
+        {
+            **original,
+            "verification_run_id": "ver_story_late",
+            "evaluated_at": "2026-08-25T12:00:00+00:00",
+            "business_evaluated_at": "2026-08-27T10:00:00+00:00",
+            "observed_value": 0.2,
+        },
+    )
+
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+
+    assert story is not None
+    assert story["outcome"] == (
+        "Stockout risk decreased from 80% to 20%. The change met its target."
+    )
 
 
 async def test_harmful_verification_explains_the_reversal(platform):
@@ -501,6 +547,10 @@ async def test_harmful_verification_explains_the_reversal(platform):
     )
 
 
+def _story_row(story_id: str, headline: str, status: str) -> dict:
+    return {"story_id": story_id, "headline": headline, "status": status}
+
+
 def test_operating_summary_handles_no_goal_empty_work_and_many_stories():
     service = _service()
     generated_at = "2026-08-25T12:00:00+00:00"
@@ -518,12 +568,7 @@ def test_operating_summary_handles_no_goal_empty_work_and_many_stories():
     )
 
     stories = [
-        {
-            "story_id": f"story_{index}",
-            "headline": headline,
-            "status": status,
-            "goal_relevance": {"relationship": "direct" if index == 0 else "indirect"},
-        }
+        _story_row(f"story_{index}", headline, status)
         for index, (headline, status) in enumerate(
             [
                 ("Hair Oil may sell out before the goal ends", "Taking action"),
@@ -538,8 +583,170 @@ def test_operating_summary_handles_no_goal_empty_work_and_many_stories():
     assert many["active_story_count"] == 5
     assert many["primary_story_id"] == "story_4"
     assert many["sentence"] == (
-        "Your revenue goal is at risk. Margvia is handling five situations, led by "
-        "projected margin being below the goal minimum."
+        "Your revenue goal is at risk. Margvia is handling five situations; the most "
+        "pressing: projected margin is below the goal minimum."
+    )
+
+
+def test_operating_summary_preserves_product_names_and_joins_grammatically():
+    service = _service()
+    goal = make_contract(goal_id=GOAL_ID, status="active")
+
+    summary = service.compose_operating_summary(
+        goal,
+        [
+            _story_row(
+                "story_oil",
+                "Silk Finish Hair Oil may sell out before the goal ends",
+                "Taking action",
+            ),
+            _story_row("story_vip", "Skin Ritual VIP Preview is losing money", "Measuring results"),
+        ],
+        generated_at="2026-08-25T12:00:00+00:00",
+    )
+
+    assert summary["sentence"] == (
+        "Your revenue goal is on track; Margvia is handling two situations: "
+        "Silk Finish Hair Oil may sell out before the goal ends, and "
+        "Skin Ritual VIP Preview is losing money."
+    )
+    assert " being " not in summary["sentence"]
+
+
+def test_operating_summary_never_presents_terminal_stories_as_handled():
+    service = _service()
+    goal = make_contract(goal_id=GOAL_ID, status="active")
+
+    summary = service.compose_operating_summary(
+        goal,
+        [
+            _story_row(
+                "story_blocked",
+                "Silk Finish Hair Oil may sell out before the goal ends",
+                "Blocked — needs your review",
+            ),
+            _story_row(
+                "story_failed",
+                "Skin Ritual VIP Preview is losing money",
+                "Attempt failed — needs you",
+            ),
+            _story_row("story_done", "Fewer visitors are completing a purchase", "Resolved"),
+        ],
+        generated_at="2026-08-25T12:00:00+00:00",
+    )
+
+    assert summary["active_story_count"] == 0
+    assert "is handling" not in summary["sentence"]
+    assert summary["goal_health"] == "at_risk"
+    assert summary["sentence"] == (
+        "Your revenue goal is at risk. Two situations need your review: "
+        "Silk Finish Hair Oil may sell out before the goal ends, and "
+        "Skin Ritual VIP Preview is losing money."
+    )
+    assert summary["primary_story_id"] == "story_blocked"
+    assert summary["evidence_refs"] == ["story_blocked", "story_failed"]
+
+
+def test_operating_summary_mentions_blocked_work_next_to_live_work():
+    service = _service()
+    goal = make_contract(goal_id=GOAL_ID, status="active")
+
+    summary = service.compose_operating_summary(
+        goal,
+        [
+            _story_row("story_live", "More customers are abandoning checkout", "Taking action"),
+            _story_row(
+                "story_blocked",
+                "Skin Ritual VIP Preview is losing money",
+                "Blocked — needs your review",
+            ),
+        ],
+        generated_at="2026-08-25T12:00:00+00:00",
+    )
+
+    assert summary["active_story_count"] == 1
+    assert summary["primary_story_id"] == "story_live"
+    assert summary["sentence"] == (
+        "Your revenue goal is at risk; Margvia is handling one situation: "
+        "More customers are abandoning checkout. "
+        "One situation needs your review: Skin Ritual VIP Preview is losing money."
+    )
+
+
+def test_operating_summary_switches_to_week_complete_wording():
+    service = _service()
+    generated_at = "2026-08-29T12:00:00+00:00"
+    goal = make_contract(
+        goal_id=GOAL_ID,
+        status="active",
+        horizon={
+            "start_at": "2026-08-20T00:00:00+00:00",
+            "end_at": "2026-08-27T00:00:00+00:00",
+            "timezone": "UTC",
+        },
+    )
+    after_week = datetime.fromisoformat("2026-08-29T12:00:00+00:00")
+
+    all_closed = service.compose_operating_summary(
+        goal,
+        [_story_row("story_done", "Fewer visitors are completing a purchase", "Resolved")],
+        generated_at=generated_at,
+        business_now=after_week,
+    )
+    assert all_closed["sentence"] == (
+        "Your goal week is complete. Every situation Margvia handled is closed."
+    )
+    assert all_closed["active_story_count"] == 0
+
+    needs_review = service.compose_operating_summary(
+        goal,
+        [
+            _story_row(
+                "story_blocked",
+                "Silk Finish Hair Oil may sell out before the goal ends",
+                "Blocked — needs your review",
+            ),
+            _story_row(
+                "story_failed",
+                "Skin Ritual VIP Preview is losing money",
+                "Attempt failed — needs you",
+            ),
+        ],
+        generated_at=generated_at,
+        business_now=after_week,
+    )
+    assert needs_review["sentence"] == (
+        "Your goal week is complete. Two situations still need your review: "
+        "Silk Finish Hair Oil may sell out before the goal ends, and "
+        "Skin Ritual VIP Preview is losing money."
+    )
+    assert "is handling" not in needs_review["sentence"]
+
+    quiet_week = service.compose_operating_summary(
+        goal, [], generated_at=generated_at, business_now=after_week
+    )
+    assert quiet_week["sentence"] == (
+        "Your goal week is complete. No business situation required action during the week."
+    )
+
+    still_measuring = service.compose_operating_summary(
+        goal,
+        [_story_row("story_watch", "More customers are abandoning checkout", "Measuring results")],
+        generated_at=generated_at,
+        business_now=after_week,
+    )
+    assert still_measuring["sentence"] == (
+        "Your goal week is complete. Margvia is still watching one open situation."
+    )
+
+    before_week_end = service.compose_operating_summary(
+        goal,
+        [_story_row("story_live", "More customers are abandoning checkout", "Taking action")],
+        generated_at=generated_at,
+        business_now=datetime.fromisoformat("2026-08-25T12:00:00+00:00"),
+    )
+    assert before_week_end["sentence"].startswith(
+        "Your revenue goal is on track; Margvia is handling one situation:"
     )
 
 

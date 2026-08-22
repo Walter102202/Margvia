@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach } from "vitest";
 import { describe, test } from "vitest";
 
 import {
   aggregateBusinessActivity,
   businessErrorMessage,
-  businessStage,
+  storyStage,
   type LabAggregate,
   type RawEventDoc,
 } from "@/lib/lab";
@@ -69,41 +69,46 @@ function aggregate(patch: Partial<LabAggregate> = {}): LabAggregate {
   };
 }
 
-describe("live business stage", () => {
-  test("advances only when authoritative artifacts exist", () => {
-    assert.equal(businessStage(run, aggregate(), []), "Business activity");
+describe("per-story stage", () => {
+  const ownStory = { decision_id: "inc_1" } as BusinessStory;
+
+  test("advances only on the story's own persisted artifacts", () => {
+    assert.equal(storyStage(ownStory, aggregate()), "Situation found");
     assert.equal(
-      businessStage(run, aggregate({ signals: [{ signal_id: "sig_1" }] as never }), []),
-      "Situation found",
-    );
-    assert.equal(
-      businessStage(
-        run,
-        aggregate({ agentRuns: [{ selected_plan_id: "plan_1" }] as never }),
-        [],
+      storyStage(
+        ownStory,
+        aggregate({
+          agentRuns: [{ incident_id: "inc_1", selected_plan_id: "plan_1" }] as never,
+        }),
       ),
       "Decision made",
     );
     assert.equal(
-      businessStage(
-        run,
-        aggregate({ actions: [{ status: "SUCCESS" }] as never }),
-        [],
+      storyStage(
+        ownStory,
+        aggregate({ actions: [{ incident_id: "inc_1", status: "SUCCESS" }] as never }),
       ),
       "Change live",
     );
     assert.equal(
-      businessStage(
-        run,
-        aggregate({ verifications: [{ outcome: "SUCCESS" }] as never }),
-        [],
+      storyStage(
+        ownStory,
+        aggregate({
+          verifications: [{ incident_id: "inc_1", outcome: "SUCCESS" }] as never,
+        }),
       ),
       "Result measured",
     );
-    assert.equal(
-      businessStage(run, aggregate(), [{ decision_id: "inc_1" }] as BusinessStory[]),
-      "Situation found",
-    );
+  });
+
+  test("another incident's progress never advances this story", () => {
+    const otherIncidentProgress = aggregate({
+      agentRuns: [{ incident_id: "inc_2", selected_plan_id: "plan_2" }] as never,
+      actions: [{ incident_id: "inc_2", status: "SUCCESS" }] as never,
+      verifications: [{ incident_id: "inc_2", outcome: "SUCCESS" }] as never,
+    });
+
+    assert.equal(storyStage(ownStory, otherIncidentProgress), "Situation found");
   });
 });
 
@@ -377,6 +382,71 @@ test("shows up to three selectable stories and links to the rest", async () => {
   );
   assert.ok(
     screen.getByText("Gross margin is slipping below the goal's minimum — what happened."),
+  );
+});
+
+test("the stage rail is scoped and labeled to the selected story", async () => {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  const user = userEvent.setup();
+  render(
+    <RunStory
+      run={{ ...run, injected_events: [], virtual_start: "2026-08-22T00:00:00Z" }}
+      aggregate={aggregate({
+        actions: [{ incident_id: "inc_1", status: "SUCCESS" }] as never,
+      })}
+      decisions={[
+        story("inc_1", "Hair Oil may sell out before the goal ends"),
+        story("inc_2", "Gross margin is slipping below the goal's minimum"),
+      ]}
+      goalSource="Increase revenue while protecting margin."
+      productNamesBySku={{}}
+    />,
+  );
+
+  const rail = screen.getByRole("navigation", {
+    name: "Progress of “Hair Oil may sell out before the goal ends”",
+  });
+  assert.equal(
+    within(rail).getByText("Change live").closest("li")?.getAttribute("aria-current"),
+    "step",
+    "the selected story's own successful action puts it at Change live",
+  );
+
+  await user.click(
+    screen.getByRole("button", { name: /Gross margin is slipping below the goal's minimum/ }),
+  );
+  const otherRail = screen.getByRole("navigation", {
+    name: "Progress of “Gross margin is slipping below the goal's minimum”",
+  });
+  assert.equal(
+    within(otherRail).getByText("Situation found").closest("li")?.getAttribute("aria-current"),
+    "step",
+    "the other story's chain has only reached Situation found",
+  );
+});
+
+test("the running sentence reports in-flight situations, never a global stage", () => {
+  render(
+    <RunStory
+      run={{ ...run, injected_events: [], virtual_start: "2026-08-22T00:00:00Z" }}
+      aggregate={aggregate()}
+      decisions={[
+        story("inc_1", "Hair Oil may sell out before the goal ends"),
+        {
+          ...story("inc_2", "The VIP campaign change was blocked"),
+          status: "Blocked — needs your review",
+        },
+      ]}
+      goalSource="Increase revenue while protecting margin."
+      productNamesBySku={{}}
+    />,
+  );
+
+  assert.ok(
+    screen.getByText(
+      "The scenario is running. Margvia is watching your business — 1 situation in flight; " +
+        "“Hair Oil may sell out before the goal ends” has reached “Situation found”.",
+    ),
   );
 });
 

@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 
 import { describe, test } from "vitest";
 
-import { goalRelationLabel, merchantStatusTone } from "./narrative";
+import {
+  goalRelationLabel,
+  isStoryInFlight,
+  merchantStatusTone,
+  storyNeedsReview,
+} from "./narrative";
 
 describe("merchant narrative labels", () => {
   test("explains direct and indirect goal relationships without internal paths", () => {
@@ -34,5 +39,27 @@ describe("merchant narrative labels", () => {
     assert.match(merchantStatusTone("Taking action"), /brass/);
     assert.match(merchantStatusTone("Resolved"), /moss/);
     assert.match(merchantStatusTone("Change reversed"), /8a3b2e/);
+    assert.match(merchantStatusTone("Blocked — needs your review"), /8a3b2e/);
+    assert.match(merchantStatusTone("Attempt failed — needs you"), /8a3b2e/);
+  });
+
+  test("terminal stories are settled, live work stays in flight", () => {
+    assert.ok(isStoryInFlight("Evaluating options"));
+    assert.ok(isStoryInFlight("Taking action"));
+    assert.ok(isStoryInFlight("Measuring results"));
+    assert.ok(isStoryInFlight("Adjusting strategy"));
+    assert.ok(isStoryInFlight("Watching"));
+    assert.ok(!isStoryInFlight("Resolved"));
+    assert.ok(!isStoryInFlight("Change reversed"));
+    assert.ok(!isStoryInFlight("Blocked — needs your review"));
+    assert.ok(!isStoryInFlight("Attempt failed — needs you"));
+  });
+
+  test("only blocked and failed outcomes wait on the merchant", () => {
+    assert.ok(storyNeedsReview("Blocked — needs your review"));
+    assert.ok(storyNeedsReview("Attempt failed — needs you"));
+    assert.ok(!storyNeedsReview("Resolved"));
+    assert.ok(!storyNeedsReview("Change reversed"));
+    assert.ok(!storyNeedsReview("Taking action"));
   });
 });

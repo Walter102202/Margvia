@@ -89,7 +89,7 @@ Screen: repo README + architecture diagram, then the Margvia wordmark with the h
 
 - [ ] Problem + value proposition stated (§32)
 - [ ] Goal typed in natural language → compiled contract → activation (last human touch)
-- [ ] Unedited execution: Business activity → Situation found → Decision made → Change live → Result measured
+- [ ] Unedited execution of one story's chain: Activity detected → Situation found → Decision made → Change live → Result measured
 - [ ] One complete decision story: what happened → why it matters → decision → change → result
 - [ ] Storefront proof link after a successful visible change
 - [ ] Technical details expanded after the merchant story, including one suppressed detector evaluation

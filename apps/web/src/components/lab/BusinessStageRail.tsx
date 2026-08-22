@@ -1,10 +1,27 @@
 import { BUSINESS_STAGES } from "@/lib/lab";
 import type { BusinessStage } from "@/lib/lab";
 
-export default function BusinessStageRail({ current }: { current: BusinessStage }) {
+/**
+ * Progress rail for ONE story's causal chain. Never renders store-wide
+ * progress: incidents run concurrently, so each story reports its own stage.
+ */
+export default function BusinessStageRail({
+  current,
+  headline,
+}: {
+  current: BusinessStage;
+  headline: string;
+}) {
   const currentIndex = BUSINESS_STAGES.indexOf(current);
   return (
-    <nav aria-label="Scenario progress" className="rounded-md border border-line bg-linen p-3">
+    <nav
+      aria-label={`Progress of “${headline}”`}
+      className="rounded-md border border-line bg-linen p-3"
+    >
+      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-moss">
+        Story progress
+      </p>
+      <p className="mt-1 mb-2 text-sm font-medium leading-snug text-ink">{headline}</p>
       <ol className="grid gap-2 sm:grid-cols-5">
         {BUSINESS_STAGES.map((stage, index) => {
           const completed = index < currentIndex;

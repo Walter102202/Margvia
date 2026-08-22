@@ -103,9 +103,11 @@ export default function RunView({ runId }: { runId: string }) {
         },
       }
     : undefined;
-  const incidentIds = new Set(data?.incidents.map((incident) => incident.incident_id) ?? []);
-  const runDecisions =
-    decisions.data?.decisions.filter((decision) => incidentIds.has(decision.decision_id)) ?? [];
+  // Decisions are store-wide by construction: preparing a scenario clears the
+  // entire store (PRD section 23 reset semantics), so every incident — and
+  // therefore every decision — belongs to the current run. No per-run filter
+  // exists in the data, and pretending to scope here would be a no-op.
+  const runDecisions = decisions.data?.decisions ?? [];
   const productNamesBySku = Object.fromEntries(
     storefront.data?.products.map((product) => [product.sku, product.name]) ?? [],
   );

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, test, vi } from "vitest";
 
@@ -274,6 +274,20 @@ describe("Merchant overview", () => {
         headline: "A resolved situation stays out of the handling list",
         opened_at: "2026-08-22T00:10:00+00:00",
       },
+      {
+        decision_id: "inc_6",
+        story_id: "inc_6",
+        status: "Blocked — needs your review",
+        headline: "A blocked change waits for the merchant",
+        opened_at: "2026-08-22T00:11:00+00:00",
+      },
+      {
+        decision_id: "inc_7",
+        story_id: "inc_7",
+        status: "Attempt failed — needs you",
+        headline: "A failed attempt waits for the merchant",
+        opened_at: "2026-08-22T00:12:00+00:00",
+      },
     ];
     render(<ConsoleDashboard />);
 
@@ -282,7 +296,19 @@ describe("Merchant overview", () => {
     assert.ok(screen.getByRole("link", { name: /campaign is losing money/ }));
     assert.equal(screen.queryByRole("link", { name: /Checkout abandonment/ }), null);
     assert.equal(screen.queryByText(/resolved situation stays out/), null);
-    assert.ok(screen.getByText("4 active situations, ordered by business priority."));
+
+    // Terminal blocked/failed work is never counted or listed as "handled" —
+    // it moves to the explicit review block instead.
+    const handled = screen
+      .getByText("4 active situations, ordered by business priority.")
+      .closest("div");
+    assert.ok(handled);
+    assert.equal(within(handled).queryByRole("link", { name: /waits for the merchant/ }), null);
+
+    const review = screen.getByText("Waiting on your review").closest("div");
+    assert.ok(review);
+    assert.ok(within(review).getByRole("link", { name: /A blocked change waits for the merchant/ }));
+    assert.ok(within(review).getByRole("link", { name: /A failed attempt waits for the merchant/ }));
   });
 
   test("keeps the business clock out of sight in real time", () => {

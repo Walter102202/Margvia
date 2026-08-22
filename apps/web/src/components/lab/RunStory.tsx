@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { aggregateBusinessActivity, businessStage } from "@/lib/lab";
-import type { LabAggregate } from "@/lib/lab";
+import { aggregateBusinessActivity, storyStage } from "@/lib/lab";
+import type { BusinessStage, LabAggregate } from "@/lib/lab";
+import { isStoryInFlight } from "@/lib/narrative";
 import type { BusinessStory, ScenarioRun } from "@/lib/types";
 
 import BusinessStoryView from "../narrative/BusinessStoryView";
@@ -12,22 +13,49 @@ import DecisionStatus from "../narrative/DecisionStatus";
 import BusinessActivity from "./BusinessActivity";
 import BusinessStageRail from "./BusinessStageRail";
 
-function statusSentence(run: ScenarioRun, stage: ReturnType<typeof businessStage>): string {
+/**
+ * One honest global line. Progress through the pipeline is per story (each
+ * incident has its own causal chain), so the global sentence only reports
+ * continuous operation: how many situations are in flight and how far the
+ * selected story has come.
+ */
+function statusSentence(
+  run: ScenarioRun,
+  inFlightCount: number,
+  storyCount: number,
+  selected: { headline: string; stage: BusinessStage } | null,
+): string {
   if (run.status === "ready") {
     return "The business is ready. Start the scenario when you want Margvia to begin observing it.";
   }
   if (run.status === "paused") {
-    return `The scenario is paused at ${stage.toLowerCase()}. Resume it whenever you are ready.`;
+    return "The scenario is paused. Resume it whenever you are ready.";
   }
   if (run.status === "completed") {
-    return stage === "Result measured"
-      ? "The scenario is complete and Margvia has measured the result of its decision."
-      : "The business activity is complete; Margvia is waiting for enough evidence to measure the result.";
+    if (storyCount === 0) {
+      return "The scenario is complete. No business situation needed Margvia's attention.";
+    }
+    return inFlightCount > 0
+      ? "The business activity is complete; Margvia is waiting for enough evidence to measure the results."
+      : "The scenario is complete. Every story below shows how its situation ended.";
   }
   if (run.status === "extended") {
     return "The simulated week is over, but business time keeps running — Margvia stays on watch.";
   }
-  return `The scenario is running. Margvia is currently at ${stage.toLowerCase()}.`;
+  if (run.status === "failed") {
+    return "The scenario hit a technical problem. Open Technical details to inspect the cause.";
+  }
+  if (storyCount === 0) {
+    return "The scenario is running. Margvia is watching your business — no situations have needed attention yet.";
+  }
+  const flight =
+    inFlightCount === 0
+      ? "no situations are in flight right now"
+      : `${inFlightCount} ${inFlightCount === 1 ? "situation" : "situations"} in flight`;
+  const selectedPart = selected
+    ? `; “${selected.headline}” has reached “${selected.stage}”`
+    : "";
+  return `The scenario is running. Margvia is watching your business — ${flight}${selectedPart}.`;
 }
 
 export default function RunStory({
@@ -45,13 +73,14 @@ export default function RunStory({
   productNamesBySku: Record<string, string>;
   operatingSummarySentence?: string | null;
 }) {
-  const stage = businessStage(run, aggregate, decisions);
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
   const visibleStories = decisions.slice(0, 3);
   const story =
     visibleStories.find((candidate) => candidate.decision_id === selectedStoryId) ??
     visibleStories[0] ??
     null;
+  const stage = story ? storyStage(story, aggregate) : null;
+  const inFlightCount = decisions.filter((decision) => isStoryInFlight(decision.status)).length;
   const events = run.injected_events
     .map((eventId) => aggregate.eventsById[eventId])
     .filter((event) => event !== undefined);
@@ -70,7 +99,12 @@ export default function RunStory({
           Business status
         </p>
         <h2 className="mt-1 max-w-4xl font-display text-2xl font-medium leading-tight text-ink">
-          {statusSentence(run, stage)}
+          {statusSentence(
+            run,
+            inFlightCount,
+            decisions.length,
+            story && stage ? { headline: story.headline, stage } : null,
+          )}
         </h2>
         {goalSource ? (
           <p className="mt-3 text-sm text-moss">
@@ -80,8 +114,6 @@ export default function RunStory({
           <p className="mt-3 text-sm text-brass">No active goal is available for this run.</p>
         )}
       </section>
-
-      <BusinessStageRail current={stage} />
 
       <section className="rounded-md border border-line bg-paper p-5">
         <p className="mb-4 font-mono text-[10px] uppercase tracking-[0.18em] text-moss">
@@ -122,6 +154,11 @@ export default function RunStory({
               View all {decisions.length} decisions
             </Link>
           </p>
+        )}
+        {story && stage && (
+          <div className="mb-5">
+            <BusinessStageRail current={stage} headline={story.headline} />
+          </div>
         )}
         {story ? (
           <BusinessStoryView

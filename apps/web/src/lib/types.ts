@@ -368,6 +368,8 @@ export type MerchantDecisionStatus =
   | "Measuring results"
   | "Adjusting strategy"
   | "Change reversed"
+  | "Blocked — needs your review"
+  | "Attempt failed — needs you"
   | "Resolved";
 
 export interface GoalRelevance {

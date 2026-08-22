@@ -158,6 +158,49 @@ async def test_decision_detail_does_not_expose_another_store(client, platform):
     assert response.json()["detail"] == "decision 'inc_foreign' does not exist"
 
 
+async def test_operating_summary_does_not_present_blocked_work_as_handled(client, platform):
+    await _seed_inventory_story(platform, status="POLICY_BLOCKED")
+
+    response = await client.get("/v1/operating-summary")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["active_story_count"] == 0
+    assert "is handling" not in body["sentence"]
+    assert body["sentence"] == (
+        "Your revenue goal is at risk. One situation needs your review: "
+        "Herbal Shampoo may sell out before the goal ends."
+    )
+
+    listing = await client.get("/v1/decisions")
+    assert listing.json()["decisions"][0]["status"] == "Blocked — needs your review"
+
+
+async def test_operating_summary_speaks_week_complete_after_the_horizon(client, platform):
+    goal = await _seed_inventory_story(platform, status="FAILED")
+    await platform.store.patch(
+        "goals",
+        goal["goal_id"],
+        {
+            "horizon": {
+                "start_at": "2026-08-13T00:00:00+00:00",
+                "end_at": "2026-08-20T00:00:00+00:00",
+                "timezone": "UTC",
+            }
+        },
+    )
+
+    response = await client.get("/v1/operating-summary")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["sentence"] == (
+        "Your goal week is complete. One situation still needs your review: "
+        "Herbal Shampoo may sell out before the goal ends."
+    )
+    assert body["active_story_count"] == 0
+
+
 async def test_operating_summary_without_a_goal_is_safe(client):
     response = await client.get("/v1/operating-summary")
 

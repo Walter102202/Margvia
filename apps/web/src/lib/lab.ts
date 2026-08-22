@@ -181,7 +181,7 @@ export interface LabAggregate {
 }
 
 export const BUSINESS_STAGES = [
-  "Business activity",
+  "Activity detected",
   "Situation found",
   "Decision made",
   "Change live",
@@ -190,25 +190,43 @@ export const BUSINESS_STAGES = [
 
 export type BusinessStage = (typeof BUSINESS_STAGES)[number];
 
-/** Derive the furthest completed business stage from persisted artifacts only. */
-export function businessStage(
-  _run: ScenarioRun | null | undefined,
+/**
+ * Derive how far ONE story's own causal chain has progressed, from persisted
+ * artifacts only. Incidents open concurrently, each with its own chain, so a
+ * stage is only meaningful per story — never as a global maximum across the
+ * store (that would paint independent incidents as one sequential pipeline).
+ * A story exists because its incident (and signal) exists, so the floor is
+ * "Situation found".
+ */
+export function storyStage(
+  story: BusinessStory,
   aggregate: LabAggregate | null | undefined,
-  decisions: BusinessStory[],
 ): BusinessStage {
-  if (aggregate?.verifications.some((verification) => Boolean(verification.outcome))) {
+  const incidentId = story.decision_id;
+  if (
+    aggregate?.verifications.some(
+      (verification) =>
+        verification.incident_id === incidentId && Boolean(verification.outcome),
+    )
+  ) {
     return "Result measured";
   }
-  if (aggregate?.actions.some((action) => action.status === "SUCCESS")) {
+  if (
+    aggregate?.actions.some(
+      (action) => action.incident_id === incidentId && action.status === "SUCCESS",
+    )
+  ) {
     return "Change live";
   }
-  if (aggregate?.agentRuns.some((agentRun) => Boolean(agentRun.selected_plan_id))) {
+  if (
+    aggregate?.agentRuns.some(
+      (agentRun) =>
+        agentRun.incident_id === incidentId && Boolean(agentRun.selected_plan_id),
+    )
+  ) {
     return "Decision made";
   }
-  if ((aggregate?.signals.length ?? 0) > 0 || decisions.length > 0) {
-    return "Situation found";
-  }
-  return "Business activity";
+  return "Situation found";
 }
 
 export interface BusinessActivityItem {

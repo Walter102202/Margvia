@@ -1550,7 +1550,14 @@ virtual clock of §23 — and `next_daily_review` is computed on business time; 
 no scenario run, business time equals real time.
 
 The sentence is composed from the active goal and ranked current decisions; it must
-work for zero, one or several situations. Model calls, estimated model cost, state
+work for zero, one or several situations. It must also be truthful about lifecycle:
+only situations still in flight count as being handled; terminal situations are
+never presented as active work — blocked or failed situations are surfaced as
+needing the merchant's review, and closed situations as done. Once business time
+passes the goal horizon's end, the sentence switches to week-complete wording:
+what closed and what still needs the merchant. Product and campaign names keep
+their capitalization, and headlines joined into the sentence must stay
+grammatical. Model calls, estimated model cost, state
 version, incident IDs and signal names are not dashboard content.
 
 ### 22.3 Decisions
@@ -1558,7 +1565,14 @@ version, incident IDs and signal names are not dashboard content.
 `/console/decisions` is the canonical merchant workspace. Its left rail allows
 several simultaneous decisions to be scanned and selected. The selected story shows:
 
-- Merchant status and business headline.
+- Merchant status and business headline. The status vocabulary translates the
+  incident lifecycle (§18) into plain language: OPEN and PLANNING read
+  `Evaluating options`; EXECUTING `Taking action`; MONITORING `Measuring
+  results`; REPLANNING `Adjusting strategy`; ROLLING_BACK and ROLLED_BACK
+  `Change reversed`; RESOLVED `Resolved`; POLICY_BLOCKED `Blocked — needs your
+  review`; FAILED `Attempt failed — needs you`. Terminal states are labeled
+  honestly — a blocked or failed situation must never present as still being
+  watched or handled.
 - Goal relationship and supporting metrics.
 - What happened.
 - Why it matters.
@@ -1711,8 +1725,16 @@ timeline count, goal sentence and expected JSON remain technical details.
 
 The live run renders, in order:
 
-1. Business status sentence and active goal.
-2. Five-stage rail: Business activity → Situation found → Decision made → Change live → Result measured.
+1. Business status sentence and active goal. While the scenario runs, the sentence
+   communicates continuous operation — how many situations are in flight (terminal
+   stories never count) and how far the selected story has progressed — never a
+   single global pipeline position for the whole store.
+2. Per-story five-stage rail: Activity detected → Situation found → Decision made →
+   Change live → Result measured. Incidents open concurrently, each with its own
+   causal chain, so the rail is scoped to the selected story's chain and labeled
+   with that story's headline; no rail may aggregate unrelated incidents into one
+   global maximum, and a story with no successful action yet sits at the stage its
+   own chain reached.
 3. The shared Decisions `BusinessStory` payload.
 4. Aggregated business activity (for example, many order events become units purchased over time).
 5. Run controls.

@@ -4,7 +4,9 @@ import Link from "next/link";
 
 import { useDashboard, useDecisions, useOperatingSummary } from "@/lib/api";
 import { formatDateTime, formatPct, formatUsd } from "@/lib/console";
+import { isStoryInFlight, storyNeedsReview } from "@/lib/narrative";
 import BusinessClockStrip from "../BusinessClockStrip";
+import DecisionStatus from "../narrative/DecisionStatus";
 import { EmptyState, ErrorState, LiveBadge, LoadingState, Panel } from "./primitives";
 import OperatingSummary from "./OperatingSummary";
 import SalesByCategory from "./SalesByCategory";
@@ -32,8 +34,6 @@ function GoalMetric({
   );
 }
 
-const CLOSED_STATUSES = new Set(["Resolved", "Change reversed"]);
-
 export default function ConsoleDashboard() {
   const dashboard = useDashboard();
   const operating = useOperatingSummary();
@@ -51,10 +51,16 @@ export default function ConsoleDashboard() {
   const data = dashboard.data;
   const summary = operating.data;
   const liveUpdatesInterrupted = Boolean(dashboard.error ?? operating.error);
-  const activeStories = (decisions.data?.decisions ?? []).filter(
-    (story) => !CLOSED_STATUSES.has(story.status),
+  // "What Margvia is handling" lists live work only: closed stories are done,
+  // and blocked/failed stories wait on the merchant instead of being handled —
+  // those get their own explicit "Waiting on your review" presentation below.
+  const activeStories = (decisions.data?.decisions ?? []).filter((story) =>
+    isStoryInFlight(story.status),
   );
   const handledStories = activeStories.slice(0, 3);
+  const reviewStories = (decisions.data?.decisions ?? []).filter((story) =>
+    storyNeedsReview(story.status),
+  );
   const clock = data.business_clock;
   const goalEndAt = data.goal?.horizon?.end_at;
   const goalWeekComplete = Boolean(
@@ -158,7 +164,9 @@ export default function ConsoleDashboard() {
                 : `${activeStories.length} active situations, ordered by business priority.`}
             </p>
           </div>
-        ) : summary.primary_story_id && summary.primary_headline ? (
+        ) : summary.active_story_count > 0 &&
+          summary.primary_story_id &&
+          summary.primary_headline ? (
           <Link
             href={`/console/decisions/${encodeURIComponent(summary.primary_story_id)}`}
             className="group flex items-center justify-between gap-4 rounded-sm border border-line bg-linen px-4 py-3 hover:border-brass/50"
@@ -177,8 +185,34 @@ export default function ConsoleDashboard() {
               →
             </span>
           </Link>
-        ) : (
+        ) : reviewStories.length === 0 ? (
           <EmptyState>No business situation currently requires action.</EmptyState>
+        ) : null}
+        {reviewStories.length > 0 && (
+          <div className={handledStories.length > 0 ? "mt-3 border-t border-line pt-3" : undefined}>
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8a3b2e]">
+              Waiting on your review
+            </p>
+            <div className="mt-2 flex flex-col gap-2">
+              {reviewStories.slice(0, 3).map((story) => (
+                <Link
+                  key={story.decision_id}
+                  href={`/console/decisions/${encodeURIComponent(story.decision_id)}`}
+                  className="group flex items-center justify-between gap-4 rounded-sm border border-[#8a3b2e]/40 bg-[#8a3b2e]/5 px-4 py-3 hover:border-[#8a3b2e]"
+                >
+                  <span>
+                    <DecisionStatus status={story.status} />
+                    <span className="mt-1.5 block text-sm font-medium text-ink group-hover:text-[#8a3b2e]">
+                      {story.headline}
+                    </span>
+                  </span>
+                  <span className="text-[#8a3b2e]" aria-hidden="true">
+                    →
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
         )}
       </Panel>
 

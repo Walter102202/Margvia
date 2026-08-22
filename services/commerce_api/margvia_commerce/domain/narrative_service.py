@@ -11,11 +11,12 @@ import asyncio
 import copy
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from time import monotonic
 from typing import Any
 from urllib.parse import quote
 
+from margvia_domain.business_clock import business_now
 from margvia_platform.ports import DocumentStore, Platform
 
 from .trace_service import assemble_incident_trace, assemble_incident_traces
@@ -33,19 +34,30 @@ _MERCHANT_STATUS = {
     "ROLLING_BACK": "Change reversed",
     "ROLLED_BACK": "Change reversed",
     "RESOLVED": "Resolved",
-    "POLICY_BLOCKED": "Watching",
-    "FAILED": "Watching",
+    "POLICY_BLOCKED": "Blocked — needs your review",
+    "FAILED": "Attempt failed — needs you",
 }
 
 _STATUS_RANK = {
     "Change reversed": 0,
     "Adjusting strategy": 1,
-    "Taking action": 2,
-    "Measuring results": 3,
-    "Evaluating options": 4,
-    "Watching": 5,
-    "Resolved": 6,
+    "Blocked — needs your review": 2,
+    "Attempt failed — needs you": 3,
+    "Taking action": 4,
+    "Measuring results": 5,
+    "Evaluating options": 6,
+    "Watching": 7,
+    "Resolved": 8,
 }
+
+# Merchant-status buckets for the operating sentence. Terminal work is never
+# presented as "being handled": closed stories are done, review stories ended
+# in a state only the merchant can move forward (PRD section 18 terminal
+# states POLICY_BLOCKED and FAILED). Everything else is in flight.
+_CLOSED_STORY_STATUSES = frozenset({"Resolved", "Change reversed"})
+_NEEDS_REVIEW_STORY_STATUSES = frozenset(
+    {"Blocked — needs your review", "Attempt failed — needs you"}
+)
 
 _COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}
 _SNAPSHOT_TTL_SECONDS = 3.0
@@ -124,6 +136,16 @@ def _money(value: float) -> str:
 
 def _percent(value: float) -> str:
     return f"{value * 100:.0f}%"
+
+
+def _business_moment(doc: dict, field: str) -> Any:
+    """Prefer a document's business-clock stamp over the real-clock field.
+
+    Verification and action docs additionally carry ``business_<field>`` keys
+    stamped on business time; older documents carry only the real-clock field,
+    so the real stamp remains the fallback.
+    """
+    return doc.get(f"business_{field}") or doc.get(field)
 
 
 def _format_moment(value: Any) -> str | None:
@@ -428,7 +450,7 @@ def _action_narratives(
             {
                 "status": status,
                 "what_changed": change,
-                "started_at": action.get("started_at"),
+                "started_at": _business_moment(action, "started_at"),
                 "storefront_url": _storefront_url(action, catalog),
             }
         )
@@ -489,7 +511,9 @@ def _verification_outcome(trace: dict) -> tuple[str | None, str | None]:
         return None, None
     verification = max(
         verifications,
-        key=lambda item: str(item.get("evaluated_at") or item.get("scheduled_for") or ""),
+        key=lambda item: str(
+            _business_moment(item, "evaluated_at") or _business_moment(item, "scheduled_for") or ""
+        ),
     )
     baseline = _number(verification.get("baseline_value"))
     observed = _number(verification.get("observed_value"))
@@ -541,7 +565,7 @@ def _verification_outcome(trace: dict) -> tuple[str | None, str | None]:
         elif outcome == "INCONCLUSIVE":
             result += " Margvia extended the observation window for more evidence."
         return result, None
-    scheduled_for = verification.get("scheduled_for")
+    scheduled_for = _business_moment(verification, "scheduled_for")
     if scheduled_for and not outcome:
         moment = _format_moment(scheduled_for)
         if moment is not None:
@@ -926,9 +950,56 @@ def _story_rank(story: dict[str, Any]) -> tuple[int, str]:
     )
 
 
-def _headline_as_clause(headline: str) -> str:
-    clause = headline[:1].lower() + headline[1:]
-    return clause.replace(" is ", " being ", 1)
+def _headline_clause(headline: str) -> str:
+    """Lower-case a headline's leading word unless it opens a proper name."""
+    words = headline.split(" ")
+    if len(words) > 1 and words[1][:1].isupper():
+        return headline  # "Silk Finish Hair Oil …": keep the product name intact.
+    first = words[0]
+    if first[1:] != first[1:].lower():
+        return headline  # "VIP campaign …": acronyms keep their capitals.
+    return headline[:1].lower() + headline[1:]
+
+
+def _join_clauses(clauses: list[str]) -> str:
+    if len(clauses) == 1:
+        return clauses[0]
+    return ", ".join(clauses[:-1]) + f", and {clauses[-1]}"
+
+
+def _count_word(count: int) -> str:
+    if count == 1:
+        return "one"
+    return _COUNT_WORDS.get(count, str(count))
+
+
+def _needs_review_sentence(stories: list[dict[str, Any]], *, week_over: bool) -> str:
+    count = len(stories)
+    noun = "situation" if count == 1 else "situations"
+    verb = "needs" if count == 1 else "need"
+    if week_over:
+        verb = f"still {verb}"
+    joined = _join_clauses(
+        [
+            _headline_clause(str(story.get("headline") or "a business situation"))
+            for story in stories
+        ]
+    )
+    return f"{_count_word(count).capitalize()} {noun} {verb} your review: {joined}."
+
+
+def _horizon_passed(goal: dict | None, business_now: datetime | None) -> bool:
+    if goal is None or business_now is None:
+        return False
+    raw = _mapping(goal.get("horizon")).get("end_at")
+    try:
+        end = datetime.fromisoformat(str(raw))
+    except (TypeError, ValueError):
+        return False
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=UTC)
+    now = business_now if business_now.tzinfo else business_now.replace(tzinfo=UTC)
+    return now >= end
 
 
 def compose_operating_summary(
@@ -936,10 +1007,26 @@ def compose_operating_summary(
     stories: list[dict[str, Any]],
     *,
     generated_at: str,
+    business_now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Compose one goal-relative operating sentence from ranked stories."""
+    """Compose one goal-relative operating sentence from every current story.
+
+    Terminal work is reported honestly instead of being counted as active:
+    closed stories are done, review stories wait on the merchant, and once
+    business time passes the goal horizon's end the sentence switches to
+    week-complete wording.
+    """
     ranked = sorted(stories, key=_story_rank)
-    primary = ranked[0] if ranked else None
+    settled = _CLOSED_STORY_STATUSES | _NEEDS_REVIEW_STORY_STATUSES
+    in_flight = [story for story in ranked if str(story.get("status")) not in settled]
+    needs_review = [
+        story for story in ranked if str(story.get("status")) in _NEEDS_REVIEW_STORY_STATUSES
+    ]
+    closed = [story for story in ranked if str(story.get("status")) in _CLOSED_STORY_STATUSES]
+    primary = in_flight[0] if in_flight else (needs_review[0] if needs_review else None)
+    at_risk = bool(needs_review) or any(
+        str(story.get("status")) in {"Adjusting strategy", "Change reversed"} for story in ranked
+    )
     if goal is None:
         goal_health = "no_goal"
         sentence = (
@@ -948,7 +1035,25 @@ def compose_operating_summary(
         )
         goal_clause = "No goal is active."
         work_clause = "Margvia is monitoring business activity."
-    elif not ranked:
+    elif _horizon_passed(goal, business_now):
+        goal_health = "at_risk" if at_risk else "on_track"
+        goal_clause = "Your goal week is complete."
+        parts: list[str] = []
+        if needs_review:
+            parts.append(_needs_review_sentence(needs_review, week_over=True))
+        if in_flight:
+            count = len(in_flight)
+            noun = "open situation" if count == 1 else "open situations"
+            parts.append(f"Margvia is still watching {_count_word(count)} {noun}.")
+        if not parts:
+            parts.append(
+                "Every situation Margvia handled is closed."
+                if closed
+                else "No business situation required action during the week."
+            )
+        work_clause = " ".join(parts)
+        sentence = f"{goal_clause} {work_clause}"
+    elif not in_flight and not needs_review:
         goal_health = "on_track"
         sentence = (
             "Your revenue goal is on track and no business situation currently requires action."
@@ -956,32 +1061,45 @@ def compose_operating_summary(
         goal_clause = "Your revenue goal is on track."
         work_clause = "No business situation currently requires action."
     else:
-        at_risk = str(primary.get("status")) in {"Adjusting strategy", "Change reversed"}
         goal_health = "at_risk" if at_risk else "on_track"
         goal_clause = (
             "Your revenue goal is at risk."
             if at_risk
             else "Your revenue goal is on track."
         )
-        count = len(ranked)
-        if count >= 4:
-            lead = _headline_as_clause(str(primary.get("headline") or "the highest-priority issue"))
-            count_label = _COUNT_WORDS.get(count, str(count))
-            work_clause = f"Margvia is handling {count_label} situations, led by {lead}."
-            sentence = f"{goal_clause} {work_clause}"
-        elif count == 1:
-            lead = str(primary.get("headline") or "One business situation")
-            work_clause = f"Margvia is handling one situation: {lead}."
-            sentence = f"{goal_clause[:-1]}; {work_clause}"
+        review_sentence = (
+            _needs_review_sentence(needs_review, week_over=False) if needs_review else None
+        )
+        if not in_flight:
+            work_clause = review_sentence
+            sentence = f"{goal_clause} {review_sentence}"
         else:
-            headlines = [
-                _headline_as_clause(str(story.get("headline") or "a business situation"))
-                for story in ranked
-            ]
-            joined = ", ".join(headlines[:-1]) + f", and {headlines[-1]}"
-            count_label = _COUNT_WORDS.get(count, str(count))
-            work_clause = f"Margvia is handling {count_label} situations: {joined}."
-            sentence = f"{goal_clause[:-1]}; {work_clause}"
+            count = len(in_flight)
+            if count == 1:
+                lead = str(primary.get("headline") or "One business situation")
+                handling = f"Margvia is handling one situation: {lead}."
+                sentence = f"{goal_clause[:-1]}; {handling}"
+            elif count <= 3:
+                joined = _join_clauses(
+                    [
+                        _headline_clause(str(story.get("headline") or "a business situation"))
+                        for story in in_flight
+                    ]
+                )
+                handling = f"Margvia is handling {_count_word(count)} situations: {joined}."
+                sentence = f"{goal_clause[:-1]}; {handling}"
+            else:
+                lead = _headline_clause(
+                    str(primary.get("headline") or "the highest-priority issue")
+                )
+                handling = (
+                    f"Margvia is handling {_count_word(count)} situations; "
+                    f"the most pressing: {lead}."
+                )
+                sentence = f"{goal_clause} {handling}"
+            work_clause = handling if review_sentence is None else f"{handling} {review_sentence}"
+            if review_sentence is not None:
+                sentence = f"{sentence} {review_sentence}"
     return {
         "goal_health": goal_health,
         "goal_clause": goal_clause,
@@ -989,9 +1107,13 @@ def compose_operating_summary(
         "sentence": sentence,
         "primary_story_id": primary.get("story_id") if primary else None,
         "primary_headline": primary.get("headline") if primary else None,
-        "active_story_count": len(ranked),
+        "active_story_count": len(in_flight),
         "generated_at": generated_at,
-        "evidence_refs": [story.get("story_id") for story in ranked if story.get("story_id")],
+        "evidence_refs": [
+            story.get("story_id")
+            for story in [*in_flight, *needs_review]
+            if story.get("story_id")
+        ],
     }
 
 
@@ -1097,9 +1219,10 @@ async def build_decision_list(
 
 async def build_operating_summary(platform: Platform, goal: dict | None) -> dict[str, Any]:
     stories = await build_decision_list(platform, goal, limit=25)
-    active = [story for story in stories if story.get("status") != "Resolved"]
+    now = await business_now(platform.store, platform.settings.store_id, platform.clock.now())
     return compose_operating_summary(
         goal,
-        active,
+        stories,
         generated_at=platform.clock.now().isoformat(),
+        business_now=now,
     )
