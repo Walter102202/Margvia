@@ -36,6 +36,9 @@ import type {
   InventoryInboundIn,
   OrderIn,
   OperatingSummary,
+  PerturbationCatalog,
+  PerturbationInjection,
+  PerturbationIntensity,
   PubSubPushEnvelope,
   ScenarioList,
   ScenarioRun,
@@ -237,6 +240,17 @@ export const api = {
   scenarioRun: (runId: string) => get<ScenarioRun>(`/v1/scenarios/runs/${encodeURIComponent(runId)}`),
   scenarioRunEvents: (runId: string) =>
     get<ScenarioEventList>(`/v1/scenarios/runs/${encodeURIComponent(runId)}/events`),
+
+  // -- Sandbox palette (PRD 23): perturb a live scenario run -------------------
+  sandboxPerturbations: () => get<PerturbationCatalog>("/v1/sandbox/perturbations"),
+  injectPerturbation: (
+    recipeId: string,
+    body: { target_id?: string; intensity: PerturbationIntensity },
+  ) =>
+    post<PerturbationInjection>(
+      `/v1/sandbox/perturbations/${encodeURIComponent(recipeId)}`,
+      body,
+    ),
 
   // -- Storefront read --------------------------------------------------------
   /**
@@ -495,6 +509,15 @@ export function useScenarioEvents(
   return useSWR<ScenarioEventList, ApiError>(
     runId ? `scenarios/runs/${runId}/events` : null,
     () => api.scenarioRunEvents(runId as string),
+    live,
+  );
+}
+
+export function useSandboxPerturbations(): SWRResponse<PerturbationCatalog, ApiError> {
+  // Live: target stock counts and campaign spend move while the run plays.
+  return useSWR<PerturbationCatalog, ApiError>(
+    "sandbox/perturbations",
+    () => api.sandboxPerturbations(),
     live,
   );
 }

@@ -107,6 +107,7 @@ GET  /v1/scenarios/runs/{run_id}/events
 POST /v1/scenarios/{id}/reset     POST /v1/scenarios/{id}/run
 POST /v1/scenarios/{id}/step      POST /v1/scenarios/{id}/pause
 POST /v1/scenarios/{id}/continue
+GET  /v1/sandbox/perturbations    POST /v1/sandbox/perturbations/{recipe_id}
 POST /internal/actions/rollback   POST /internal/actions/{tool_name}
 POST /internal/plans/execute      POST /internal/reviews/daily-due
 GET  /healthz
@@ -114,6 +115,11 @@ GET  /healthz
 
 `POST /v1/scenarios/{id}/continue` resumes the business clock past a completed
 timeline → run status `extended` (see "The business clock" below).
+
+`/v1/sandbox/perturbations` is the Scenario Lab palette (PRD 23 "The sandbox
+palette"): server-side recipes that synthesize raw commerce events through the
+ordinary ingestion path; the POST answers 409 unless the latest scenario run is
+`running` or `extended`.
 
 `POST /internal/reviews/daily-due` is Cloud Scheduler's daily-review entry
 point (PRD 9.3): it emits the `goal.daily_review_due` root event through the

@@ -31,6 +31,7 @@ import DetectorRunsTable from "./DetectorRunsTable";
 import EventFeed from "./EventFeed";
 import IncidentsPanel from "./IncidentsPanel";
 import ModelCallsPanel from "./ModelCallsPanel";
+import PerturbationPalette from "./PerturbationPalette";
 import RunStory from "./RunStory";
 import SignalsPanel from "./SignalsPanel";
 import ToolCallsPanel from "./ToolCallsPanel";
@@ -226,6 +227,8 @@ export default function RunView({ runId }: { runId: string }) {
           </div>
         </section>
       )}
+
+      {run && <PerturbationPalette runStatus={run.status} />}
 
       {controls.error && <ErrorNote message={businessErrorMessage(controls.error)} />}
       {aggregate.error && (

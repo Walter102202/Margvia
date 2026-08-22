@@ -17,6 +17,7 @@ from margvia_tools.executor import ToolGateway
 if TYPE_CHECKING:
     from .domain.event_service import EventService
     from .domain.goal_service import GoalService
+    from .domain.sandbox_service import SandboxService
     from .domain.scenario_engine import ScenarioEngine
 
 
@@ -38,3 +39,7 @@ def get_goal_service(request: Request) -> GoalService:
 
 def get_scenario_engine(request: Request) -> ScenarioEngine:
     return request.app.state.scenario_engine
+
+
+def get_sandbox_service(request: Request) -> SandboxService:
+    return request.app.state.sandbox_service

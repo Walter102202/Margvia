@@ -26,6 +26,7 @@ from margvia_tools.executor import ToolGateway
 
 from .domain.event_service import EventService
 from .domain.goal_service import GoalService
+from .domain.sandbox_service import SandboxService
 from .domain.scenario_engine import ScenarioEngine
 from .idtoken import GoogleIdTokenProvider
 from .routes import (
@@ -38,6 +39,7 @@ from .routes import (
     incidents,
     internal_actions,
     internal_reviews,
+    sandbox,
     scenario,
     storefront,
 )
@@ -110,6 +112,7 @@ def create_app(
     app.state.scenario_engine = ScenarioEngine(
         platform, event_service, PRODUCER_VERSION, base_dir=scenarios_dir
     )
+    app.state.sandbox_service = SandboxService(platform, event_service)
 
     app.include_router(goals.router)
     app.include_router(dashboard.router)
@@ -119,6 +122,7 @@ def create_app(
     app.include_router(actions.router)
     app.include_router(commerce.router)
     app.include_router(scenario.router)
+    app.include_router(sandbox.router)
     app.include_router(storefront.router)
     app.include_router(internal_actions.router)
     app.include_router(internal_reviews.router)

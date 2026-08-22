@@ -1774,6 +1774,53 @@ reset, activate the scenario's goal (compile from its goal sentence through the
 normal `/v1/goals` endpoints — `goal.activated` is itself a raw event), then
 run or step.
 
+### The sandbox palette (interactive perturbations)
+
+While the business clock is moving — run status `running`, or `extended` after the
+completed week — the merchant can perturb the store from a curated palette and watch
+Margvia notice, decide and act on its own. Recipes are composed **server-side**: each
+one synthesizes 1..N ordinary raw commerce events and feeds them through the same
+ingestion handlers as the public commerce endpoints and the scenario engine, so the
+core rule above holds unchanged — no palette button ever injects a signal, and no raw
+event ever invokes the model. Injected events are business-clock stamped root events
+marked with `source = "sandbox"` and `source_context.sandbox = true` so surfaces can
+badge merchant-caused activity.
+
+Routes (public, section 21 style):
+
+- `GET /v1/sandbox/perturbations` — the catalog: each recipe with merchant-facing
+  copy (what happens, what Margvia should do), its valid targets composed server-side
+  (products with current stock and price, active campaigns), and the intensity
+  options; plus the live-run status and whether a goal is active (injection never
+  requires a goal — detectors still evaluate and persist their runs — but Margvia
+  only acts while a goal is active, so the catalog carries the hint).
+- `POST /v1/sandbox/perturbations/{recipe_id}` — body `{target_id?, intensity}`
+  (`small` | `medium` | `large`); answers 409 with a merchant-readable reason unless
+  the latest scenario run is `running` or `extended`, validates the target, caps the
+  events injected per call, and reports what was injected (event ids, count, the
+  business-time stamp and a confirmation sentence).
+
+The palette has five recipes; magnitudes are calibrated against the seeded store and
+the section 14 trigger tables so that `medium` reliably crosses the target detector's
+activation threshold (each proven by an integration test):
+
+1. `demand_spike` (product) — a burst of ≤5-unit orders buying a fraction of the
+   available stock → `inventory_plan_at_risk`.
+2. `inventory_shock` (product) — one negative adjustment ("warehouse recount") sized
+   against the product's trailing 7-day sales → `inventory_plan_at_risk`.
+3. `checkout_errors` — a checkout wave dominated by `payment_failed` abandonments →
+   `checkout_friction_detected`.
+4. `low_intent_traffic` — a wave of non-converting sessions →
+   `conversion_drop_detected`.
+5. `campaign_burn` (campaign) — one metrics sync raising spend on top of the
+   campaign's current numbers while revenue stays nearly flat →
+   `campaign_underperforming`.
+
+`small` is a deliberate nudge that Margvia may reasonably ignore (below threshold or
+below materiality); `large` is unmistakable. The run page renders the palette beside
+the run controls and disables it outside a live run with the same explanation the
+API's 409 carries.
+
 ### Individual scenarios
 
 1. Unexpected inventory reduction.

@@ -776,3 +776,59 @@ export interface Health {
   service: string;
   mode: string;
 }
+
+// --------------------------------------------------------------------------
+// Sandbox palette (PRD 23): merchant perturbations on a live scenario run
+// --------------------------------------------------------------------------
+
+export type PerturbationIntensity = "small" | "medium" | "large";
+
+/** Server-composed target for a recipe that needs one (product or campaign). */
+export interface PerturbationTarget {
+  target_id: string;
+  label: string;
+  /** Merchant-facing context line, e.g. "58 in stock - $32.00". */
+  detail: string;
+}
+
+export interface PerturbationIntensityOption {
+  intensity: PerturbationIntensity;
+  label: string;
+}
+
+export interface PerturbationRecipe {
+  recipe_id: string;
+  title: string;
+  /** One line: what happens to the business. */
+  description: string;
+  /** One line: what Margvia should be expected to do about it. */
+  reaction: string;
+  target_kind: "product" | "campaign" | null;
+  /** Technical: the signal type this recipe is calibrated to trip. */
+  expected_signal: string;
+  targets: PerturbationTarget[];
+  intensities: PerturbationIntensityOption[];
+}
+
+/** `GET /v1/sandbox/perturbations` response. */
+export interface PerturbationCatalog {
+  recipes: PerturbationRecipe[];
+  run_status: string | null;
+  /** True while the latest scenario run is `running` or `extended`. */
+  can_inject: boolean;
+  goal_active: boolean;
+  goal_required_for_action: boolean;
+  goal_hint: string;
+}
+
+/** `POST /v1/sandbox/perturbations/{recipe_id}` response. */
+export interface PerturbationInjection {
+  recipe_id: string;
+  intensity: PerturbationIntensity;
+  target_id: string | null;
+  injected_events: number;
+  event_ids: string[];
+  /** Business-clock instant of the first injected event (ISO-8601). */
+  business_time: string | null;
+  summary: string;
+}
