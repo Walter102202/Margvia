@@ -273,6 +273,15 @@ export interface Dashboard {
   } | null;
   model_call_count: number;
   estimated_model_cost_usd: string;
+  /** Live Scenario Lab run mirrored into the console (null when nothing is running). */
+  lab: {
+    scenario_run_id: string;
+    scenario_id: string;
+    status: ScenarioRunStatus;
+    current_index: number;
+    total_entries: number;
+    virtual_day: number;
+  } | null;
 }
 
 export interface DailySalesDay {
@@ -560,6 +569,8 @@ export interface ScenarioRun extends VersionedDoc {
   completed_at: string | null;
   time_scale: number;
   seed_counts: Record<string, number>;
+  /** Reset responses only: the active/paused goal the reset deleted (never persisted). */
+  wiped_goal?: { goal_id: string; status: GoalStatus; source_text: string } | null;
 }
 
 // --------------------------------------------------------------------------

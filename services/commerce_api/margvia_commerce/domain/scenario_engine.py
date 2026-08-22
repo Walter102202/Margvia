@@ -64,6 +64,17 @@ _CAMPAIGN_PATH = re.compile(r"^/v1/campaigns/(?P<campaign_id>[^/]+)/metrics$")
 
 CHECKOUT_EVENT_TYPE_BY_FILE_STATUS = {"started", "completed", "abandoned"}
 
+# Playing a timeline into a goal-less store "succeeds" while every detector run
+# suppresses with GOAL_NOT_AFFECTED, so no scenario can meet its definition of
+# done (PRD 13.2, 25). Refuse by default; the override exists only to
+# demonstrate suppression itself.
+NO_ACTIVE_GOAL_DETAIL = (
+    "NO_ACTIVE_GOAL: scenario playback requires an active goal — without one every "
+    "detector run suppresses with GOAL_NOT_AFFECTED and no signal, incident or agent "
+    "run can occur (PRD 13.2, 25). Activate the scenario's goal first, or pass "
+    "allow_without_goal=true to demonstrate suppression on purpose."
+)
+
 
 class ScenarioError(Exception):
     """Scenario Lab operation failed; carries the HTTP status to use."""
@@ -313,7 +324,12 @@ class ScenarioEngine:
     # -- controls ---------------------------------------------------------------
 
     async def reset(self, scenario_id: str) -> dict:
-        """Clear the store, reload the seed, and open a fresh scenario run doc."""
+        """Clear the store, reload the seed, and open a fresh scenario run doc.
+
+        Clearing includes any active or paused goal; the response reports it as
+        ``wiped_goal`` (``None`` when there was nothing to wipe) so callers can
+        tell the merchant their goal is gone and must be re-activated.
+        """
         definition = self.load_scenario(scenario_id)
         with business_span("scenario.reset", {"scenario_id": scenario_id}):
             clear = getattr(self._store, "clear", None)
@@ -321,6 +337,16 @@ class ScenarioEngine:
                 raise ScenarioError(
                     409, "scenario reset requires the in-memory store (local mode)"
                 )
+            wiped = await self._current_goal()
+            wiped_goal = (
+                {
+                    "goal_id": wiped.get("goal_id"),
+                    "status": wiped.get("status"),
+                    "source_text": wiped.get("source_text", ""),
+                }
+                if wiped
+                else None
+            )
             for task in self._tasks.values():
                 task.cancel()
             self._tasks.clear()
@@ -347,9 +373,11 @@ class ScenarioEngine:
                 "seed_counts": counts,
             }
             await self._store.put(SCENARIO_RUNS, run_id, run_doc)
-            return await self._store.get(SCENARIO_RUNS, run_id) or run_doc
+            stored = await self._store.get(SCENARIO_RUNS, run_id) or run_doc
+            # Response-only metadata: the persisted run doc stays clean.
+            return {**stored, "wiped_goal": wiped_goal}
 
-    async def run(self, scenario_id: str) -> dict:
+    async def run(self, scenario_id: str, *, allow_without_goal: bool = False) -> dict:
         """Start (or resume) asynchronous playback of the scenario's timeline."""
         run = await self._latest_run(scenario_id)
         if run is None:
@@ -358,6 +386,7 @@ class ScenarioEngine:
             return run
         if run["status"] == "completed":
             raise ScenarioError(409, "scenario run already completed; reset to replay")
+        await self._require_active_goal(allow_without_goal)
         await self._store.patch(
             SCENARIO_RUNS,
             str(run["scenario_run_id"]),
@@ -372,7 +401,7 @@ class ScenarioEngine:
         task.add_done_callback(lambda _t, rid=run_id: self._tasks.pop(rid, None))
         return await self._store.get(SCENARIO_RUNS, run_id) or run
 
-    async def step(self, scenario_id: str) -> dict:
+    async def step(self, scenario_id: str, *, allow_without_goal: bool = False) -> dict:
         """Advance exactly one timeline entry (manual stepping, PRD 23 controls)."""
         run = await self._latest_run(scenario_id)
         if run is None:
@@ -381,6 +410,7 @@ class ScenarioEngine:
             raise ScenarioError(409, "scenario run is playing automatically; pause it first")
         if run["status"] == "completed":
             raise ScenarioError(409, "scenario run already completed; reset to replay")
+        await self._require_active_goal(allow_without_goal)
         definition = self.load_scenario(scenario_id)
         run_id = str(run["scenario_run_id"])
         await self._process_entry(run_id, definition)
@@ -415,6 +445,27 @@ class ScenarioEngine:
             limit=1,
         )
         return docs[0] if docs else None
+
+    async def _current_goal(self) -> dict | None:
+        """The store's active goal, else its most recently updated paused one."""
+        for status in ("active", "paused"):
+            docs = await self._store.query(
+                GOALS,
+                [("store_id", "==", self._settings.store_id), ("status", "==", status)],
+                order_by="_updated_at",
+                descending=True,
+                limit=1,
+            )
+            if docs:
+                return docs[0]
+        return None
+
+    async def _require_active_goal(self, allow_without_goal: bool) -> None:
+        if allow_without_goal:
+            return
+        goal = await self._current_goal()
+        if goal is None or goal.get("status") != "active":
+            raise ScenarioError(409, NO_ACTIVE_GOAL_DETAIL)
 
     async def _playback(self, run_id: str, definition: ScenarioDefinition) -> None:
         try:

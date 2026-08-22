@@ -215,17 +215,25 @@ curl -X POST "$COMMERCE/v1/scenarios/inventory_risk/reset"
 
 # 3. Vertex smoke test (first real Gemini 3.7 Flash call — new):
 #    compile a goal; the response must be a GoalContract draft.
-curl -X POST "$COMMERCE/v1/goals/compile" -H "Content-Type: application/json" \
-  -d '{"source_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts."}'
+DRAFT=$(curl -X POST "$COMMERCE/v1/goals/compile" -H "Content-Type: application/json" \
+  -d '{"source_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts."}')
+echo "$DRAFT"
 
-# 4. Full pipeline (Pub/Sub push + detectors + agent run + Cloud Tasks — new)
+# 4. Create + activate the goal. Scenario playback refuses to start without an
+#    active goal (409 NO_ACTIVE_GOAL) — without it every detector suppresses
+#    with GOAL_NOT_AFFECTED and step 5 would show an empty incident list.
+curl -X POST "$COMMERCE/v1/goals" -H "Content-Type: application/json" -d "$DRAFT"
+GOAL_ID=$(echo "$DRAFT" | python -c "import json,sys; print(json.load(sys.stdin)['goal_id'])")
+curl -X POST "$COMMERCE/v1/goals/$GOAL_ID/activate"
+
+# 5. Full pipeline (Pub/Sub push + detectors + agent run + Cloud Tasks — new)
 curl -X POST "$COMMERCE/v1/scenarios/inventory_risk/run"
 curl "$COMMERCE/v1/incidents"
 
-# 5. Scheduler (fire the daily review immediately instead of waiting for cron)
+# 6. Scheduler (fire the daily review immediately instead of waiting for cron)
 gcloud scheduler jobs run margvia-daily-review --location <region>
 
-# 6. Cloud Trace: console -> Trace explorer; a bounded run appears as one
+# 7. Cloud Trace: console -> Trace explorer; a bounded run appears as one
 #    trace (agent_run root span with margvia.* id attributes). The Console's
 #    plan detail page deep-links to
 #    https://console.cloud.google.com/traces/list?tid=<trace_id>.

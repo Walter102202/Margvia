@@ -166,3 +166,46 @@ async def test_dashboard_without_snapshot_or_goal(client):
     assert body["next_daily_review"] is None
     assert body["model_call_count"] == 0
     assert body["remaining_budget"] is None
+    assert body["lab"] is None
+
+
+async def test_dashboard_surfaces_running_lab_scenario(client, platform):
+    """The console mirrors a live Scenario Lab run (PRD 22.2: live state, lab<->console)."""
+    await platform.store.put(
+        "scenario_runs",
+        "scn_old",
+        {
+            "scenario_run_id": "scn_old",
+            "scenario_id": "conversion_drop",
+            "store_id": STORE_ID,
+            "status": "completed",
+            "current_index": 4,
+            "total_entries": 4,
+            "virtual_day": 1,
+            "virtual_start": "2026-08-19T10:00:00+00:00",
+        },
+    )
+    await platform.store.put(
+        "scenario_runs",
+        "scn_live",
+        {
+            "scenario_run_id": "scn_live",
+            "scenario_id": "weekly_autopilot",
+            "store_id": STORE_ID,
+            "status": "running",
+            "current_index": 2,
+            "total_entries": 40,
+            "virtual_day": 1,
+            "virtual_start": "2026-08-19T12:00:00+00:00",
+        },
+    )
+
+    body = (await client.get("/v1/dashboard")).json()
+    assert body["lab"] == {
+        "scenario_run_id": "scn_live",
+        "scenario_id": "weekly_autopilot",
+        "status": "running",
+        "current_index": 2,
+        "total_entries": 40,
+        "virtual_day": 1,
+    }

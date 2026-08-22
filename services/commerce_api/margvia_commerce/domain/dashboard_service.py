@@ -24,6 +24,7 @@ MODEL_CALLS = "model_calls"
 AGENT_RUNS = "agent_runs"
 INCIDENTS = "incidents"
 SNAPSHOTS = "business_snapshots"
+SCENARIO_RUNS = "scenario_runs"
 ORDERS = "orders"
 PRODUCTS = "products"
 
@@ -330,6 +331,28 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
             model_call_count = 0
             estimated_cost = "0"
 
+        # Live Scenario Lab run, so the console can mirror it — in particular
+        # the degenerate "running without an active goal" state (PRD 13.2).
+        live_runs = await store.query(
+            SCENARIO_RUNS,
+            [("store_id", "==", store_id), ("status", "==", "running")],
+            order_by="virtual_start",
+            descending=True,
+            limit=1,
+        )
+        lab = (
+            {
+                "scenario_run_id": live_runs[0].get("scenario_run_id"),
+                "scenario_id": live_runs[0].get("scenario_id"),
+                "status": live_runs[0].get("status"),
+                "current_index": live_runs[0].get("current_index"),
+                "total_entries": live_runs[0].get("total_entries"),
+                "virtual_day": live_runs[0].get("virtual_day"),
+            }
+            if live_runs
+            else None
+        )
+
         return {
             "store_id": store_id,
             "as_of": business_as_of(snapshot, now).isoformat(),
@@ -363,4 +386,5 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
             ),
             "model_call_count": model_call_count,
             "estimated_model_cost_usd": estimated_cost,
+            "lab": lab,
         }

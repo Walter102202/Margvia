@@ -77,6 +77,11 @@ export default function ConsoleDashboard() {
           state v{data.state_version}
         </span>
         <span>as of {formatDateTime(data.as_of, "UTC")}</span>
+        {error && (
+          <span className="text-amber-700" title={`refresh failing: ${error.message}`}>
+            stale — showing last good data
+          </span>
+        )}
         {data.goal ? (
           <Link href="/console/goal" className="text-brass underline underline-offset-4 hover:text-ink">
             goal {data.goal.goal_id}
@@ -86,7 +91,30 @@ export default function ConsoleDashboard() {
             no goal — create one
           </Link>
         )}
+        {data.lab && (
+          <span className="text-moss">
+            lab: {data.lab.scenario_id} {data.lab.status} · entry {data.lab.current_index}/
+            {data.lab.total_entries} · day {data.lab.virtual_day}
+          </span>
+        )}
       </div>
+
+      {/* A scenario playing into a goal-less store only records suppressed
+          detector runs (PRD 13.2) — say so instead of silently showing zeros. */}
+      {data.lab?.status === "running" && !data.goal && (
+        <div
+          role="alert"
+          className="rounded-md border border-amber-700/40 bg-amber-500/10 px-4 py-3 font-mono text-[12px] text-amber-800"
+        >
+          A Scenario Lab run ({data.lab.scenario_id}) is playing without an active goal:
+          every detector run is being suppressed (GOAL_NOT_AFFECTED) and no incident or
+          agent action will occur. Activate a goal on the{" "}
+          <Link href="/console/goal" className="underline underline-offset-4">
+            Goal page
+          </Link>{" "}
+          or from the scenario card in the Lab.
+        </div>
+      )}
 
       {/* Items 1-4: revenue block */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

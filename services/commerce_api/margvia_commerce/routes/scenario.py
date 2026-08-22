@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..deps import get_scenario_engine
 from ..domain.scenario_engine import ScenarioEngine, ScenarioError
@@ -31,17 +31,25 @@ async def reset_scenario(scenario_id: str, engine: Engine) -> dict:
 
 
 @router.post("/{scenario_id}/run")
-async def run_scenario(scenario_id: str, engine: Engine) -> dict:
+async def run_scenario(
+    scenario_id: str,
+    engine: Engine,
+    allow_without_goal: Annotated[bool, Query()] = False,
+) -> dict:
     try:
-        return await engine.run(scenario_id)
+        return await engine.run(scenario_id, allow_without_goal=allow_without_goal)
     except ScenarioError as exc:
         raise _http(exc) from exc
 
 
 @router.post("/{scenario_id}/step")
-async def step_scenario(scenario_id: str, engine: Engine) -> dict:
+async def step_scenario(
+    scenario_id: str,
+    engine: Engine,
+    allow_without_goal: Annotated[bool, Query()] = False,
+) -> dict:
     try:
-        return await engine.step(scenario_id)
+        return await engine.step(scenario_id, allow_without_goal=allow_without_goal)
     except ScenarioError as exc:
         raise _http(exc) from exc
 

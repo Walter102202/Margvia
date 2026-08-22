@@ -114,8 +114,10 @@ async def test_scenario_replays_through_engine_without_errors(engine, platform, 
     assert run["status"] == "ready"
     assert run["seed_counts"]["products"] == 12
 
+    # Injection mechanics only — no goal is activated, so playback opts into the
+    # goal-less override (every detector suppresses; e2e covers the full pipeline).
     for _ in range(int(run["total_entries"])):
-        run = await engine.step(scenario_id)
+        run = await engine.step(scenario_id, allow_without_goal=True)
 
     assert run["status"] == "completed"
     assert run["errors"] == [], run["errors"]
@@ -131,7 +133,7 @@ async def test_scenario_replays_through_engine_without_errors(engine, platform, 
 async def test_weekly_autopilot_advances_seven_days(engine):
     run = await engine.reset("weekly_autopilot")
     for _ in range(int(run["total_entries"])):
-        run = await engine.step("weekly_autopilot")
+        run = await engine.step("weekly_autopilot", allow_without_goal=True)
     assert run["status"] == "completed"
     assert run["errors"] == []
     assert run["virtual_day"] == 7

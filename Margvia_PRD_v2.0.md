@@ -1589,6 +1589,22 @@ Raw events
 - Inspect model calls, tokens and estimated cost.
 - Inspect tool calls and state mutations.
 
+### Reset semantics and the goal precondition
+
+Reset restores the deterministic starting point: it clears the entire store
+state — any active or paused goal included — and reloads the versioned seed.
+The reset response reports the goal it removed (`wiped_goal`), so surfaces can
+tell the merchant that autonomy stopped and the goal must be activated again.
+
+Because no scenario can meet its definition of done without an active goal
+(section 25 — the goal gate in section 13.2 suppresses every detector with
+`GOAL_NOT_AFFECTED`), `run` and `step` refuse to start while no goal is active
+(`409 NO_ACTIVE_GOAL`). An explicit `allow_without_goal` override exists solely
+to demonstrate suppression itself. The canonical operator order is therefore:
+reset, activate the scenario's goal (compile from its goal sentence through the
+normal `/v1/goals` endpoints — `goal.activated` is itself a raw event), then
+run or step.
+
 ### Individual scenarios
 
 1. Unexpected inventory reduction.

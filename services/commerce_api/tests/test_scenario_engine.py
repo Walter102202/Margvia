@@ -160,6 +160,13 @@ async def _reset(client) -> dict:
     return response.json()
 
 
+async def _activate_goal(client) -> dict:
+    goal = (await client.post("/v1/goals", json=make_contract())).json()
+    response = await client.post(f"/v1/goals/{goal['goal_id']}/activate")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 # --- discovery ---------------------------------------------------------------------------------
 
 
@@ -253,11 +260,66 @@ async def test_reset_with_missing_seed_dir_gives_clear_error(app, platform, tmp_
     assert "seed data directory not found" in excinfo.value.detail
 
 
+# --- goal guardrail (PRD 13.2 / 25: playback without an active goal only suppresses) -----------
+
+
+async def test_run_without_active_goal_409(client, scenario_files):
+    await _reset(client)
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
+    assert response.status_code == 409
+    assert "NO_ACTIVE_GOAL" in response.json()["detail"]
+
+
+async def test_step_without_active_goal_409(client, scenario_files):
+    await _reset(client)
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
+    assert response.status_code == 409
+    assert "NO_ACTIVE_GOAL" in response.json()["detail"]
+
+
+async def test_run_without_goal_explicit_override(app, client, scenario_files):
+    run = await _reset(client)
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run?allow_without_goal=true")
+    assert response.status_code == 200
+    await app.state.scenario_engine.wait(run["scenario_run_id"])
+    final = (await client.get(f"/v1/scenarios/runs/{run['scenario_run_id']}")).json()
+    assert final["status"] == "completed"
+
+
+async def test_paused_goal_does_not_satisfy_the_guardrail(client, scenario_files):
+    await _reset(client)
+    goal = await _activate_goal(client)
+    await client.post(f"/v1/goals/{goal['goal_id']}/pause")
+    response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
+    assert response.status_code == 409
+    assert "NO_ACTIVE_GOAL" in response.json()["detail"]
+
+
+async def test_reset_reports_the_goal_it_wiped(client, scenario_files):
+    await _reset(client)
+    goal = await _activate_goal(client)
+
+    run = await _reset(client)
+    assert run["wiped_goal"] == {
+        "goal_id": goal["goal_id"],
+        "status": "active",
+        "source_text": goal["source_text"],
+    }
+    # The goal is really gone, and the wipe report is response-only metadata.
+    assert (await client.get("/v1/goals/current")).status_code == 404
+    stored = (await client.get(f"/v1/scenarios/runs/{run['scenario_run_id']}")).json()
+    assert "wiped_goal" not in stored
+
+    # A reset over a goal-less store reports nothing wiped (stable shape).
+    assert (await _reset(client))["wiped_goal"] is None
+
+
 # --- step ---------------------------------------------------------------------------------------
 
 
 async def test_step_injects_event_through_normal_path(client, platform, scenario_files):
     run = await _reset(client)
+    await _activate_goal(client)
     virtual_start = datetime.fromisoformat(run["virtual_start"])
 
     response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
@@ -284,6 +346,7 @@ async def test_step_injects_event_through_normal_path(client, platform, scenario
 
 async def test_step_stamps_virtual_offset(client, platform, scenario_files):
     run = await _reset(client)
+    await _activate_goal(client)
     virtual_start = datetime.fromisoformat(run["virtual_start"]).astimezone(UTC)
 
     await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
@@ -319,6 +382,7 @@ async def test_advance_day_emits_daily_review_root_event(client, platform, scena
 
 async def test_step_completes_and_refuses_past_the_end(client, scenario_files):
     await _reset(client)
+    await _activate_goal(client)
     for _ in range(4):
         response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
         assert response.status_code == 200
@@ -335,6 +399,7 @@ async def test_step_completes_and_refuses_past_the_end(client, scenario_files):
 
 async def test_run_plays_full_timeline(app, client, platform, scenario_files):
     run = await _reset(client)
+    await _activate_goal(client)
     response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
     assert response.status_code == 200
 
@@ -356,6 +421,7 @@ async def test_run_without_reset_409(client, scenario_files):
 
 async def test_pause_then_resume_run(client, app, scenario_files):
     run = await _reset(client)
+    await _activate_goal(client)
     paused = await client.post(f"/v1/scenarios/{SCENARIO_ID}/pause")
     assert paused.status_code == 200
     assert paused.json()["status"] == "paused"
@@ -380,6 +446,7 @@ async def test_get_unknown_run_404(client, scenario_files):
 
 async def test_run_after_completion_409(client, app, scenario_files):
     run = await _reset(client)
+    await _activate_goal(client)
     await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
     await app.state.scenario_engine.wait(run["scenario_run_id"])
     response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")

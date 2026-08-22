@@ -9,12 +9,15 @@
  * Because `reset` clears the store (goals included) and detector signals must
  * pass the goal gate (PRD 13.2), each card also offers a one-click
  * compile-and-activate of the scenario's goal sentence via the normal
- * /v1/goals endpoints.
+ * /v1/goals endpoints, and enforces the canonical order (PRD 23 "Reset
+ * semantics"): reset asks for confirmation while a goal is active and reports
+ * the goal it wiped; run/step stay disabled until a goal is active, mirroring
+ * the backend's 409 NO_ACTIVE_GOAL guardrail.
  */
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { api, useCurrentGoal, useScenarioRun, useScenarios } from "@/lib/api";
 import {
@@ -59,6 +62,30 @@ function ScenarioCard({
   const { data: run } = useScenarioRun(runId);
 
   const goalActive = goal != null && (goal.status === "active" || goal.status === "paused");
+  // Playback (run/step) needs status "active": the backend refuses otherwise
+  // (409 NO_ACTIVE_GOAL) because a goal-less run only records suppressed detectors.
+  const goalRunnable = goal?.status === "active";
+
+  // Reset deletes the whole store, active goal included: arm a confirm step
+  // while a goal exists, and surface what a reset actually wiped afterwards.
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [wipedGoal, setWipedGoal] = useState<ScenarioRun["wiped_goal"]>(null);
+  useEffect(() => {
+    if (!confirmReset) return;
+    const timer = setTimeout(() => setConfirmReset(false), 6000);
+    return () => clearTimeout(timer);
+  }, [confirmReset]);
+
+  const resetScenario = async () => {
+    if (goalActive && !confirmReset) {
+      setConfirmReset(true);
+      return;
+    }
+    setConfirmReset(false);
+    const result = await controls.invoke("reset");
+    if (result?.wiped_goal) setWipedGoal(result.wiped_goal);
+    refreshGoal();
+  };
 
   const activateGoal = async () => {
     setGoalBusy(true);
@@ -70,6 +97,7 @@ function ScenarioCard({
       }
       const created = await api.createGoal(compiled as GoalContractDraft);
       await api.activateGoal(created.goal_id);
+      setWipedGoal(null);
       refreshGoal();
     } catch (cause) {
       setGoalError(errorMessage(cause));
@@ -108,12 +136,14 @@ function ScenarioCard({
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <LabButton
-          label="Reset"
-          busy={controls.pending === "reset"}
-          disabled={controls.pending !== null}
-          onClick={() => void controls.invoke("reset")}
-        />
+        <span title={goalActive ? "Reset deletes the whole store, active goal included" : undefined}>
+          <LabButton
+            label={confirmReset ? "Confirm reset — deletes goal" : "Reset"}
+            busy={controls.pending === "reset"}
+            disabled={controls.pending !== null}
+            onClick={() => void resetScenario()}
+          />
+        </span>
         {scenario.goal_text && (
           <LabButton
             label={goalActive ? "Goal active" : "Activate goal"}
@@ -122,19 +152,23 @@ function ScenarioCard({
             onClick={() => void activateGoal()}
           />
         )}
-        <LabButton
-          label="Run"
-          primary
-          busy={controls.pending === "run"}
-          disabled={controls.pending !== null}
-          onClick={() => void controls.invoke("run")}
-        />
-        <LabButton
-          label="Step"
-          busy={controls.pending === "step"}
-          disabled={controls.pending !== null}
-          onClick={() => void controls.invoke("step")}
-        />
+        <span title={goalRunnable ? undefined : "Activate a goal first — playback refuses without one"}>
+          <LabButton
+            label="Run"
+            primary
+            busy={controls.pending === "run"}
+            disabled={!goalRunnable || controls.pending !== null}
+            onClick={() => void controls.invoke("run")}
+          />
+        </span>
+        <span title={goalRunnable ? undefined : "Activate a goal first — playback refuses without one"}>
+          <LabButton
+            label="Step"
+            busy={controls.pending === "step"}
+            disabled={!goalRunnable || controls.pending !== null}
+            onClick={() => void controls.invoke("step")}
+          />
+        </span>
         <LabButton
           label="Pause"
           busy={controls.pending === "pause"}
@@ -162,6 +196,21 @@ function ScenarioCard({
         )}
       </div>
 
+      {!goalRunnable && scenario.goal_text && (
+        <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.16em] text-amber-700">
+          run &amp; step need an active goal — a goal-less run only records suppressed
+          detector runs (GOAL_NOT_AFFECTED)
+        </p>
+      )}
+      {wipedGoal && !goalActive && (
+        <div
+          role="status"
+          className="mt-2 rounded-sm border border-amber-700/40 bg-amber-500/10 px-2.5 py-1.5 font-mono text-[11px] text-amber-800"
+        >
+          reset deleted the active goal ({wipedGoal.goal_id}) — activate a goal again
+          before running
+        </div>
+      )}
       {controls.error && (
         <div className="mt-2">
           <ErrorNote message={controls.error} />
@@ -169,7 +218,7 @@ function ScenarioCard({
       )}
       {goalError && (
         <div className="mt-2">
-          <ErrorNote message={goalError} />
+          <ErrorNote message={`Goal activation failed — ${goalError}`} />
         </div>
       )}
     </article>
