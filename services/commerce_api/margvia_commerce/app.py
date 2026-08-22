@@ -44,6 +44,16 @@ logger = logging.getLogger(__name__)
 SERVICE_NAME = "commerce-api"
 PRODUCER_VERSION = os.environ.get("MARGVIA_PRODUCER_VERSION", "local-dev")
 
+# A real-model compile (MARGVIA_MODEL_BACKEND=litellm/vertex) takes ~10s of LLM
+# latency; httpx's 5s default read timeout turned every such compile into
+# AGENT_RUNTIME_UNAVAILABLE. Connect stays short so a down runtime fails fast.
+COMPILE_CLIENT_TIMEOUT = httpx.Timeout(60.0, connect=5.0)
+
+
+def default_compile_client() -> httpx.AsyncClient:
+    """HTTP client for the goal-compile proxy (see ``COMPILE_CLIENT_TIMEOUT``)."""
+    return httpx.AsyncClient(timeout=COMPILE_CLIENT_TIMEOUT)
+
 
 def create_app(
     platform: Platform | None = None,
@@ -65,7 +75,7 @@ def create_app(
     if platform is None:
         platform = build_platform(Settings())
     settings = platform.settings
-    client_factory = http_client_factory or (lambda: httpx.AsyncClient())
+    client_factory = http_client_factory or default_compile_client
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

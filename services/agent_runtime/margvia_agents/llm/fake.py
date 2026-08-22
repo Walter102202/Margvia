@@ -65,19 +65,8 @@ RELAXED_MAX_STOCKOUT: Final[float] = 0.20
 DEFAULT_MAX_DOWNSIDE: Final[float] = 200.0
 DEFAULT_MIN_CONFIDENCE: Final[float] = 0.60
 
-COMPILER_ALLOWED_ACTIONS: Final[list[str]] = [
-    "update_product_price",
-    "update_product_discount",
-    "create_bundle",
-    "pause_bundle",
-    "replace_bundle_product",
-    "reorder_storefront",
-    "set_featured_product",
-    "create_campaign",
-    "pause_campaign",
-    "update_free_shipping_threshold",
-    "update_checkout_message",
-]
+# Single source of truth lives next to the compiler prompt (v2 lists it verbatim).
+from ..agents.objective_compiler import COMPILER_ALLOWED_ACTIONS  # noqa: E402
 
 
 def _request_char_count(llm_request: LlmRequest) -> int:
