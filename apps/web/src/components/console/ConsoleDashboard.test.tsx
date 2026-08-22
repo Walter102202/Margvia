@@ -15,6 +15,15 @@ vi.mock("./TickerValue", () => ({
 const apiState = vi.hoisted(() => ({
   dashboardError: undefined as { status: number; detail: string } | undefined,
   operatingError: undefined as { status: number; detail: string } | undefined,
+  decisions: [
+    {
+      decision_id: "inc_inventory_1",
+      story_id: "inc_inventory_1",
+      status: "Evaluating options",
+      headline: "Hair Oil may sell out before the goal ends",
+      opened_at: "2026-08-22T00:15:00+00:00",
+    },
+  ] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/lib/api", () => {
@@ -109,6 +118,13 @@ vi.mock("@/lib/api", () => {
       isValidating: false,
       mutate: vi.fn(),
     }),
+    useDecisions: () => ({
+      data: { decisions: apiState.decisions, count: apiState.decisions.length },
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    }),
     useDailySales: (query: { days?: number; startDate?: string; endDate?: string } | null) => {
       const hasApiError = query && "startDate" in query && query.startDate === "2026-01-01";
       return {
@@ -132,6 +148,15 @@ vi.mock("@/lib/api", () => {
 afterEach(() => {
   apiState.dashboardError = undefined;
   apiState.operatingError = undefined;
+  apiState.decisions = [
+    {
+      decision_id: "inc_inventory_1",
+      story_id: "inc_inventory_1",
+      status: "Evaluating options",
+      headline: "Hair Oil may sell out before the goal ends",
+      opened_at: "2026-08-22T00:15:00+00:00",
+    },
+  ];
   cleanup();
 });
 
@@ -177,6 +202,54 @@ describe("Merchant overview", () => {
       name: /Hair Oil may sell out before the goal ends/i,
     });
     assert.equal(decision.getAttribute("href"), "/console/decisions/inc_inventory_1");
+  });
+
+  test("lists at most three active situations, ordered by business priority", () => {
+    apiState.decisions = [
+      {
+        decision_id: "inc_1",
+        story_id: "inc_1",
+        status: "Evaluating options",
+        headline: "Hair Oil may sell out before the goal ends",
+        opened_at: "2026-08-22T00:15:00+00:00",
+      },
+      {
+        decision_id: "inc_2",
+        story_id: "inc_2",
+        status: "Taking action",
+        headline: "Gross margin is slipping below the goal's minimum",
+        opened_at: "2026-08-22T00:16:00+00:00",
+      },
+      {
+        decision_id: "inc_3",
+        story_id: "inc_3",
+        status: "Measuring results",
+        headline: "The active campaign is losing money",
+        opened_at: "2026-08-22T00:17:00+00:00",
+      },
+      {
+        decision_id: "inc_4",
+        story_id: "inc_4",
+        status: "Watching",
+        headline: "Checkout abandonment is rising",
+        opened_at: "2026-08-22T00:18:00+00:00",
+      },
+      {
+        decision_id: "inc_5",
+        story_id: "inc_5",
+        status: "Resolved",
+        headline: "A resolved situation stays out of the handling list",
+        opened_at: "2026-08-22T00:10:00+00:00",
+      },
+    ];
+    render(<ConsoleDashboard />);
+
+    assert.ok(screen.getByRole("link", { name: /Hair Oil may sell out/ }));
+    assert.ok(screen.getByRole("link", { name: /Gross margin is slipping/ }));
+    assert.ok(screen.getByRole("link", { name: /campaign is losing money/ }));
+    assert.equal(screen.queryByRole("link", { name: /Checkout abandonment/ }), null);
+    assert.equal(screen.queryByText(/resolved situation stays out/), null);
+    assert.ok(screen.getByText("4 active situations, ordered by business priority."));
   });
 
   test("keeps implementation telemetry out of the business overview", () => {

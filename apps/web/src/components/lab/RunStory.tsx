@@ -1,10 +1,14 @@
+"use client";
+
 import Link from "next/link";
+import { useState } from "react";
 
 import { aggregateBusinessActivity, businessStage } from "@/lib/lab";
 import type { LabAggregate } from "@/lib/lab";
 import type { BusinessStory, ScenarioRun } from "@/lib/types";
 
 import BusinessStoryView from "../narrative/BusinessStoryView";
+import DecisionStatus from "../narrative/DecisionStatus";
 import BusinessActivity from "./BusinessActivity";
 import BusinessStageRail from "./BusinessStageRail";
 
@@ -39,7 +43,12 @@ export default function RunStory({
   operatingSummarySentence?: string | null;
 }) {
   const stage = businessStage(run, aggregate, decisions);
-  const story = decisions[0] ?? null;
+  const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
+  const visibleStories = decisions.slice(0, 3);
+  const story =
+    visibleStories.find((candidate) => candidate.decision_id === selectedStoryId) ??
+    visibleStories[0] ??
+    null;
   const events = run.injected_events
     .map((eventId) => aggregate.eventsById[eventId])
     .filter((event) => event !== undefined);
@@ -73,8 +82,44 @@ export default function RunStory({
 
       <section className="rounded-md border border-line bg-paper p-5">
         <p className="mb-4 font-mono text-[10px] uppercase tracking-[0.18em] text-moss">
-          Current business story
+          {visibleStories.length > 1 ? "Business stories" : "Current business story"}
         </p>
+        {visibleStories.length > 1 && (
+          <div className="mb-5 grid gap-2 sm:grid-cols-3">
+            {visibleStories.map((candidate) => {
+              const selected = candidate.decision_id === story?.decision_id;
+              return (
+                <button
+                  key={candidate.decision_id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setSelectedStoryId(candidate.decision_id)}
+                  className={`rounded-sm border p-3 text-left transition-colors ${
+                    selected
+                      ? "border-brass bg-brass/10"
+                      : "border-line bg-paper hover:border-brass/50"
+                  }`}
+                >
+                  <DecisionStatus status={candidate.status} />
+                  <span className="mt-2 block text-sm font-medium leading-snug text-ink">
+                    {candidate.headline}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {decisions.length > 3 && (
+          <p className="mb-4 text-[12px] text-moss">
+            Showing the {visibleStories.length} highest-priority situations.{" "}
+            <Link
+              href="/console/decisions"
+              className="text-brass underline underline-offset-4 hover:text-ink"
+            >
+              View all {decisions.length} decisions
+            </Link>
+          </p>
+        )}
         {story ? (
           <BusinessStoryView
             story={story}

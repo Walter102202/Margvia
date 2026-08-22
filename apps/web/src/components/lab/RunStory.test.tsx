@@ -258,6 +258,128 @@ test("weekly activity keeps all seven day chapters and places reversals in their
   assert.ok(screen.getByText("The storefront change reduced conversion and was reversed"));
 });
 
+test("every activity line and story shows its time of day in UTC", () => {
+  render(
+    <BusinessActivity
+      items={[
+        {
+          activityId: "activity_1",
+          occurredAt: "2026-08-22T12:04:00Z",
+          text: "Customers purchased 10 units.",
+          sourceEventIds: ["evt_1"],
+        },
+      ]}
+      weekly
+      totalDays={7}
+      virtualStart="2026-08-22T00:00:00Z"
+      stories={[
+        {
+          decision_id: "inc_3",
+          story_id: "inc_3",
+          opened_at: "2026-08-24T08:30:00Z",
+          status: "Change reversed",
+          headline: "The storefront change reduced conversion and was reversed",
+        } as BusinessStory,
+      ]}
+    />,
+  );
+
+  assert.ok(screen.getByText("12:04"));
+  assert.ok(screen.getByText("08:30"));
+});
+
+test("weekly days render as fixed-height cards that scroll internally", () => {
+  render(
+    <BusinessActivity
+      items={[]}
+      weekly
+      totalDays={7}
+      virtualStart="2026-08-22T00:00:00Z"
+    />,
+  );
+
+  const dayOne = screen.getByRole("heading", { name: "Day 1" }).closest("section");
+  assert.ok(dayOne, "each day is its own card");
+  assert.match(dayOne.className, /h-\d+/, "day cards have a fixed height");
+  const body = dayOne.querySelector("div");
+  assert.ok(body);
+  assert.match(body.className, /overflow-y-auto/, "day bodies scroll internally");
+});
+
+function story(id: string, headline: string): BusinessStory {
+  return {
+    decision_id: id,
+    story_id: id,
+    opened_at: "2026-08-22T10:00:00Z",
+    status: "Evaluating options",
+    headline,
+    category: "Inventory",
+    goal_relevance: {
+      relationship: "direct",
+      objective_or_constraint: "risk_constraints.maximum_stockout_probability_after_action",
+      explanation: "Projected availability exceeds the goal's accepted stockout-risk limit.",
+      estimated_goal_impact: 100,
+      impact_calculation: {},
+      action_authorized: true,
+    },
+    what_happened: `${headline} — what happened.`,
+    business_impact: `${headline} — why it matters.`,
+    decision: {
+      selected_action: null,
+      affected_entity: null,
+      before_value: null,
+      after_value: null,
+      duration: null,
+      expected_effect: null,
+      why_selected: null,
+      goal_constraints_protected: [],
+      alternatives_considered: [],
+      fallback: null,
+    },
+    actions: [],
+    outcome: null,
+    next_check: null,
+    supporting_metrics: [],
+  } as BusinessStory;
+}
+
+test("shows up to three selectable stories and links to the rest", async () => {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  const user = userEvent.setup();
+  render(
+    <RunStory
+      run={{
+        ...run,
+        scenario_id: "weekly_autopilot",
+        injected_events: [],
+        virtual_start: "2026-08-22T00:00:00Z",
+      }}
+      aggregate={aggregate()}
+      decisions={[
+        story("inc_1", "Hair Oil may sell out before the goal ends"),
+        story("inc_2", "Gross margin is slipping below the goal's minimum"),
+        story("inc_3", "The active campaign is losing money"),
+        story("inc_4", "Checkout abandonment is rising"),
+      ]}
+      goalSource="Increase revenue while protecting margin."
+      productNamesBySku={{}}
+    />,
+  );
+
+  const options = screen.getAllByRole("button", { name: /goal ends|minimum|losing money/ });
+  assert.equal(options.length, 3, "at most three stories are offered");
+  assert.equal(screen.queryByRole("button", { name: /Checkout abandonment/ }), null);
+  assert.ok(screen.getByRole("link", { name: /all 4 decisions/i }));
+
+  assert.ok(screen.getByText("Hair Oil may sell out before the goal ends — what happened."));
+  await user.click(
+    screen.getByRole("button", { name: /Gross margin is slipping below the goal's minimum/ }),
+  );
+  assert.ok(
+    screen.getByText("Gross margin is slipping below the goal's minimum — what happened."),
+  );
+});
+
 test("shows the operating summary as the final goal report", () => {
   render(
     <RunStory

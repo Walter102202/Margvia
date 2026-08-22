@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { useDashboard, useOperatingSummary } from "@/lib/api";
+import { useDashboard, useDecisions, useOperatingSummary } from "@/lib/api";
 import { formatDateTime, formatPct, formatUsd } from "@/lib/console";
 import { EmptyState, ErrorState, LiveBadge, LoadingState, Panel } from "./primitives";
 import OperatingSummary from "./OperatingSummary";
@@ -31,9 +31,12 @@ function GoalMetric({
   );
 }
 
+const CLOSED_STATUSES = new Set(["Resolved", "Change reversed"]);
+
 export default function ConsoleDashboard() {
   const dashboard = useDashboard();
   const operating = useOperatingSummary();
+  const decisions = useDecisions();
 
   if (!dashboard.data || !operating.data) {
     const error = dashboard.error ?? operating.error;
@@ -47,6 +50,10 @@ export default function ConsoleDashboard() {
   const data = dashboard.data;
   const summary = operating.data;
   const liveUpdatesInterrupted = Boolean(dashboard.error ?? operating.error);
+  const activeStories = (decisions.data?.decisions ?? []).filter(
+    (story) => !CLOSED_STATUSES.has(story.status),
+  );
+  const handledStories = activeStories.slice(0, 3);
 
   return (
     <div className="flex flex-col gap-5 pb-4">
@@ -111,7 +118,29 @@ export default function ConsoleDashboard() {
           </Link>
         }
       >
-        {summary.primary_story_id && summary.primary_headline ? (
+        {handledStories.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            {handledStories.map((story) => (
+              <Link
+                key={story.decision_id}
+                href={`/console/decisions/${encodeURIComponent(story.decision_id)}`}
+                className="group flex items-center justify-between gap-4 rounded-sm border border-line bg-linen px-4 py-3 hover:border-brass/50"
+              >
+                <span className="block text-sm font-medium text-ink group-hover:text-brass">
+                  {story.headline}
+                </span>
+                <span className="text-brass" aria-hidden="true">
+                  →
+                </span>
+              </Link>
+            ))}
+            <p className="mt-1 text-[11px] text-moss">
+              {activeStories.length === 1
+                ? "This is the only active situation."
+                : `${activeStories.length} active situations, ordered by business priority.`}
+            </p>
+          </div>
+        ) : summary.primary_story_id && summary.primary_headline ? (
           <Link
             href={`/console/decisions/${encodeURIComponent(summary.primary_story_id)}`}
             className="group flex items-center justify-between gap-4 rounded-sm border border-line bg-linen px-4 py-3 hover:border-brass/50"
