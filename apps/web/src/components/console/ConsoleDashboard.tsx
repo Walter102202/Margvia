@@ -32,6 +32,7 @@ import {
   Panel,
 } from "./primitives";
 import TickerValue from "./TickerValue";
+import SalesByCategory from "./SalesByCategory";
 
 function StatCard({
   label,
@@ -261,6 +262,8 @@ export default function ConsoleDashboard() {
           </ul>
         )}
       </Panel>
+
+      <SalesByCategory />
     </div>
   );
 }

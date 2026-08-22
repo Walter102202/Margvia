@@ -275,6 +275,24 @@ export interface Dashboard {
   estimated_model_cost_usd: string;
 }
 
+export interface DailySalesDay {
+  date: string;
+  total_cents: number;
+  by_category_cents: Record<string, number>;
+}
+
+export interface DailySales {
+  currency: "USD";
+  start_date: string;
+  end_date: string;
+  categories: string[];
+  days: DailySalesDay[];
+}
+
+export type DailySalesQuery =
+  | { days: 7 | 30 }
+  | { startDate: string; endDate: string };
+
 // --------------------------------------------------------------------------
 // Incidents + business trace (PRD sections 18, 22.3)
 // --------------------------------------------------------------------------

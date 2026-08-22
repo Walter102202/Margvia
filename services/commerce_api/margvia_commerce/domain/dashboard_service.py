@@ -12,8 +12,8 @@ open incidents and the goal's cost aggregates.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from margvia_forecasting import days_of_supply
@@ -24,6 +24,11 @@ MODEL_CALLS = "model_calls"
 AGENT_RUNS = "agent_runs"
 INCIDENTS = "incidents"
 SNAPSHOTS = "business_snapshots"
+ORDERS = "orders"
+PRODUCTS = "products"
+
+PREFERRED_PRODUCT_CATEGORIES = ("hair", "skin", "body")
+MAX_SALES_RANGE_DAYS = 366
 
 USAGE_CATEGORIES = (
     "prompt_tokens",
@@ -162,6 +167,99 @@ def _next_daily_review(goal: dict | None, now: datetime) -> str | None:
         except ValueError:
             pass
     return next_midnight.isoformat()
+
+
+def _money(value: Any) -> Decimal:
+    return Decimal(str(value or 0))
+
+
+def _to_cents(value: Decimal) -> int:
+    quantized = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return int(quantized * 100)
+
+
+def _order_date(order: dict) -> date | None:
+    raw = order.get("occurred_at")
+    if not raw:
+        return None
+    try:
+        occurred_at = datetime.fromisoformat(str(raw))
+    except ValueError:
+        return None
+    if occurred_at.tzinfo is None:
+        occurred_at = occurred_at.replace(tzinfo=UTC)
+    return occurred_at.astimezone(UTC).date()
+
+
+async def build_daily_sales(
+    platform: Platform, start_date: date, end_date: date
+) -> dict[str, Any]:
+    """Aggregate order revenue by UTC day and product category."""
+    store = platform.store
+    store_id = platform.settings.store_id
+    end_exclusive = end_date + timedelta(days=1)
+    start_iso = datetime.combine(start_date, time.min, tzinfo=UTC).isoformat()
+    end_iso = datetime.combine(end_exclusive, time.min, tzinfo=UTC).isoformat()
+
+    products = await store.query(PRODUCTS, [("store_id", "==", store_id)])
+    category_by_sku = {
+        str(product.get("sku")): str(product.get("category") or "other")
+        for product in products
+        if product.get("sku")
+    }
+    category_set = set(category_by_sku.values())
+
+    buckets: dict[date, dict[str, int]] = {}
+    cursor = start_date
+    while cursor <= end_date:
+        buckets[cursor] = {}
+        cursor += timedelta(days=1)
+
+    orders = await store.query(
+        ORDERS,
+        [
+            ("store_id", "==", store_id),
+            ("occurred_at", ">=", start_iso),
+            ("occurred_at", "<", end_iso),
+        ],
+        order_by="occurred_at",
+        descending=True,
+    )
+    for order in orders:
+        if order.get("store_id") != store_id or order.get("status") == "cancelled":
+            continue
+        day = _order_date(order)
+        if day is None or day not in buckets:
+            continue
+        for item in order.get("items") or []:
+            category = category_by_sku.get(str(item.get("sku")), "other")
+            category_set.add(category)
+            revenue = _money(item.get("unit_price")) * int(item.get("quantity", 0))
+            revenue -= _money(item.get("item_discount"))
+            buckets[day][category] = buckets[day].get(category, 0) + _to_cents(revenue)
+
+    preferred = [category for category in PREFERRED_PRODUCT_CATEGORIES if category in category_set]
+    categories = preferred + sorted(category_set.difference(preferred))
+    rows = []
+    for day, values in buckets.items():
+        by_category_cents = {
+            category: values.get(category, 0) for category in categories
+        }
+        rows.append(
+            {
+                "date": day.isoformat(),
+                "total_cents": sum(by_category_cents.values()),
+                "by_category_cents": by_category_cents,
+            }
+        )
+
+    return {
+        "currency": "USD",
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "categories": categories,
+        "days": rows,
+    }
 
 
 async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, Any]:

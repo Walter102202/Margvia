@@ -16,6 +16,8 @@ import type {
   CheckoutIn,
   CompileGoalResponse,
   CostChangeIn,
+  DailySales,
+  DailySalesQuery,
   Dashboard,
   GoalContract,
   GoalContractDraft,
@@ -128,6 +130,16 @@ export const api = {
 
   // -- Merchant: dashboard, incidents, actions (PRD 21) --------------------
   dashboard: () => get<Dashboard>("/v1/dashboard"),
+  dailySales: (query: DailySalesQuery) => {
+    const params = new URLSearchParams();
+    if ("days" in query) {
+      params.set("days", String(query.days));
+    } else {
+      params.set("start_date", query.startDate);
+      params.set("end_date", query.endDate);
+    }
+    return get<DailySales>(`/v1/dashboard/sales?${params.toString()}`);
+  },
   listIncidents: (options: { status?: string; limit?: number } = {}) => {
     const params = new URLSearchParams();
     if (options.status) params.set("status", options.status);
@@ -266,6 +278,16 @@ export function useStorefront(): SWRResponse<StorefrontView, ApiError> {
 
 export function useDashboard(): SWRResponse<Dashboard, ApiError> {
   return useSWR<Dashboard, ApiError>("dashboard", () => api.dashboard(), live);
+}
+
+export function useDailySales(
+  query: DailySalesQuery | null,
+): SWRResponse<DailySales, ApiError> {
+  return useSWR<DailySales, ApiError>(
+    query ? ["dashboard/sales", query] : null,
+    () => api.dailySales(query as DailySalesQuery),
+    live,
+  );
 }
 
 export function useCurrentGoal(): SWRResponse<GoalContract | null, ApiError> {

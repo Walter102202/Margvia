@@ -92,6 +92,37 @@ body {
   animation: value-tick 1.1s ease-out 1;
 }
 
+.sales-category-hair {
+  background: color-mix(in srgb, var(--tint-hair) 42%, var(--moss));
+}
+
+.sales-category-skin {
+  background: color-mix(in srgb, var(--tint-skin) 44%, var(--brass));
+}
+
+.sales-category-body {
+  background: color-mix(in srgb, var(--tint-body) 48%, var(--ink));
+}
+
+.sales-category-other {
+  background: var(--moss);
+}
+
+.sales-live-bar {
+  animation: sales-live-update 1.1s ease-out 1;
+}
+
+@keyframes sales-live-update {
+  0% {
+    filter: saturate(1.45) brightness(1.08);
+    box-shadow: 0 0 0 2px var(--brass);
+  }
+  100% {
+    filter: none;
+    box-shadow: none;
+  }
+}
+
 @keyframes value-tick {
   0% {
     color: var(--brass);
@@ -174,6 +205,9 @@ body {
     opacity: 0;
   }
   .value-tick {
+    animation: none;
+  }
+  .sales-live-bar {
     animation: none;
   }
   /* Render the mark's finished state; skip the drawing entirely. */

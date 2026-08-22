@@ -8,6 +8,7 @@
  */
 
 import type {
+  DailySalesQuery,
   GoalContract,
   GoalContractDraft,
   IncidentStatus,
@@ -17,6 +18,46 @@ import type {
   TraceStage,
   UsageCategory,
 } from "./types";
+
+export type SalesPeriod = "7d" | "30d" | "custom";
+export const MAX_SALES_RANGE_DAYS = 366;
+
+export function salesRequestParams(
+  period: SalesPeriod,
+  startDate = "",
+  endDate = "",
+): DailySalesQuery | null {
+  if (period === "7d") return { days: 7 };
+  if (period === "30d") return { days: 30 };
+  if (!startDate || !endDate || startDate > endDate) return null;
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  const rangeDays = Math.floor((end - start) / 86_400_000) + 1;
+  if (!Number.isFinite(rangeDays) || rangeDays > MAX_SALES_RANGE_DAYS) return null;
+  return { startDate, endDate };
+}
+
+export function salesAxisMax(totals: number[]): number {
+  let highest = 0;
+  for (const total of totals) highest = Math.max(highest, total);
+  if (highest <= 0) return 100;
+  const magnitude = 10 ** Math.floor(Math.log10(highest));
+  const ceiling = Math.ceil(highest / magnitude) * magnitude;
+  return ceiling <= highest ? ceiling + magnitude : ceiling;
+}
+
+export function usdFromCents(cents: number): number {
+  return cents / 100;
+}
+
+export function salesDateLabelAnchor(
+  index: number,
+  count: number,
+): "start" | "middle" | "end" {
+  if (index === 0) return "start";
+  if (index === count - 1) return "end";
+  return "middle";
+}
 
 // --------------------------------------------------------------------------
 // Safe readers over Record<string, unknown> audit documents

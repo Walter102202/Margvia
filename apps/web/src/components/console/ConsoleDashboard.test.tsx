@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, test, vi } from "vitest";
+
+import ConsoleDashboard from "./ConsoleDashboard";
+
+vi.mock("@/lib/api", () => {
+  const dashboard = {
+    store_id: "demo_store",
+    as_of: "2026-08-22T12:00:00+00:00",
+    state_version: 42,
+    revenue_realized: 24404,
+    baseline_forecast: 28000,
+    current_forecast: 29100,
+    revenue_lift: 1100,
+    gross_margin_current: 0.42,
+    gross_margin_projected: 0.43,
+    marketing_spend: 120,
+    remaining_budget: 180,
+    stockout_risk: { at_risk_count: 0, skus: [] },
+    autonomy: { mode: "autonomous_within_policy", goal_status: "active" },
+    next_daily_review: "2026-08-23T00:00:00+00:00",
+    active_incidents: [],
+    active_incident_count: 0,
+    goal: {
+      goal_id: "goal_1",
+      source_text: "Maximize net revenue within policy.",
+      status: "active",
+      horizon: {
+        start_at: "2026-08-22T00:00:00+00:00",
+        end_at: "2026-08-29T00:00:00+00:00",
+      },
+    },
+    model_call_count: 4,
+    estimated_model_cost_usd: "0.0042",
+  };
+  const sales7 = {
+    currency: "USD",
+    start_date: "2026-08-16",
+    end_date: "2026-08-22",
+    categories: ["hair", "skin", "body"],
+    days: Array.from({ length: 7 }, (_, index) => ({
+      date: `2026-08-${String(16 + index).padStart(2, "0")}`,
+      total_cents: (300 + index * 20) * 100,
+      by_category_cents: {
+        hair: (100 + index * 10) * 100,
+        skin: 12000,
+        body: (80 + index * 10) * 100,
+      },
+    })),
+  };
+  const sales30 = {
+    currency: "USD",
+    start_date: "2026-07-24",
+    end_date: "2026-08-22",
+    categories: ["hair", "skin", "body"],
+    days: Array.from({ length: 30 }, (_, index) => ({
+      date: new Date(Date.UTC(2026, 6, 24 + index)).toISOString().slice(0, 10),
+      total_cents: 40000,
+      by_category_cents: { hair: 15000, skin: 14000, body: 11000 },
+    })),
+  };
+
+  return {
+    useDashboard: () => ({
+      data: dashboard,
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    }),
+    useDailySales: (query: { days?: number; startDate?: string; endDate?: string } | null) => {
+      const hasApiError = query && "startDate" in query && query.startDate === "2026-01-01";
+      return {
+        data: hasApiError
+          ? sales7
+          :
+        query && "startDate" in query && query.startDate && query.endDate
+          ? { ...sales7, start_date: query.startDate, end_date: query.endDate }
+          : query && "days" in query && query.days === 30
+            ? sales30
+            : sales7,
+        error: hasApiError ? { status: 503, detail: "temporarily unavailable" } : undefined,
+        isLoading: false,
+        isValidating: false,
+        mutate: vi.fn(),
+      };
+    },
+  };
+});
+
+afterEach(cleanup);
+
+describe("Console sales chart", () => {
+  test("shows seven stacked daily bars by default", () => {
+    render(<ConsoleDashboard />);
+
+    assert.ok(screen.queryByRole("heading", { name: "Sales by category" }));
+    assert.ok(screen.getByRole("group", { name: "Sales period" }));
+    assert.equal(screen.getByRole("button", { name: "7 days" }).getAttribute("aria-pressed"), "true");
+    assert.equal(screen.getAllByRole("button", { name: /2026 · total/i }).length, 7);
+    assert.ok(screen.getByText("Hair"));
+    assert.ok(screen.getByText("Skin"));
+    assert.ok(screen.getByText("Body"));
+  });
+
+  test("switches the visible range to thirty days", async () => {
+    const user = userEvent.setup();
+    render(<ConsoleDashboard />);
+
+    await user.click(screen.getByRole("button", { name: "30 days" }));
+
+    assert.equal(screen.getByRole("button", { name: "30 days" }).getAttribute("aria-pressed"), "true");
+    assert.ok(screen.getByText("Jul 24–Aug 22, 2026"));
+  });
+
+  test("reveals an explicit date form for a custom range", async () => {
+    const user = userEvent.setup();
+    render(<ConsoleDashboard />);
+
+    await user.click(screen.getByRole("button", { name: "Custom" }));
+
+    assert.ok(screen.getByLabelText("Start date"));
+    assert.ok(screen.getByLabelText("End date"));
+    assert.ok(screen.getByRole("button", { name: "Apply range" }));
+  });
+
+  test("applies both custom dates to the visible sales range", async () => {
+    const user = userEvent.setup();
+    render(<ConsoleDashboard />);
+    await user.click(screen.getByRole("button", { name: "Custom" }));
+
+    fireEvent.change(screen.getByLabelText("Start date"), {
+      target: { value: "2026-08-01" },
+    });
+    fireEvent.change(screen.getByLabelText("End date"), {
+      target: { value: "2026-08-10" },
+    });
+    await user.click(screen.getByRole("button", { name: "Apply range" }));
+
+    assert.ok(screen.getByText("Aug 1–Aug 10, 2026"));
+  });
+
+  test("blocks custom ranges longer than 366 days", async () => {
+    const user = userEvent.setup();
+    render(<ConsoleDashboard />);
+    await user.click(screen.getByRole("button", { name: "Custom" }));
+
+    fireEvent.change(screen.getByLabelText("Start date"), {
+      target: { value: "2025-01-01" },
+    });
+    fireEvent.change(screen.getByLabelText("End date"), {
+      target: { value: "2026-01-02" },
+    });
+
+    assert.equal(screen.getByRole("button", { name: "Apply range" }).hasAttribute("disabled"), true);
+    assert.ok(screen.getByText("Custom ranges can include up to 366 days."));
+  });
+
+  test("shows an API error instead of stale chart data", async () => {
+    const user = userEvent.setup();
+    render(<ConsoleDashboard />);
+    await user.click(screen.getByRole("button", { name: "Custom" }));
+
+    fireEvent.change(screen.getByLabelText("Start date"), {
+      target: { value: "2026-01-01" },
+    });
+    fireEvent.change(screen.getByLabelText("End date"), {
+      target: { value: "2026-01-02" },
+    });
+    await user.click(screen.getByRole("button", { name: "Apply range" }));
+
+    assert.ok(screen.getByText("Sales history is unavailable."));
+    assert.equal(screen.queryByRole("button", { name: /August 16, 2026 · total/i }), null);
+  });
+});

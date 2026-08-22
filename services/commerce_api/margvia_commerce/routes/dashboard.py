@@ -1,12 +1,17 @@
-"""Merchant dashboard endpoint (PRD section 22.2)."""
+"""Merchant dashboard endpoints (PRD section 22.2)."""
 
+from datetime import date, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query
 from margvia_platform.ports import Platform
 
 from ..deps import get_goal_service, get_platform
-from ..domain.dashboard_service import build_dashboard
+from ..domain.dashboard_service import (
+    MAX_SALES_RANGE_DAYS,
+    build_daily_sales,
+    build_dashboard,
+)
 from ..domain.goal_service import GoalService
 
 router = APIRouter(prefix="/v1", tags=["dashboard"])
@@ -19,3 +24,36 @@ async def dashboard(
 ) -> dict:
     goal = await goals.current()
     return await build_dashboard(platform, goal)
+
+
+@router.get("/dashboard/sales")
+async def dashboard_sales(
+    platform: Annotated[Platform, Depends(get_platform)],
+    days: Annotated[int, Query()] = 7,
+    start_date: Annotated[date | None, Query()] = None,
+    end_date: Annotated[date | None, Query()] = None,
+) -> dict:
+    if days not in (7, 30):
+        raise HTTPException(status_code=422, detail="days must be either 7 or 30")
+    if (start_date is None) != (end_date is None):
+        raise HTTPException(
+            status_code=422,
+            detail="start_date and end_date are both required for a custom range",
+        )
+    if start_date is not None and end_date is not None:
+        if start_date > end_date:
+            raise HTTPException(
+                status_code=422,
+                detail="start_date must be on or before end_date",
+            )
+        range_days = (end_date - start_date).days + 1
+        if range_days > MAX_SALES_RANGE_DAYS or end_date == date.max:
+            raise HTTPException(
+                status_code=422,
+                detail=f"custom range must contain at most {MAX_SALES_RANGE_DAYS} days",
+            )
+        range_start, range_end = start_date, end_date
+    else:
+        range_end = platform.clock.now().date()
+        range_start = range_end - timedelta(days=days - 1)
+    return await build_daily_sales(platform, range_start, range_end)
