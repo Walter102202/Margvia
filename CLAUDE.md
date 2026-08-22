@@ -1,0 +1,101 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Margvia — an autonomous commerce operator (hackathon project, Google ADK + Gemini via Vertex AI). The authoritative spec is `Margvia_PRD_v2.0.md` at the repo root; code, docs and tests cite it constantly as "PRD §N". Core invariant: **the LLM proposes; code controls** — forecasts, detectors, policy checks, tool execution, idempotency and rollback are deterministic, and no raw event ever invokes the model.
+
+## Repository workflow — never work on `main`
+
+Every change lives on its own branch in its own worktree; `main` only ever moves
+through a pull request. Before touching a file, check where you are (`git branch --show-current`)
+and if the answer is `main`, create the worktree first:
+
+```bash
+uv run python scripts/new_worktree.py feat/<short-name>   # -> .worktrees/<short-name>, branch from origin/main
+cd .worktrees/<short-name>
+```
+
+Branch prefixes follow the commit types (`feat/`, `fix/`, `chore/`, `docs/`); the worktree
+directory is the branch name's last segment. Commit there, then `git push -u origin <branch>`
+and open a PR. `.githooks/pre-push` rejects any push to `main` once a clone has run
+`git config core.hooksPath .githooks` (one-time, per clone — hooks are not cloned). Full
+contributor guide: `CONTRIBUTING.md`; the principles behind it: `CONSTITUTION.md`.
+
+## Commands
+
+Python side is a uv workspace (Python 3.13+); the web app uses pnpm.
+
+```bash
+uv sync --all-packages                 # install Python workspace
+pnpm --dir apps/web install            # install web app
+
+uv run python scripts/dev_all.py       # all 3 backend services in ONE process (:8001/:8002/:8003)
+pnpm --dir apps/web dev                # Next.js app on :3000 (/ storefront, /console, /lab)
+
+uv run pytest                          # full battery (packages + services + tests/)
+uv run pytest packages/platform/tests  # one package's tests
+uv run pytest packages/platform/tests/test_settings.py::test_name   # single test
+uv run ruff check .                    # lint (excludes apps/, infra/)
+pnpm --dir apps/web lint               # web lint
+pnpm --dir apps/web build              # web production build
+
+uv run python evals/runner.py                    # agent evals, fake backend (must be 100% green)
+uv run python evals/runner.py --suite planning   # one suite; --backend vertex is the GCP-day switch
+uv run python scripts/seed.py                    # validate committed seed data
+```
+
+pytest runs with `asyncio_mode = auto` (async tests need no decorator) and `--import-mode=importlib`. Ruff: py313, line length 100 (E501 ignored), rules E/F/I/UP/B.
+
+## Architecture
+
+Hexagonal (ports & adapters). Local mode and GCP mode run the **same code path** — only adapters swap, selected purely by env vars (see `.env.example`). Full detail with diagrams: `docs/architecture.md`; GCP switch runbook: `docs/gcp-connection.md`.
+
+- `packages/platform` defines the ports (`DocumentStore`, `EventBus`, `TaskQueue`, `Clock`) in `ports.py`, local adapters in `local/`, GCP adapters (Firestore, Pub/Sub, Cloud Tasks) in `gcp/` — imported lazily so local mode never imports `google.cloud` (there is a test enforcing this). Each service receives one `Platform` object from `margvia_platform.factory.build_platform`.
+- The local bus builds the exact Pub/Sub push envelope and POSTs it over real HTTP to the sibling service; the local task queue divides delays by `MARGVIA_TIME_SCALE` (how the Scenario Lab compresses a 7-day goal into minutes). `scripts/dev_all.py` runs all three services in one process sharing one in-memory platform, so cross-service state behaves like shared Firestore.
+- Documents carry `store_id`, `_version` (optimistic concurrency; `VersionConflictError` on mismatch) and `_updated_at`.
+
+Pipeline (identical both modes):
+
+```
+Raw events → state update → DetectorRun (always persisted, even suppressed) → Signal → Incident
+  → bounded ADK run: LoadContext → CommerceDirector (LLM) → ActionPlanner (LLM)
+    → DeterministicSimulation → PolicyGate (9 hard rules) → RiskAuditor (LLM, can remove, never resurrect)
+    → deterministic ranking → Tool Gateway execution → scheduled verification
+  → maintain / replan (≤2) / rollback
+```
+
+- **Services** (FastAPI): `commerce_api` :8001 (source of truth, public §21 API, Tool Gateway routes, Scenario Lab engine), `signal_worker` :8002 (event ingestion, aggregates, 7 detectors, incidents), `agent_runtime` :8003 (ADK graph, verifier). Internal endpoints require the `X-Margvia-Internal` token.
+- **Model backend**: `margvia_agents.llm.fake.FakeGeminiLlm` is a real ADK `BaseLlm` subclass returning deterministic schema-valid JSON derived only from the structured stage context — the entire ADK path is identical locally and on Vertex; the switch is `MARGVIA_MODEL_BACKEND=vertex` via `margvia_agents.llm.factory.get_model`. Invalid model output gets exactly one repair retry, then the run is `FAILED_SCHEMA` and no tools execute.
+- **Causality**: every artifact carries `correlation_id`, `root_trigger_id`, `causation_ref` (defined in `packages/event_schemas`), so an incident's full timeline is reconstructable. Business audit writes are mandatory; telemetry export is best-effort and must never block or alter a decision.
+- **Cost accounting**: model cost = `usage_metadata` × versioned pricing catalog (`packages/pricing_catalog`), never an extra LLM call.
+
+### Directory name ≠ import name
+
+Workspace member directories differ from their Python package/import names:
+
+| Directory | Import as |
+| --- | --- |
+| `packages/domain_models` | `margvia_domain` |
+| `packages/event_schemas` | `margvia_events` |
+| `packages/observability` | `margvia_obs` |
+| `packages/pricing_catalog` | `margvia_pricing` |
+| `packages/policy_engine` | `margvia_policy` |
+| `packages/simulator` | `margvia_sim` |
+| `packages/tool_gateway` | `margvia_tools` |
+| `services/commerce_api` | `margvia_commerce` |
+| `services/signal_worker` | `margvia_signals` |
+| `services/agent_runtime` | `margvia_agents` |
+
+(`platform`, `detectors`, `forecasting` map to `margvia_<same>`.)
+
+## Determinism conventions
+
+- All seed/scenario data is deterministic-seeded; the committed 60-day history is anchored at `2026-08-19T00:00:00Z` (the `ANCHOR` in `tests/conftest.py`). Regenerate for a later demo date with `uv run python scenarios/seed_store/generate.py --anchor <ISO-8601>`.
+- Eval cases (`evals/<suite>/cases/*.json`) must stay deterministic: derive expectations from case inputs, never wall-clock time or random ids. The fake backend reproduces every output bit-for-bit; workflow-run ids (and Monte-Carlo seeds) derive from `case_id`. See `evals/README.md` for the case schema and per-suite semantics.
+- Scenarios (`scenarios/<id>/`) contain raw events only — one per detector, plus `weekly_autopilot`.
+
+## Web app
+
+`apps/web` is Next.js 16 / React 19 / Tailwind 4 and has its own `CLAUDE.md` → `AGENTS.md` (auto-regenerated by `next dev`): this Next.js version has breaking changes, so consult `apps/web/node_modules/next/dist/docs/` before writing app code there. Animation stack is Lenis + GSAP. The web app is excluded from pytest and ruff.

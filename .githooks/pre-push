@@ -1,0 +1,56 @@
+#!/bin/sh
+#
+# Margvia pre-push hook — refuse any push whose destination is `main`.
+#
+# Every change lands on a branch, in its own worktree under `.worktrees/`, and
+# reaches `main` through a pull request. See CONTRIBUTING.md.
+#
+# Enabled per clone (hooks are not cloned):
+#
+#     git config core.hooksPath .githooks
+#
+# Git feeds one line per ref on stdin (githooks(5)):
+#
+#     <local ref> <local sha1> <remote ref> <remote sha1>
+#
+# Only <remote ref> matters here: it is the ref the push would create, update or
+# delete on the remote, so `git push origin HEAD:main` and `git push origin
+# :main` are caught just as `git push origin main` is.
+
+protected_ref='refs/heads/main'
+blocked=''
+
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+	[ -n "$remote_ref" ] || continue
+	if [ "$remote_ref" = "$protected_ref" ]; then
+		blocked="$remote_ref"
+	fi
+done
+
+if [ -n "$blocked" ]; then
+	cat >&2 <<'EOF'
+
+  REJECTED: main is protected in this repository.
+
+  Nothing is pushed straight to main — changes land on a branch and reach main
+  through a pull request.
+
+  Start the work in its own worktree instead:
+
+      uv run python scripts/new_worktree.py feat/<short-name>
+      cd .worktrees/<short-name>
+      # commit, then:
+      git push -u origin feat/<short-name>
+
+  Then open a pull request against main.
+
+  Escape hatch: `git push --no-verify` skips this check. It is meant for the
+  cases where main legitimately has to move directly — restoring main after an
+  accident, or a repository-administration push agreed with the other
+  maintainers. It is not the way to land a change.
+
+EOF
+	exit 1
+fi
+
+exit 0

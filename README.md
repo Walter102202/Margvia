@@ -142,6 +142,19 @@ The step-by-step runbook with the exact env flip table is **[docs/gcp-connection
 | Devpost description reflects actual implemented behavior | ⏳ Pending (facts-only skeleton: docs/devpost-story.md) |
 | Submission remains unchanged during judging | ⏳ Pending (submission-time step) |
 
+## Working on this repository
+
+`main` is never written to directly: every change is developed on its own branch in its own
+worktree under `.worktrees/` and merged through a pull request.
+
+```bash
+git config core.hooksPath .githooks                        # one-time, per clone — enables the pre-push guard
+uv run python scripts/new_worktree.py feat/<short-name>    # branch + worktree from origin/main
+```
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) — the full workflow: clone → hooks → worktree → commit → PR
+- [CONSTITUTION.md](CONSTITUTION.md) — the principles this project holds itself to
+
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md) — topology, event flow, ADK graph, observability layers

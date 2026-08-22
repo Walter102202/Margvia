@@ -1,0 +1,151 @@
+# Contributing to Margvia
+
+One rule above all others: **`main` is never written to directly.** Every change
+— code, docs, seed data, a one-line typo fix — is developed on its own branch,
+in its own worktree, and reaches `main` through a pull request.
+
+The principles behind that rule live in [CONSTITUTION.md](CONSTITUTION.md); this
+file is the mechanics.
+
+---
+
+## One-time setup, per clone
+
+```bash
+git clone https://github.com/Walter102202/Margvia.git
+cd Margvia
+
+git config core.hooksPath .githooks   # <- do not skip this
+
+uv sync --all-packages
+pnpm --dir apps/web install
+```
+
+`core.hooksPath` is a **local** setting: it is stored in `.git/config`, which is
+never cloned, pushed or pulled. Git will not enable the repository's hooks on its
+own, so this command has to be run once in every clone, by every person, on
+every machine.
+
+Verify it took effect:
+
+```bash
+git config --get core.hooksPath      # -> .githooks
+```
+
+## What the hook does
+
+`.githooks/pre-push` rejects any push whose destination ref is `refs/heads/main`
+— including `git push origin HEAD:main` and a deletion (`git push origin :main`).
+Committing locally is untouched; only the push is refused.
+
+**Escape hatch:** `git push --no-verify` skips it. That is for the cases where
+`main` legitimately has to move directly — restoring `main` after an accident, or
+a repository-administration push agreed with the other maintainers. It is not a
+shortcut for landing a change.
+
+## Be honest about the guardrail
+
+- **A collaborator who skips the `core.hooksPath` step has no guardrail at all.**
+  The hook lives in the repository, but nothing forces a clone to use it. Treat
+  it as a seatbelt you have to fasten, not as a locked door.
+- **There is no server-side enforcement.** The repository is private on a GitHub
+  Free plan, where branch protection and rulesets are unavailable — the API
+  answers *"Upgrade to GitHub Pro or make this repository public to enable this
+  feature."* Making the repository public or upgrading the plan is what would
+  turn "please don't push to `main`" into something GitHub itself refuses.
+- Until then the rule holds because everyone follows it, with the hook catching
+  the honest mistakes.
+
+## The workflow
+
+### 1. Create a branch and its worktree
+
+```bash
+uv run python scripts/new_worktree.py feat/brand-mark
+```
+
+That cuts `feat/brand-mark` from `origin/main` (fetching it first) and checks it
+out into `.worktrees/brand-mark`. The last segment of the branch name is the
+directory name; `--dir` overrides it, `--base` changes the start point and
+`--no-fetch` skips the fetch when offline.
+
+The equivalent by hand:
+
+```bash
+git fetch origin main
+git worktree add --no-track -b feat/brand-mark .worktrees/brand-mark origin/main
+```
+
+Conventions the script follows:
+
+| | |
+| --- | --- |
+| Location | `.worktrees/<name>` inside the main checkout (git-ignored) |
+| Branch prefixes | `feat/`, `fix/`, `chore/`, `docs/` — matching the commit types |
+| Start point | `origin/main` |
+| Upstream | none until the first `git push -u origin <branch>` |
+
+The branch is deliberately created with `--no-track`. A branch that tracks
+`origin/main` reports itself as "ahead of origin/main" forever and invites a bare
+`git push` to aim at `main`; setting the upstream on the first push points it at
+its own remote branch instead.
+
+### 2. Work in the worktree
+
+```bash
+cd .worktrees/brand-mark
+```
+
+A worktree is a full checkout of the repository sharing one `.git`, so all the
+usual commands work there and `main` in the main checkout stays untouched while
+you work. Everything in [CLAUDE.md](CLAUDE.md) — commands, architecture,
+determinism conventions — applies inside it unchanged.
+
+### 3. Commit
+
+Conventional commits, matching the existing history:
+
+```
+feat(sim+policy): honest placement economics and a strict-for-target rule 4
+fix(wf9): close every confirmed defect from the adversarial re-review of WF8
+chore: add project logo
+docs(spec): LiteLLM (OpenAI) model backend design
+```
+
+Before committing, run what the change touches:
+
+```bash
+uv run pytest                    # full battery (packages + services + tests/)
+uv run ruff check .              # lint (excludes apps/, infra/)
+pnpm --dir apps/web lint         # web app
+pnpm --dir apps/web build        # web production build
+uv run python evals/runner.py    # agent evals — must be 100% green
+```
+
+### 4. Push and open a pull request
+
+```bash
+git push -u origin feat/brand-mark
+gh pr create --base main --fill
+```
+
+Review, then merge through GitHub. Never merge locally into `main` and push the
+result — that is exactly the push the hook rejects.
+
+### 5. Clean up
+
+```bash
+cd ../..                                   # back to the main checkout
+git worktree remove .worktrees/brand-mark
+git branch -d feat/brand-mark
+git worktree prune                         # if a directory was deleted by hand
+```
+
+`git worktree list` shows what is currently checked out where.
+
+## Notes for agent sessions
+
+Claude Code sessions read [CLAUDE.md](CLAUDE.md), which states the same rule.
+When several agents work in parallel, one worktree per agent is what keeps them
+from colliding: they share `.git` (and therefore all refs and objects) but have
+independent working trees and independent `HEAD`s.
