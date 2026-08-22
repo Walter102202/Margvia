@@ -882,8 +882,9 @@ def write_report(results: list[CaseResult], backend: str, path: Path) -> dict[st
                 "error": result.error,
             }
         )
+    # No timestamp on purpose: the report is committed, and a run that changes no
+    # behavior must be byte-identical so `uv run pytest` leaves the tree clean.
     report = {
-        "generated_at": datetime.now(UTC).isoformat(),
         "backend": backend,
         "total": len(results),
         "passed": sum(int(result.passed) for result in results),

@@ -33,10 +33,16 @@ pnpm --dir apps/web dev
 
 Then open **http://localhost:3000/lab** (the Scenario Lab), pick a scenario — e.g. *Unexpected inventory reduction* — press **Reset** (this seeds the store) and **Run**. Watch raw events flow through detector runs, signals, an incident, an ADK agent run, tool executions and verification. Follow the incident into the Merchant Console (http://localhost:3000/console) and browse the live storefront at http://localhost:3000.
 
+> **The running store starts empty.** Seeding happens through the Scenario Lab's
+> **Reset** button — or, headless:
+> `curl -X POST localhost:8001/v1/scenarios/weekly_autopilot/reset`.
+> `scripts/seed.py` does **not** seed the running stack: in local mode it only
+> validates the committed seed files into a throwaway in-memory store.
+
 Optional sanity check of the committed seed data:
 
 ```bash
-uv run python scripts/seed.py     # validates the seed files into an in-memory store
+uv run python scripts/seed.py     # validates the seed files (does not touch the running stack)
 ```
 
 > **Anchor-date note:** the committed 60-day history is anchored at `2026-08-19T00:00:00Z`. For a live demo on a later date, regenerate with `uv run python scenarios/seed_store/generate.py --anchor <ISO-8601>` so baselines (same-weekday velocity, conversion, checkout) stay populated.
@@ -58,12 +64,23 @@ Seven individual scenarios (each proves one detector end-to-end) plus the integr
 
 ## Test, lint and eval commands
 
+The whole gate battery is one command — the same list CI runs on every pull
+request (`.github/workflows/ci.yml`):
+
+```bash
+uv run python scripts/check.py         # ruff + pytest (incl. evals) + web lint/test/build
+```
+
+The individual pieces, for narrow loops:
+
 ```bash
 uv run pytest                          # the full pytest battery (unit + service + scenario tests)
 uv run pytest packages/platform/tests  # one package's tests (same pattern per package/service)
 uv run ruff check .                    # lint
+pnpm --dir apps/web lint               # web lint
+pnpm --dir apps/web test               # web unit tests (vitest)
 pnpm --dir apps/web build              # web production build
-uv run python evals/runner.py --backend fake   # agent eval suites (being authored in the parallel evals phase)
+uv run python evals/runner.py --backend fake   # agent eval suites (38 cases, must be 100% green)
 ```
 
 Evals also accept `--backend vertex` — that is the GCP-connection-day switch (see the runbook).
@@ -91,10 +108,10 @@ margvia/
 │   └── agent_runtime/   # :8003 — Google ADK graph, FakeGeminiLlm/Vertex switch, verifier
 ├── apps/web/            # Next.js app: storefront (/), Merchant Console (/console), Scenario Lab (/lab)
 ├── scenarios/           # seed_store generator + 8 scenario definitions (raw events only)
-├── evals/               # Agent eval suites + runner (authored in the parallel evals phase)
+├── evals/               # Agent eval suites (4 suites, 38 cases) + runner
 ├── tests/               # Cross-service integration and scenario E2E tests
-├── scripts/             # dev_all.py (single-process local stack), seed.py
-├── infra/               # Terraform + Dockerfiles (authored in the parallel infra phase)
+├── scripts/             # dev_all.py, check.py (the gate battery), new_worktree.py, seed.py
+├── infra/               # Terraform + Dockerfiles + deploy runbook
 └── docs/                # Architecture, GCP runbook, demo script, build log, Devpost story
 ```
 
@@ -149,7 +166,7 @@ worktree under `.worktrees/` and merged through a pull request.
 
 ```bash
 git config core.hooksPath .githooks                        # one-time, per clone — enables the pre-push guard
-uv run python scripts/new_worktree.py feat/<short-name>    # branch + worktree from origin/main
+uv run python scripts/new_worktree.py feat/<short-name>    # branch + worktree from origin/main, provisioned
 ```
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — the full workflow: clone → hooks → worktree → commit → PR
@@ -157,6 +174,7 @@ uv run python scripts/new_worktree.py feat/<short-name>    # branch + worktree f
 
 ## Documentation
 
+- [Margvia_PRD_v2.0.md](Margvia_PRD_v2.0.md) — the authoritative spec; navigate it via [docs/prd-index.md](docs/prd-index.md)
 - [docs/architecture.md](docs/architecture.md) — topology, event flow, ADK graph, observability layers
 - [docs/gcp-connection.md](docs/gcp-connection.md) — **the** "just connect GCP" runbook
 - [docs/demo-script.md](docs/demo-script.md) — four-minute video script

@@ -15,21 +15,31 @@ Usage (from anywhere inside the repository)::
 
 Options::
 
-    --dir NAME    Directory under .worktrees/ (default: last branch segment).
-    --base REF    Start point for the new branch (default: origin/main).
-    --no-fetch    Skip the `git fetch` that refreshes the base ref first.
+    --dir NAME      Directory under .worktrees/ (default: last branch segment).
+    --base REF      Start point for the new branch (default: origin/main).
+    --no-fetch      Skip the `git fetch` that refreshes the base ref first.
+    --no-provision  Create the worktree only; print the provisioning steps.
 
 The new branch is created with ``--no-track``: its upstream is set by the first
 ``git push -u origin <branch>``, so ``git push`` can never resolve to ``main``
 and ``git status`` does not report the branch as "ahead of origin/main".
 
-This script only calls ``git``; it needs nothing from the Python workspace, so
-plain ``python scripts/new_worktree.py`` works as well as ``uv run``.
+A fresh worktree starts without ``.venv``, ``apps/web/node_modules`` and
+``.env`` (all three are git-ignored), so by default this script provisions it
+to be immediately usable: it copies ``.env`` from the main checkout (if one
+exists) and runs ``uv sync --all-packages`` and ``pnpm --dir apps/web install``
+inside the new worktree. ``--no-provision`` skips that and prints the steps
+instead; a provisioning failure is a warning, never a lost worktree.
+
+Creating the worktree only calls ``git``; provisioning shells out to ``uv`` and
+``pnpm`` when they are on PATH. Nothing is imported from the Python workspace,
+so plain ``python scripts/new_worktree.py`` works as well as ``uv run``.
 """
 
 from __future__ import annotations
 
 import argparse
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -66,7 +76,38 @@ def main_worktree_root() -> Path | None:
     return Path(result.stdout.strip()).parent
 
 
-def create(branch: str, directory: str, base: str, fetch: bool) -> int:
+def provision(root: Path, target: Path) -> list[str]:
+    """Make the fresh worktree usable; return any steps that still need a human.
+
+    ``.venv``, ``apps/web/node_modules`` and ``.env`` are git-ignored, so a new
+    worktree has none of them. Copy the env file and run the two installs here
+    so the first ``pytest``/``pnpm`` inside the worktree just works.
+    """
+    pending: list[str] = []
+
+    env_file = root / ".env"
+    if env_file.is_file():
+        shutil.copy2(env_file, target / ".env")
+        print("  copied .env from the main checkout")
+
+    for tool, args in (
+        ("uv", ["sync", "--all-packages"]),
+        ("pnpm", ["--dir", "apps/web", "install"]),
+    ):
+        command = f"{tool} {' '.join(args)}"
+        exe = shutil.which(tool)
+        if exe is None:
+            print(f"new_worktree: warning: {tool} is not on PATH.", file=sys.stderr)
+            pending.append(command)
+            continue
+        print(f"  {command} ...", flush=True)
+        if subprocess.run([exe, *args], cwd=target, check=False).returncode != 0:
+            print(f"new_worktree: warning: {command!r} failed.", file=sys.stderr)
+            pending.append(command)
+    return pending
+
+
+def create(branch: str, directory: str, base: str, fetch: bool, do_provision: bool) -> int:
     root = main_worktree_root()
     if root is None:
         return _fail("not inside a git repository.")
@@ -110,7 +151,15 @@ def create(branch: str, directory: str, base: str, fetch: bool) -> int:
         return _fail(added.stderr.strip() or "git worktree add failed.")
 
     print(f"Worktree {target} on branch {branch} (from {base}).")
+    pending = (
+        provision(root, target)
+        if do_provision
+        else ["copy .env from the main checkout (if you use one)", "uv sync --all-packages",
+              "pnpm --dir apps/web install"]
+    )
     print(f"  cd {target}")
+    for step in pending:
+        print(f"  {step}")
     print(f"  git push -u origin {branch}    # first push; then open a PR against main")
     return 0
 
@@ -135,13 +184,19 @@ def main(argv: list[str] | None = None) -> int:
         action="store_false",
         help="Skip refreshing the base ref from origin first.",
     )
+    parser.add_argument(
+        "--no-provision",
+        dest="provision",
+        action="store_false",
+        help="Skip copying .env and installing dependencies; print the steps instead.",
+    )
     args = parser.parse_args(argv)
 
     branch = args.branch.strip().strip("/")
     if not branch:
         return _fail("branch name is empty.")
     directory = args.directory or branch.rsplit("/", 1)[-1]
-    return create(branch, directory, args.base, args.fetch)
+    return create(branch, directory, args.base, args.fetch, args.provision)
 
 
 if __name__ == "__main__":

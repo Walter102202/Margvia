@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Margvia — an autonomous commerce operator (hackathon project, Google ADK + Gemini via Vertex AI). The authoritative spec is `Margvia_PRD_v2.0.md` at the repo root; code, docs and tests cite it constantly as "PRD §N". Core invariant: **the LLM proposes; code controls** — forecasts, detectors, policy checks, tool execution, idempotency and rollback are deterministic, and no raw event ever invokes the model.
+Margvia — an autonomous commerce operator (hackathon project, Google ADK + Gemini via Vertex AI). The authoritative spec is `Margvia_PRD_v2.0.md` at the repo root — resolve any citation via `docs/prd-index.md` (one line per section) instead of reading the whole file. Code, docs and tests cite it as "PRD section N" (older comments also write "PRD §N" or bare "PRD N"). Core invariant: **the LLM proposes; code controls** — forecasts, detectors, policy checks, tool execution, idempotency and rollback are deterministic, and no raw event ever invokes the model.
 
 ## Repository workflow — never work on `main`
 
@@ -16,6 +16,9 @@ and if the answer is `main`, create the worktree first:
 uv run python scripts/new_worktree.py feat/<short-name>   # -> .worktrees/<short-name>, branch from origin/main
 cd .worktrees/<short-name>
 ```
+
+The script also provisions the new worktree (copies `.env`, runs `uv sync --all-packages`
+and `pnpm --dir apps/web install`) so it is immediately usable; `--no-provision` skips that.
 
 Branch prefixes follow the commit types (`feat/`, `fix/`, `chore/`, `docs/`); the worktree
 directory is the branch name's last segment. Commit there, then `git push -u origin <branch>`
@@ -33,13 +36,17 @@ pnpm --dir apps/web install            # install web app
 
 uv run python scripts/dev_all.py       # all 3 backend services in ONE process (:8001/:8002/:8003)
 pnpm --dir apps/web dev                # Next.js app on :3000 (/ storefront, /console, /lab)
+# the running store starts EMPTY — seed it once the stack is up:
+#   curl -X POST localhost:8001/v1/scenarios/weekly_autopilot/reset
 
+uv run python scripts/check.py         # ALL gates in one command (= what CI runs); --py-only/--web-only/--skip-build
 uv run pytest                          # full battery (packages + services + tests/)
 uv run pytest packages/platform/tests  # one package's tests
 uv run pytest packages/platform/tests/test_settings.py::test_name   # single test
 uv run ruff check .                    # lint (excludes apps/, infra/)
 pnpm --dir apps/web lint               # web lint
-pnpm --dir apps/web build              # web production build
+pnpm --dir apps/web test               # web unit tests (vitest)
+pnpm --dir apps/web build              # web production build (also the only TypeScript typecheck)
 
 uv run python evals/runner.py                    # agent evals, fake backend (must be 100% green)
 uv run python evals/runner.py --suite planning   # one suite; --backend vertex is the GCP-day switch
@@ -89,6 +96,40 @@ Workspace member directories differ from their Python package/import names:
 | `services/agent_runtime` | `margvia_agents` |
 
 (`platform`, `detectors`, `forecasting` map to `margvia_<same>`.)
+
+## Fan-out checklists
+
+`tests/test_registry_sync.py` guards these registries — run it first when adding a tool or
+detector; it names the point you missed. The two SILENT points are the ones agents lose
+hours on: a tool absent from `_EFFECTS` simulates as a no-op, and a tool/stage the fake
+LLM doesn't know is simply never exercised locally.
+
+**Adding a gateway tool** (PRD section 17) touches, in order:
+
+1. `packages/domain_models/margvia_domain/enums.py` — `TOOL_NAMES`
+2. `packages/tool_gateway/margvia_tools/params.py` — param model + `PARAM_MODELS`
+3. `packages/tool_gateway/margvia_tools/tools/<name>.py` — the `apply` implementation
+4. `packages/tool_gateway/margvia_tools/catalog.py` — `TOOL_CATALOG`
+5. `packages/simulator/margvia_sim/effects.py` — `_EFFECTS` (**silent no-op if missed**)
+6. `services/agent_runtime/margvia_agents/agents/schemas.py` — `COMPILER_ALLOWED_ACTIONS`
+7. `services/agent_runtime/margvia_agents/llm/fake.py` — teach the fake planner (**silent:
+   no local test or eval will ever propose the tool otherwise**)
+8. `apps/web/src/lib/types.ts` (`ToolName`) + labels in `apps/web/src/lib/console.ts`
+
+**Adding a detector** (PRD section 14) — note `detector.name` ≠ `detector.signal_type`
+(e.g. `checkout_friction` emits `checkout_friction_detected`):
+
+1. `packages/detectors/margvia_detectors/detectors/<name>.py` — the detector
+2. `packages/detectors/margvia_detectors/detectors/__init__.py` — export
+3. `packages/detectors/margvia_detectors/registry.py` — `REGISTRY`, in PRD section 14 order
+4. `packages/domain_models/margvia_domain/enums.py` — `SIGNAL_TYPES` (+ `DETECTOR_REASON_CODES`
+   if it emits new reason codes)
+5. `services/signal_worker/margvia_signals/pipeline.py` — `PRIORITY_BY_SIGNAL_TYPE`
+   (hard lookup: a missing entry is a runtime `KeyError`)
+6. `scenarios/seed_store/data/detector_config.json` — thresholds
+7. `scenarios/<id>/scenario.json` — one demo scenario per detector (`tests/test_scenarios.py`
+   asserts the count; the directory name need not equal the detector name)
+8. `apps/web/src/lib/types.ts` (`SignalType`) + web labels
 
 ## Determinism conventions
 

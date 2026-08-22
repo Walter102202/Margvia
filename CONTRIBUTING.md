@@ -64,16 +64,22 @@ shortcut for landing a change.
 uv run python scripts/new_worktree.py feat/brand-mark
 ```
 
-That cuts `feat/brand-mark` from `origin/main` (fetching it first) and checks it
-out into `.worktrees/brand-mark`. The last segment of the branch name is the
-directory name; `--dir` overrides it, `--base` changes the start point and
-`--no-fetch` skips the fetch when offline.
+That cuts `feat/brand-mark` from `origin/main` (fetching it first), checks it
+out into `.worktrees/brand-mark`, and **provisions it**: `.env` is copied from
+the main checkout and `uv sync --all-packages` + `pnpm --dir apps/web install`
+run inside the new worktree (`.venv`, `node_modules` and `.env` are git-ignored,
+so a fresh worktree has none of them until this happens). The last segment of
+the branch name is the directory name; `--dir` overrides it, `--base` changes
+the start point, `--no-fetch` skips the fetch when offline and `--no-provision`
+skips the provisioning and prints the steps instead.
 
 The equivalent by hand:
 
 ```bash
 git fetch origin main
 git worktree add --no-track -b feat/brand-mark .worktrees/brand-mark origin/main
+# a hand-made worktree still needs provisioning before any gate can run:
+uv sync --all-packages && pnpm --dir apps/web install   # inside the worktree
 ```
 
 Conventions the script follows:
@@ -112,15 +118,17 @@ chore: add project logo
 docs(spec): LiteLLM (OpenAI) model backend design
 ```
 
-Before committing, run what the change touches:
+Before committing, run the gate battery — one command, the same list CI runs
+on every pull request (`.github/workflows/ci.yml`):
 
 ```bash
-uv run pytest                    # full battery (packages + services + tests/)
-uv run ruff check .              # lint (excludes apps/, infra/)
-pnpm --dir apps/web lint         # web app
-pnpm --dir apps/web build        # web production build
-uv run python evals/runner.py    # agent evals — must be 100% green
+uv run python scripts/check.py   # ruff + pytest (incl. evals) + web lint/test/build
 ```
+
+Narrow loops while iterating are fine (`--py-only`, `--web-only`, `--skip-build`,
+or a single `uv run pytest packages/<x>/tests`); the full command runs before
+the branch is called finished. The per-area map of what a change requires is
+the table in [CONSTITUTION.md](CONSTITUTION.md) §4.
 
 ### 4. Push and open a pull request
 
