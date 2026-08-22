@@ -390,6 +390,13 @@ class ScenarioEngine:
             now = self._clock.now()
             offsets = [entry.offset_seconds for entry in definition.timeline]
             last_offset = offsets[-1] if offsets else 0.0
+            # The intended day count is the number of advance_day entries: a
+            # closing entry seconds past the final midnight (weekly_autopilot's
+            # last report) must not add a phantom day to "Day N of M".
+            advance_days = sum(
+                1 for entry in definition.timeline if entry.kind == "advance_day"
+            )
+            total_days = advance_days or max(1, -(-int(last_offset) // 86_400))
             run_doc = {
                 "scenario_run_id": run_id,
                 "scenario_id": scenario_id,
@@ -411,7 +418,7 @@ class ScenarioEngine:
                     (now + timedelta(seconds=offsets[0])).isoformat() if offsets else None
                 ),
                 "virtual_end_at": (now + timedelta(seconds=last_offset)).isoformat(),
-                "total_virtual_days": max(1, -(-int(last_offset) // 86_400)),
+                "total_virtual_days": total_days,
                 "clock_anchor_at": now.isoformat(),
                 "started_at": None,
                 "completed_at": None,

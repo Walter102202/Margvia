@@ -652,3 +652,34 @@ async def test_resume_waits_only_the_remaining_offset(client, app, scenario_file
     # Remaining offset is 10 virtual seconds at x86400 (~instant); the old bug
     # re-waited the full 86400s offset (a whole real second at this scale).
     assert elapsed < 0.9
+
+
+async def test_total_virtual_days_counts_advance_days_not_boundary_spill(client, scenario_files):
+    """A closing entry seconds past the last midnight must not add a phantom day."""
+    _write_json(
+        scenario_files / "spill_flow" / "scenario.json",
+        {
+            "scenario_id": "spill_flow",
+            "title": "Spill Flow",
+            "goal_text": "Maximize revenue this week.",
+            "time_scale": 100000,
+            "timeline": [
+                {
+                    "kind": "event",
+                    "at_offset_s": 0,
+                    "endpoint": "/v1/orders",
+                    "payload": {
+                        "order_id": "ord_sp1",
+                        "items": [{"sku": "SKU-1", "quantity": 1}],
+                    },
+                },
+                {"kind": "advance_day", "day": 1},
+                {"kind": "advance_day", "day": 2},
+                # Closing note 60s after the final midnight (mirrors weekly_autopilot).
+                {"kind": "expect", "day": 2, "at_offset_s": 60, "note": "final report"},
+            ],
+            "expected": {},
+        },
+    )
+    run = (await client.post("/v1/scenarios/spill_flow/reset")).json()
+    assert run["total_virtual_days"] == 2
