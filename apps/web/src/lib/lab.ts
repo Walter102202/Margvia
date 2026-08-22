@@ -20,6 +20,7 @@ import type { SWRResponse } from "swr";
 import { ApiError, api, LIVE_REFRESH_MS } from "./api";
 import type {
   ActionRecord,
+  BusinessStory,
   Incident,
   IncidentTrace,
   ScenarioRun,
@@ -177,6 +178,259 @@ export interface LabAggregate {
   /** correlation_id -> incident_id, to link detector rows to their incident. */
   incidentByCorrelation: Record<string, string>;
   totals: LabTotals;
+}
+
+export const BUSINESS_STAGES = [
+  "Business activity",
+  "Situation found",
+  "Decision made",
+  "Change live",
+  "Result measured",
+] as const;
+
+export type BusinessStage = (typeof BUSINESS_STAGES)[number];
+
+/** Derive the furthest completed business stage from persisted artifacts only. */
+export function businessStage(
+  _run: ScenarioRun | null | undefined,
+  aggregate: LabAggregate | null | undefined,
+  decisions: BusinessStory[],
+): BusinessStage {
+  if (aggregate?.verifications.some((verification) => Boolean(verification.outcome))) {
+    return "Result measured";
+  }
+  if (aggregate?.actions.some((action) => action.status === "SUCCESS")) {
+    return "Change live";
+  }
+  if (aggregate?.agentRuns.some((agentRun) => Boolean(agentRun.selected_plan_id))) {
+    return "Decision made";
+  }
+  if ((aggregate?.signals.length ?? 0) > 0 || decisions.length > 0) {
+    return "Situation found";
+  }
+  return "Business activity";
+}
+
+export interface BusinessActivityItem {
+  activityId: string;
+  occurredAt: string;
+  text: string;
+  sourceEventIds: string[];
+}
+
+export interface BusinessActivityOptions {
+  /** Keep repeated activity in separate virtual-day chapters. */
+  bucketByDayFrom?: string;
+}
+
+function businessName(identifier: unknown, namesBySku: Record<string, string>): string {
+  const token = String(identifier ?? "");
+  if (namesBySku[token]) return namesBySku[token];
+  const words = token
+    .split(/[-_.:]+/)
+    .filter((word) => word && !/^\d+$/.test(word))
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+  return words.join(" ") || "the product";
+}
+
+function reasonPhrase(reason: unknown): string {
+  const text = String(reason ?? "an inventory update").replaceAll("_", " ");
+  if (text === "damaged shipment") return "after a damaged shipment";
+  if (text === "warehouse recount") return "after a warehouse recount";
+  return `because of ${text}`;
+}
+
+function money(value: unknown): string | null {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed)
+    ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(parsed)
+    : null;
+}
+
+/** Collapse noisy raw events into chronological, merchant-readable activity. */
+export function aggregateBusinessActivity(
+  events: RawEventDoc[],
+  productNamesBySku: Record<string, string> = {},
+  options: BusinessActivityOptions = {},
+): BusinessActivityItem[] {
+  const rows: BusinessActivityItem[] = [];
+  const purchases = new Map<
+    string,
+    {
+      sku: string;
+      bucket: string;
+      units: number;
+      timestamps: number[];
+      eventIds: string[];
+      occurredAt: string;
+    }
+  >();
+  const sessions = new Map<string, RawEventDoc[]>();
+  const checkout = new Map<string, RawEventDoc[]>();
+  const bucketStart = options.bucketByDayFrom
+    ? new Date(options.bucketByDayFrom).getTime()
+    : null;
+
+  function eventBucket(event: RawEventDoc): string {
+    if (bucketStart === null || !Number.isFinite(bucketStart)) return "all";
+    const occurredAt = new Date(event.occurred_at).getTime();
+    if (!Number.isFinite(occurredAt)) return "all";
+    return `day-${Math.max(0, Math.floor((occurredAt - bucketStart) / 86_400_000))}`;
+  }
+
+  for (const event of [...events].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at))) {
+    const bucket = eventBucket(event);
+    if (event.event_type === "order.created") {
+      const items = Array.isArray(event.payload.items) ? event.payload.items : [];
+      for (const rawItem of items) {
+        if (rawItem === null || typeof rawItem !== "object") continue;
+        const item = rawItem as Record<string, unknown>;
+        const sku = String(item.sku ?? "");
+        const quantity = Number(item.quantity ?? 0);
+        if (!sku || !Number.isFinite(quantity) || quantity <= 0) continue;
+        const purchaseKey = `${bucket}:${sku}`;
+        const current = purchases.get(purchaseKey) ?? {
+          sku,
+          bucket,
+          units: 0,
+          timestamps: [],
+          eventIds: [],
+          occurredAt: event.occurred_at,
+        };
+        current.units += quantity;
+        current.timestamps.push(new Date(event.occurred_at).getTime());
+        current.eventIds.push(event.event_id);
+        purchases.set(purchaseKey, current);
+      }
+      continue;
+    }
+
+    if (event.event_type === "inventory.adjusted") {
+      const delta = Number(event.payload.delta ?? 0);
+      if (!Number.isFinite(delta) || delta === 0) continue;
+      const units = Math.abs(delta);
+      const product = businessName(event.payload.sku, productNamesBySku);
+      rows.push({
+        activityId: `inventory:${event.event_id}`,
+        occurredAt: event.occurred_at,
+        text:
+          delta < 0
+            ? `${units} ${units === 1 ? "unit was" : "units were"} removed ${reasonPhrase(event.payload.reason)}.`
+            : `${units} ${units === 1 ? "unit of" : "units of"} ${product} ${units === 1 ? "was" : "were"} added to inventory.`,
+        sourceEventIds: [event.event_id],
+      });
+      continue;
+    }
+
+    if (event.event_type === "inventory.inbound_confirmed") {
+      const quantity = Number(event.payload.quantity ?? 0);
+      const product = businessName(event.payload.sku, productNamesBySku);
+      rows.push({
+        activityId: `inbound:${event.event_id}`,
+        occurredAt: event.occurred_at,
+        text: `${quantity} units of ${product} were confirmed as incoming inventory.`,
+        sourceEventIds: [event.event_id],
+      });
+      continue;
+    }
+
+    if (event.event_type === "product.cost_changed") {
+      const product = businessName(event.payload.sku ?? event.entity_ids.at(-1), productNamesBySku);
+      const before = money(event.payload.old_unit_cost ?? event.payload.unit_cost_before);
+      const after = money(event.payload.new_unit_cost ?? event.payload.unit_cost_after);
+      rows.push({
+        activityId: `cost:${event.event_id}`,
+        occurredAt: event.occurred_at,
+        text:
+          before && after
+            ? `${product}'s supplier cost changed from ${before} to ${after}.`
+            : `${product}'s supplier cost changed.`,
+        sourceEventIds: [event.event_id],
+      });
+      continue;
+    }
+
+    if (event.event_type === "session.completed") {
+      sessions.set(bucket, [...(sessions.get(bucket) ?? []), event]);
+      continue;
+    }
+    if (event.event_type.startsWith("checkout.")) {
+      checkout.set(bucket, [...(checkout.get(bucket) ?? []), event]);
+      continue;
+    }
+    if (event.event_type === "campaign.metrics_updated") {
+      const spend = money(event.payload.spend);
+      const revenue = money(event.payload.attributable_revenue);
+      rows.push({
+        activityId: `campaign:${event.event_id}`,
+        occurredAt: event.occurred_at,
+        text:
+          spend && revenue
+            ? `The active campaign spent ${spend} and generated ${revenue} in attributable revenue.`
+            : "The active campaign reported new performance results.",
+        sourceEventIds: [event.event_id],
+      });
+      continue;
+    }
+    if (event.event_type === "goal.daily_review_due") {
+      rows.push({
+        activityId: `review:${event.event_id}`,
+        occurredAt: event.occurred_at,
+        text: "Margvia reached the next scheduled business review.",
+        sourceEventIds: [event.event_id],
+      });
+    }
+  }
+
+  for (const purchase of purchases.values()) {
+    const earliest = Math.min(...purchase.timestamps);
+    const latest = Math.max(...purchase.timestamps);
+    const minutes = Math.round((latest - earliest) / 60_000);
+    const duration = purchase.timestamps.length > 1 && minutes > 0 ? ` in ${minutes} minutes` : "";
+    const product = businessName(purchase.sku, productNamesBySku);
+    rows.push({
+      activityId: `purchases:${purchase.bucket}:${purchase.sku}`,
+      occurredAt: purchase.occurredAt,
+      text: `Customers purchased ${purchase.units} ${purchase.units === 1 ? "unit" : "units"} of ${product}${duration}.`,
+      sourceEventIds: purchase.eventIds,
+    });
+  }
+
+  for (const [bucket, bucketSessions] of sessions) {
+    const converted = bucketSessions.filter((event) => event.payload.converted === true).length;
+    const sessionLabel = bucketSessions.length === 1 ? "shopping session" : "shopping sessions";
+    rows.push({
+      activityId: `sessions:${bucket}`,
+      occurredAt: bucketSessions[0].occurred_at,
+      text: `${bucketSessions.length} ${sessionLabel} completed; ${converted} resulted in a purchase.`,
+      sourceEventIds: bucketSessions.map((event) => event.event_id),
+    });
+  }
+
+  for (const [bucket, bucketCheckout] of checkout) {
+    const completed = bucketCheckout.filter(
+      (event) => event.event_type === "checkout.completed",
+    ).length;
+    const abandoned = bucketCheckout.filter(
+      (event) => event.event_type === "checkout.abandoned",
+    );
+    const reasons = new Map<string, number>();
+    for (const event of abandoned) {
+      const reason = String(event.payload.abandon_reason ?? "other").replaceAll("_", " ");
+      reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+    }
+    const topReason = [...reasons].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const completedLabel = completed === 1 ? "checkout" : "checkouts";
+    const abandonedLabel = abandoned.length === 1 ? "checkout was" : "checkouts were";
+    rows.push({
+      activityId: `checkout:${bucket}`,
+      occurredAt: bucketCheckout[0].occurred_at,
+      text: `${completed} ${completedLabel} completed and ${abandoned.length} ${abandonedLabel} abandoned${topReason ? `, most often because of ${topReason}` : ""}.`,
+      sourceEventIds: bucketCheckout.map((event) => event.event_id),
+    });
+  }
+
+  return rows.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
 }
 
 function zeroTokens(): Record<UsageCategory, number> {
@@ -341,6 +595,31 @@ export function errorMessage(error: unknown): string {
     return typeof error.detail === "string" ? error.detail : JSON.stringify(error.detail);
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Keep technical failure details out of the default merchant layer. */
+export function businessErrorMessage(error: unknown): string {
+  const detail = errorMessage(error);
+  if (detail.startsWith("Prepare this scenario before playback.")) return detail;
+  if (detail.includes("NO_ACTIVE_GOAL") || detail.includes("GOAL_NOT_AFFECTED")) {
+    return (
+      "Prepare this scenario first. Margvia needs an active goal to decide whether " +
+      "and how it may act."
+    );
+  }
+  if (detail.includes("has no run") || detail.includes("reset it first")) {
+    return "Prepare this scenario before starting it.";
+  }
+  if (detail.includes("already completed")) {
+    return "This scenario is complete. Prepare it again to run a fresh simulation.";
+  }
+  if (detail.includes("playing automatically")) {
+    return "Pause the automatic run before stepping through it manually.";
+  }
+  if (detail.includes("commerce API unreachable")) {
+    return "Margvia cannot reach the business service right now. Try again in a moment.";
+  }
+  return "Margvia could not complete this request. Open Technical details to inspect the cause.";
 }
 
 /**

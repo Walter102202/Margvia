@@ -2,17 +2,9 @@ import type { Metadata } from "next";
 
 import RunView from "@/components/lab/RunView";
 
-/**
- * Live scenario-run view (PRD 23 controls, build plan Task 4.4).
- *
- * Params are typed manually (not via the generated `PageProps` helper)
- * because Next only adds this route to its generated route union on the next
- * dev/build type generation pass.
- */
-
 export const metadata: Metadata = {
   title: "Scenario run",
-  description: "Live developer trace of one Margvia Scenario Lab run.",
+  description: "Follow a Margvia business decision from activity through measured result.",
 };
 
 export default async function ScenarioRunPage({

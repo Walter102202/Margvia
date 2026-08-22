@@ -16,11 +16,8 @@ import {
   contractFromForm,
   errorLines,
   formFromContract,
-  formatDateTime,
   formatInt,
   formatModelCost,
-  formatPct,
-  formatUsd,
 } from "@/lib/console";
 import type { ContractFormState } from "@/lib/console";
 import type {
@@ -30,6 +27,7 @@ import type {
 } from "@/lib/types";
 import { isCompileError } from "@/lib/types";
 import ContractEditor from "./ContractEditor";
+import GoalBoundaries from "./GoalBoundaries";
 import { Badge, EmptyState, KeyValueGrid, LoadingState, Panel } from "./primitives";
 
 const BUTTON =
@@ -67,16 +65,30 @@ const FORM_EDIT_PATHS: Partial<Record<keyof ContractFormState, string>> = {
   autonomy_mode: "autonomy_mode",
 };
 
-function ErrorLines({ lines }: { lines: string[] }) {
+function ErrorLines({
+  lines,
+  message,
+}: {
+  lines: string[];
+  message: string;
+}) {
   if (lines.length === 0) return null;
   return (
-    <ul className="mt-2 flex flex-col gap-1 rounded-sm border border-[#8a3b2e]/50 bg-[#8a3b2e]/10 px-3 py-2">
-      {lines.map((line) => (
-        <li key={line} className="text-[12px] text-[#8a3b2e]">
-          {line}
-        </li>
-      ))}
-    </ul>
+    <div className="mt-2 rounded-sm border border-[#8a3b2e]/50 bg-[#8a3b2e]/10 px-3 py-2 text-[#8a3b2e]">
+      <p className="text-[12px]">{message}</p>
+      <details className="mt-2 border-t border-[#8a3b2e]/20 pt-2">
+        <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-[0.14em]">
+          Technical details
+        </summary>
+        <ul className="mt-2 flex flex-col gap-1">
+          {lines.map((line) => (
+            <li key={line} className="break-words font-mono text-[11px] text-ink">
+              {line}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
   );
 }
 
@@ -113,114 +125,74 @@ function CurrentGoalCard({
 
   return (
     <Panel
-      title="Current goal"
+      title="What Margvia is working toward"
       aside={
         <Badge toneClass={GOAL_STATUS_TONE[goal.status] ?? GOAL_STATUS_TONE.draft}>
-          {goal.status}
+          {goal.status === "active" ? "Active" : goal.status === "paused" ? "Paused" : goal.status}
         </Badge>
       }
     >
-      <p className="text-[15px] leading-relaxed text-ink">“{goal.source_text}”</p>
+      <GoalBoundaries goal={goal} />
 
-      <div className="mt-4 grid gap-5 lg:grid-cols-2">
-        <KeyValueGrid
-          entries={[
-            ["Goal id", <span key="g" className="font-mono text-[12px]">{goal.goal_id}</span>],
-            [
-              "Objective",
-              `${goal.objective.direction} ${goal.objective.metric}` +
-                (goal.objective.target_value !== null
-                  ? ` → ${goal.objective.target_value}`
-                  : ""),
-            ],
-            ["Baseline", goal.objective.comparison_baseline],
-            [
-              "Horizon",
-              `${formatDateTime(goal.horizon.start_at)} → ${formatDateTime(goal.horizon.end_at)} (${goal.horizon.timezone})`,
-            ],
-            ["Autonomy mode", <span key="a" className="font-mono text-[12px]">{goal.autonomy_mode}</span>],
-          ]}
-          columns={1}
-        />
-        <KeyValueGrid
-          entries={[
-            ["Minimum gross margin", formatPct(goal.hard_constraints.minimum_gross_margin_pct)],
-            [
-              "Maximum marketing spend",
-              formatUsd(goal.hard_constraints.maximum_marketing_spend),
-            ],
-            [
-              "Max price change / action",
-              formatPct(goal.risk_constraints.maximum_price_change_pct_per_action),
-            ],
-            ["Max discount", formatPct(goal.risk_constraints.maximum_discount_pct)],
-            [
-              "Max stockout probability",
-              formatPct(goal.risk_constraints.maximum_stockout_probability_after_action),
-            ],
-            [
-              "Max expected downside",
-              formatUsd(goal.risk_constraints.maximum_expected_downside),
-            ],
-            [
-              "Minimum plan confidence",
-              formatPct(goal.risk_constraints.minimum_plan_confidence),
-            ],
-          ]}
-          columns={2}
-        />
-      </div>
-
-      <div className="mt-4">
-        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-moss">
-          Allowed actions
-        </p>
-        <div className="mt-1 flex flex-wrap gap-1.5">
-          {goal.allowed_actions.map((tool) => (
-            <span
-              key={tool}
-              className="rounded-sm border border-line bg-linen px-1.5 py-0.5 font-mono text-[11px] text-ink"
-            >
-              {tool}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {costs.data && (
-        <div className="mt-4 border-t border-line pt-3">
-          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-moss">
-            Model spend for this goal (PRD 24.7)
+      <details className="group mt-5 border-t border-line pt-4">
+        <summary className="cursor-pointer select-none font-mono text-[10px] uppercase tracking-[0.16em] text-brass hover:text-ink">
+          Technical details
+        </summary>
+        <div className="mt-3 rounded-sm border border-line bg-linen p-3">
+          <KeyValueGrid
+            entries={[
+              ["Goal id", <span key="g" className="font-mono text-[12px]">{goal.goal_id}</span>],
+              ["Objective", `${goal.objective.direction} ${goal.objective.metric}`],
+              ["Baseline", goal.objective.comparison_baseline],
+              ["Autonomy mode", <span key="a" className="font-mono text-[12px]">{goal.autonomy_mode}</span>],
+            ]}
+            columns={2}
+          />
+          <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.16em] text-moss">
+            Allowed action identifiers
           </p>
-          <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-sm text-ink">
-            <span>{formatInt(costs.data.total.model_call_count)} model calls</span>
-            <span>{formatInt(costs.data.total.agent_run_count)} agent runs</span>
-            <span>{formatInt(costs.data.total.tokens.total_tokens)} tokens</span>
-            <span className="font-medium">
-              {formatModelCost(costs.data.total.estimated_cost_usd)}
-            </span>
-          </div>
+          <p className="mt-1 break-words font-mono text-[11px] text-ink">
+            {goal.allowed_actions.join(", ")}
+          </p>
+          {costs.data && (
+            <div className="mt-4 border-t border-line pt-3">
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-moss">
+                Model usage
+              </p>
+              <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-sm text-ink">
+                <span>{formatInt(costs.data.total.model_call_count)} model calls</span>
+                <span>{formatInt(costs.data.total.agent_run_count)} agent runs</span>
+                <span>{formatInt(costs.data.total.tokens.total_tokens)} tokens</span>
+                <span className="font-medium">
+                  {formatModelCost(costs.data.total.estimated_cost_usd)}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </details>
 
       <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3">
         {goal.status === "active" && (
           <button className={SECONDARY_BUTTON} disabled={busy} onClick={() => run(() => api.pauseGoal(goal.goal_id))}>
-            Pause
+            Pause Margvia
           </button>
         )}
         {goal.status === "paused" && (
           <button className={PRIMARY_BUTTON} disabled={busy} onClick={() => run(() => api.resumeGoal(goal.goal_id))}>
-            Resume
+            Resume Margvia
           </button>
         )}
         {(goal.status === "active" || goal.status === "paused" || goal.status === "draft") && (
           <button className={DANGER_BUTTON} disabled={busy} onClick={() => run(() => api.cancelGoal(goal.goal_id))}>
-            Cancel goal
+            End goal
           </button>
         )}
       </div>
-      <ErrorLines lines={errors} />
+      <ErrorLines
+        lines={errors}
+        message="Margvia could not update this goal. Try again or open Technical details."
+      />
     </Panel>
   );
 }
@@ -335,7 +307,7 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
 
   return (
     <Panel
-      title="Goal conversation"
+      title="Describe the outcome you want"
       aside={
         intake ? (
           <Badge
@@ -353,14 +325,14 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
       <div
         role="log"
         aria-live="polite"
-        aria-label="Goal conversation transcript"
+        aria-label="Goal setup conversation"
         className="flex flex-col gap-3"
       >
         <article className="border-l-2 border-brass pl-3">
           <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-brass">Margvia</p>
           <p className="mt-1 text-sm leading-relaxed text-ink">
-            Tell me what you want the store to accomplish. A short phrase is enough — I’ll help
-            turn it into a safe operating goal.
+            Tell Margvia what success looks like for your business. A short phrase is enough;
+            Margvia will help turn it into a clear outcome with safe boundaries.
           </p>
         </article>
 
@@ -420,7 +392,7 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
         >
           <label className="flex flex-col gap-1">
             <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-moss">
-              {messages.length === 0 ? "Your goal" : "Your answer"}
+              {messages.length === 0 ? "Describe the outcome you want" : "Your answer"}
             </span>
             <textarea
               value={messageText}
@@ -429,7 +401,7 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
               disabled={busy}
               placeholder={
                 messages.length === 0
-                  ? "For example: I want to sell more"
+                  ? "For example: Increase revenue this week without risking margin or availability"
                   : "Answer in your own words, or choose a recommendation above"
               }
               className="w-full rounded-sm border border-line bg-paper px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-moss/60 disabled:opacity-60"
@@ -444,11 +416,11 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
               {busy
                 ? "Thinking…"
                 : messages.length === 0
-                  ? "Start conversation"
+                  ? "Continue"
                   : "Send answer"}
             </button>
             <span className="text-[11px] text-moss">
-              The ADK goal agent asks only for decisions it still needs.
+              Margvia asks only for the business choices it still needs.
             </span>
           </div>
         </form>
@@ -458,13 +430,11 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
         <div className="mt-5 border-t border-line pt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-base font-medium text-ink">
-                {ready ? "Contract ready for review" : "Contract in progress"}
-              </h3>
+              <h3 className="font-display text-base font-medium text-ink">Review goal</h3>
               <p className="mt-0.5 text-[11px] text-moss">
                 {ready
-                  ? "Review or edit every value before saving the draft."
-                  : "Recommended values keep the contract visible while the conversation continues."}
+                  ? "Confirm the outcome, boundaries and changes Margvia may make."
+                  : "This review updates as Margvia confirms each business choice."}
               </p>
             </div>
             {draft ? (
@@ -473,35 +443,48 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
               <Badge toneClass="border-line bg-linen text-moss">editable preview</Badge>
             )}
           </div>
-          <ContractEditor form={form} onChange={updateForm} disabled={busy} />
+          <GoalBoundaries goal={form} />
+
+          <details className="group mt-5 border-t border-line pt-4">
+            <summary className="cursor-pointer select-none font-mono text-[10px] uppercase tracking-[0.16em] text-brass hover:text-ink">
+              Technical details
+            </summary>
+            <div className="mt-3 rounded-sm border border-line bg-linen p-3">
+              <p className="mb-3 text-[12px] leading-relaxed text-moss">
+                Edit the exact contract values and action identifiers if your operating policy
+                requires a technical override.
+              </p>
+              <ContractEditor form={form} onChange={updateForm} disabled={busy} />
+            </div>
+          </details>
 
           {ready ? (
             <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-3">
               {!draft ? (
                 <button className={PRIMARY_BUTTON} onClick={createDraft} disabled={busy}>
-                  {busy ? "Saving…" : "Save draft goal"}
+                  {busy ? "Saving…" : "Save goal for activation"}
                 </button>
               ) : !confirming ? (
                 <>
                   <button className={SECONDARY_BUTTON} onClick={createDraft} disabled={busy}>
-                    Save edits to draft
+                    Save technical edits
                   </button>
                   <button
                     className={PRIMARY_BUTTON}
                     onClick={() => setConfirming(true)}
                     disabled={busy}
                   >
-                    Activate goal…
+                    Activate Margvia
                   </button>
                 </>
               ) : (
                 <>
                   <span className="text-[12px] text-ink">
-                    Activation hands operation to the agent within these constraints. No action runs
-                    before this confirmation.
+                    Margvia will begin operating toward this outcome within the boundaries shown
+                    above. No business change happens before this confirmation.
                   </span>
                   <button className={PRIMARY_BUTTON} onClick={activate} disabled={busy}>
-                    {busy ? "Activating…" : "Confirm activation"}
+                    {busy ? "Activating…" : "Confirm and activate"}
                   </button>
                   <button
                     className={SECONDARY_BUTTON}
@@ -515,13 +498,16 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
             </div>
           ) : (
             <p className="mt-5 border-t border-line pt-3 text-[12px] text-moss">
-              Continue the conversation above. Editing this preview is safe; nothing can be saved or
-              activated until the goal is complete.
+              Continue the conversation above. Nothing can be activated until the outcome and its
+              boundaries are complete.
             </p>
           )}
         </div>
       )}
-      <ErrorLines lines={errors} />
+      <ErrorLines
+        lines={errors}
+        message="Margvia could not complete this goal setup step. Try again or open Technical details."
+      />
     </Panel>
   );
 }
@@ -538,9 +524,9 @@ export default function GoalWorkbench() {
       ) : goal ? (
         <CurrentGoalCard goal={goal} onChanged={() => void mutate()} />
       ) : error ? (
-        <EmptyState>Could not load the current goal (API unreachable?). Retrying…</EmptyState>
+        <EmptyState>Could not load the current goal. Margvia will keep trying…</EmptyState>
       ) : (
-        <EmptyState>No goal is active or paused. Start a conversation below to create one.</EmptyState>
+        <EmptyState>No goal is active. Describe the business outcome you want below.</EmptyState>
       )}
 
       {(!goal || goal.status === "completed" || goal.status === "cancelled") && (

@@ -11,9 +11,9 @@ import { usePathname } from "next/navigation";
 import MargviaMark from "@/components/brand/MargviaMark";
 
 const LINKS = [
-  { href: "/", label: "Storefront" },
-  { href: "/console", label: "Console" },
-  { href: "/lab", label: "Scenario Lab" },
+  { href: "/", label: "Storefront", compactLabel: "Shop" },
+  { href: "/console", label: "Console", compactLabel: "Console" },
+  { href: "/lab", label: "Scenario Lab", compactLabel: "Lab" },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {
@@ -30,7 +30,7 @@ export default function SiteNav() {
     <header className="sticky top-0 z-50 border-b border-line bg-paper/95 backdrop-blur-sm">
       {/* The mark has no baseline, so the row centres instead. The wordmark and
           its kicker keep their own baseline relationship in the inner span. */}
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-5 py-4 sm:px-8">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:gap-6 sm:px-8">
         <Link href="/" className="group flex items-center gap-2.5">
           <MargviaMark size={24} className="shrink-0" />
           <span className="flex items-baseline gap-2">
@@ -42,7 +42,7 @@ export default function SiteNav() {
             </span>
           </span>
         </Link>
-        <nav aria-label="Primary" className="flex items-baseline gap-5 sm:gap-8">
+        <nav aria-label="Primary" className="flex items-baseline gap-3 sm:gap-8">
           {LINKS.map((link) => {
             const active = isActive(pathname, link.href);
             return (
@@ -50,13 +50,14 @@ export default function SiteNav() {
                 key={link.href}
                 href={link.href}
                 aria-current={active ? "page" : undefined}
-                className={`whitespace-nowrap text-sm transition-colors ${
+                className={`whitespace-nowrap text-[13px] transition-colors sm:text-sm ${
                   active
                     ? "font-medium text-ink underline decoration-brass decoration-2 underline-offset-8"
                     : "text-moss hover:text-ink"
                 }`}
               >
-                {link.label}
+                <span className="sm:hidden">{link.compactLabel}</span>
+                <span className="hidden sm:inline">{link.label}</span>
               </Link>
             );
           })}

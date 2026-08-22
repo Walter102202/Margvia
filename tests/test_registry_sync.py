@@ -24,6 +24,10 @@ from margvia_agents.agents.schemas import COMPILER_ALLOWED_ACTIONS
 from margvia_agents.llm.fake import _STAGE_GENERATORS
 from margvia_detectors import REGISTRY
 from margvia_domain.enums import SIGNAL_TYPES, TOOL_NAMES
+from margvia_domain.summaries import (
+    DIRECT_CONSTRAINT_BY_SIGNAL,
+    INDIRECT_EXPLANATION_BY_SIGNAL,
+)
 from margvia_signals.pipeline import PRIORITY_BY_SIGNAL_TYPE
 from margvia_sim.effects import _EFFECTS
 from margvia_tools.catalog import TOOL_CATALOG
@@ -94,6 +98,15 @@ def test_fake_llm_generates_for_every_adk_stage():
 def test_every_signal_type_maps_to_an_incident_priority():
     """``priority_for`` does a hard lookup; a missing entry is a runtime KeyError."""
     assert set(PRIORITY_BY_SIGNAL_TYPE) == SIGNAL_TYPES
+
+
+def test_every_signal_type_has_goal_relevance_wording():
+    """``goal_relevance_wording`` does a hard lookup on the live emission path;
+    a signal type missing from both tables is a runtime KeyError in materiality."""
+    assert (
+        set(DIRECT_CONSTRAINT_BY_SIGNAL) | set(INDIRECT_EXPLANATION_BY_SIGNAL)
+    ) == SIGNAL_TYPES
+    assert not set(DIRECT_CONSTRAINT_BY_SIGNAL) & set(INDIRECT_EXPLANATION_BY_SIGNAL)
 
 
 def test_detector_signal_types_match_the_domain_enum():

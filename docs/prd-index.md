@@ -1,6 +1,6 @@
 # PRD section index
 
-A one-line map of every section of [`Margvia_PRD_v2.0.md`](../Margvia_PRD_v2.0.md) (2,355
+A one-line map of every section of [`Margvia_PRD_v2.0.md`](../Margvia_PRD_v2.0.md) (2,492
 lines), so a citation like "PRD section 16.3" can be resolved without opening the whole
 spec. Sub-entries list only the subsections the codebase cites most.
 
@@ -38,7 +38,7 @@ are ever added or renumbered, update this index in the same change.
   - §12.4 Event processing guarantees — Idempotency, immutable event log, replay safety.
   - §12.5 Tool-generated events — Every tool-emitted event must point back at its causing action.
 - **§13 — Signal engine** — How raw state becomes (or does not become) a business signal, deterministically.
-  - §13.1 BusinessSignal schema — Signal JSON: evidence, goal impact, eligible actions, dedup key, cooldown.
+  - §13.1 BusinessSignal schema — Signal JSON v2: evidence, goal impact, mandatory goal_relevance (with v1 backfill), eligible actions, dedup key, cooldown.
   - §13.2 Materiality gate — The five-clause AND that gates every emission, including the max($100, 2%) threshold.
   - §13.3 DetectorRun — Persisted evaluation record: 4 decisions and 8 deterministic reason codes.
   - §13.4 Deduplication, cooldown and hysteresis — 6h/24h cooldowns, one incident per key, asymmetric resolve threshold.
@@ -66,13 +66,13 @@ are ever added or renumbered, update this index in the same change.
   - §19.7 Key architectural rule — Who decides, who allows, who executes, who verifies, who explains.
 - **§20 — Firestore data model** — All collection paths, the eight required composite indexes and concurrency rules.
 - **§21 — API surface** — Every HTTP route, grouped by audience; the contract between web and services.
-  - Merchant-facing — Goal lifecycle, dashboard, incidents, incident trace, action rollback, goal costs.
+  - Merchant-facing — Goal lifecycle, dashboard, operating summary, decisions, incidents, incident trace, action rollback, goal costs.
   - Commerce events — Ingestion endpoints for orders, inventory, sessions, checkouts, campaign metrics.
-  - Scenario Lab — reset / run / step / pause plus run inspection.
+  - Scenario Lab — reset / run / step / pause plus run inspection and the run event log.
   - Internal — Service-to-service signal processing, agent runs, tool execution, verification.
 - **§22 — Merchant Console requirements** — What each console screen must display, field by field.
-  - §22.3 Incident timeline — The canonical event→verification chain the timeline must render.
-  - §22.4 Plan detail — Rejected plans, per-stage model calls, cost, before/after, Cloud Trace deep link.
+  - §22.3 Decisions — The canonical merchant workspace: scannable decision rail, five-part business story per decision.
+  - §22.4 Technical details — The collapsed disclosure preserving the complete proof: evidence, alternatives, policy checks, actions, model calls, Cloud Trace deep link.
   - §22.5 Storefront — State changes the storefront must visibly reflect after tool execution.
 - **§23 — Scenario Lab** — Reproducible demo harness: raw-event-only rule, controls, reset semantics, the eight scenarios.
   - Core rule — Buttons inject raw events, never signals; the full chain must run.
@@ -87,6 +87,7 @@ are ever added or renumbered, update this index in the same change.
   - §24.7 Model cost ledger — Cost aggregation at four levels from usage_metadata plus a versioned pricing catalog.
   - §24.8 Prompt and reasoning-content policy — What may be persisted; no full bodies, no chain-of-thought in public.
   - §24.9 Trace completeness rule — Bidirectional navigation requirement; no orphan records.
+  - §24.10 Deterministic merchant narrative — Merchant copy is a deterministic projection over persisted artifacts; no extra LLM call, no invented values, one shared contract.
 - **§25 — Functional acceptance criteria** — Pass/fail checks per area, ending with the 23-step definition of done for all seven workflows.
   - Seven workflows — The 23-step definition of done every scenario must satisfy end to end.
 - **§26 — Non-functional requirements** — Reliability, performance budgets, cost caps, security, observability, explainability, reproducibility.

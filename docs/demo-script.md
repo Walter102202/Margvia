@@ -20,23 +20,42 @@ Screen: the Margvia demo storefront scrolling; quick flashes of a spreadsheet/no
 
 > "Margvia is the Autonomous Commerce OS. You define the destination and the boundaries — once. Margvia operates the path, 24/7."
 
-Screen (live): open **Set Goal**, type the objective sentence — *"Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts."* — show Gemini's compiled `GoalContract` as editable fields (margin floor, budget, allowed tools, risk constraints), and click **Confirm & Activate**.
+Screen (live): open **Goal**, type the objective sentence — *"Maximize revenue this
+week while maintaining gross margin above 30%, spending no more than $300 on
+marketing, and avoiding stockouts."* — show **What Margvia understood**,
+**Boundaries Margvia must respect** and **What Margvia may change**, then click
+**Activate Margvia** and confirm.
 
 > "From this moment, no more approvals are needed. The LLM proposes; deterministic code controls."
 
 ### 0:50 – 2:20 — Unedited proof of action (weekly_autopilot, accelerated)
 
-Screen (live, uncut): Scenario Lab → `weekly_autopilot` → **Run**. Narrate over the live feed as the compressed seven-day week plays:
+Screen (live, uncut): Scenario Lab → **Weekly autopilot**. Point out `Situation`,
+`Why it matters`, `What to watch` and `Success looks like`, then click **Prepare
+scenario** → **Run automatically**. Narrate over the business story as the compressed
+seven-day week plays:
 
-- ~0:55 — "Raw commerce events stream in — orders, sessions, checkouts. No event ever touches Gemini; deterministic detectors watch the aggregates." Point at DetectorRuns, including a **suppressed** one with its reason code: "It even records why it did *nothing*."
-- ~1:10 — Inventory shock lands. "A viral spike threatens a stockout. Materiality gate passes, an incident opens, and a bounded ADK agent run starts: diagnose, plan two-to-four candidates, simulate each one, reject anything that breaks your constraints, audit, execute the best plan through typed, reversible tools." Show the plan executing and the storefront visibly changing (price/featured slot) in the other tab.
-- ~1:35 — "Every action gets a verification window. Day three: the campaign Margvia launched turns unprofitable — verification catches it and forces a **replan**." Show the incident timeline stage flip.
+- ~0:55 — "Customers buy, browse and reach checkout. Margvia combines that activity
+  into a readable business picture; no event ever touches Gemini." Point at the
+  aggregated **Business activity** and the stage rail. Save detector proof for the
+  technical-details beat.
+- ~1:10 — Inventory shock lands. Read the on-screen story: what happened, the
+  revenue/availability impact, the exact selected change and its expected effect. Show
+  the five-stage rail advance from **Situation found** to **Change live**, then open the
+  storefront proof link.
+- ~1:35 — "Every action gets measured. Day three: the campaign turns unprofitable;
+  Margvia explains why it matters, adjusts its strategy and records the next check."
+  Show the decision chapter inside Day 3.
 - ~1:50 — "Day five: a checkout change *hurts* conversion. Verification says harmful — automatic **rollback**, before-state restored from the ledger." Show the rollback action in the ledger.
 - ~2:10 — Final report: "Seven days, no human in the loop: three-plus material changes, one replan, one rollback, margin above 30%, budget respected, no stockout."
 
 ### 2:20 – 3:10 — Explainability: the causal trail and cost
 
-Screen (live): open the incident's **trace view** in the Merchant Console.
+Screen (live): open **Decisions** in the Merchant Console. Scan several simultaneous
+stories in the left rail, then select the inventory decision.
+
+Read the five sections on screen in order. Expand **Technical details** only after the
+business explanation is clear.
 
 > "Every material decision is reconstructable: the root event, the detector evidence, every candidate plan — including the rejected ones and the exact rule that rejected them — the simulation numbers, each tool call with before-and-after state, and the verification verdict. No hidden chain-of-thought, ever."
 
@@ -51,7 +70,9 @@ Show the model-calls panel (tokens + estimated cost) and `Goal costs`.
 Screen (live): switch to the GCP console tab.
 
 - Cloud Run: the four services (`commerce-api`, `signal-worker`, `agent-runtime`, `margvia-web`) with recent revisions and traffic.
-- Click the **Cloud Trace deep link** from the plan detail page → the exact bounded trace of the run just watched: ADK agent spans, Vertex AI Gemini model calls, tool-execution spans crossing into commerce-api.
+- In **Technical details**, show Evidence, Alternatives, Policy checks, Actions,
+  Verification, Model usage and Raw events, then click the **Cloud Trace** link for the
+  exact bounded run just watched.
 - One glance at Cloud Logging structured logs and Firestore collections (`actions`, `model_calls`).
 
 > "This is the same run you just watched — Cloud Run, Firestore, Pub/Sub, Cloud Tasks, Cloud Scheduler, and Gemini 3.7 Flash on Vertex AI, traced end to end in Cloud Trace."
@@ -68,7 +89,10 @@ Screen: repo README + architecture diagram, then the Margvia wordmark with the h
 
 - [ ] Problem + value proposition stated (§32)
 - [ ] Goal typed in natural language → compiled contract → activation (last human touch)
-- [ ] Unedited execution: raw events → detector (incl. one suppression) → incident → plan → tool changing the live storefront
+- [ ] Unedited execution: Business activity → Situation found → Decision made → Change live → Result measured
+- [ ] One complete decision story: what happened → why it matters → decision → change → result
+- [ ] Storefront proof link after a successful visible change
+- [ ] Technical details expanded after the merchant story, including one suppressed detector evaluation
 - [ ] One replan and one rollback shown from verification
 - [ ] Incident causal trail incl. rejected candidates + reason codes
 - [ ] Model calls, tokens and estimated cost (incident + goal level)

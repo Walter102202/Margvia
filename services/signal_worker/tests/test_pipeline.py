@@ -30,6 +30,25 @@ def make_signal(
         root_trigger_id="evt_000000000001",
         input_state_version=1,
         goal_impact={"estimated_revenue_at_risk": 100.0, "constraint_at_risk": constraint_at_risk},
+        goal_relevance={
+            "relationship": "direct" if constraint_at_risk else "indirect",
+            "objective_or_constraint": (
+                "hard_constraints.minimum_gross_margin_pct"
+                if constraint_at_risk
+                else "objective.net_revenue"
+            ),
+            "explanation": (
+                "Projected gross margin is below the goal's minimum."
+                if constraint_at_risk
+                else "The signal has a material effect on projected net revenue."
+            ),
+            "estimated_goal_impact": 100.0,
+            "impact_calculation": {
+                "estimated_revenue_at_risk": 100.0,
+                "constraint_at_risk": constraint_at_risk,
+            },
+            "action_authorized": True,
+        },
         materiality_score=0.8,
         deduplication_key=f"{signal_type}:{STORE_ID}",
         verification_policy=VerificationWindow(window_type="hours", window_value=6),

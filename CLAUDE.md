@@ -127,16 +127,19 @@ LLM doesn't know is simply never exercised locally.
 3. `packages/detectors/margvia_detectors/registry.py` — `REGISTRY`, in PRD section 14 order
 4. `packages/domain_models/margvia_domain/enums.py` — `SIGNAL_TYPES` (+ `DETECTOR_REASON_CODES`
    if it emits new reason codes)
-5. `services/signal_worker/margvia_signals/pipeline.py` — `PRIORITY_BY_SIGNAL_TYPE`
+5. `packages/domain_models/margvia_domain/summaries.py` — goal-relevance wording
+   (`DIRECT_CONSTRAINT_BY_SIGNAL` or `INDIRECT_EXPLANATION_BY_SIGNAL`; hard lookup on
+   the emission path, and `tests/test_registry_sync.py` names the miss)
+6. `services/signal_worker/margvia_signals/pipeline.py` — `PRIORITY_BY_SIGNAL_TYPE`
    (hard lookup: a missing entry is a runtime `KeyError`)
-6. `scenarios/seed_store/data/detector_config.json` — thresholds
-7. `scenarios/<id>/scenario.json` — one demo scenario per detector (`tests/test_scenarios.py`
+7. `scenarios/seed_store/data/detector_config.json` — thresholds
+8. `scenarios/<id>/scenario.json` — one demo scenario per detector (`tests/test_scenarios.py`
    asserts the count; the directory name need not equal the detector name)
-8. `apps/web/src/lib/types.ts` (`SignalType`) + web labels
+9. `apps/web/src/lib/types.ts` (`SignalType`) + web labels
 
 ## Determinism conventions
 
-- All seed/scenario data is deterministic-seeded; the committed 60-day history is anchored at `2026-08-19T00:00:00Z` (the `ANCHOR` in `tests/conftest.py`). Regenerate for a later demo date with `uv run python scenarios/seed_store/generate.py --anchor <ISO-8601>`.
+- All seed/scenario data is deterministic-seeded; the committed 60-day history is anchored at `2026-08-19T00:00:00Z` (the `ANCHOR` in `tests/conftest.py`, recorded in `scenarios/seed_store/data/seed_meta.json`). At load time the scenario engine shifts the committed history to the runtime clock, so a demo reset always looks like "today"; `uv run python scenarios/seed_store/generate.py --anchor <ISO-8601>` only regenerates the committed data itself.
 - Eval cases (`evals/<suite>/cases/*.json`) must stay deterministic: derive expectations from case inputs, never wall-clock time or random ids. The fake backend reproduces every output bit-for-bit; workflow-run ids (and Monte-Carlo seeds) derive from `case_id`. See `evals/README.md` for the case schema and per-suite semantics.
 - Scenarios (`scenarios/<id>/`) contain raw events only — one per detector, plus `weekly_autopilot`.
 

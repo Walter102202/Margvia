@@ -35,7 +35,7 @@ export default function ProductGrid({ products, config }: ProductGridProps) {
           The shelf
         </h2>
         <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-moss">
-          {rendered.length} products · order set by the operator
+          {rendered.length} products · the complete collection
         </p>
       </div>
       <div

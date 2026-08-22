@@ -68,3 +68,11 @@ async def get_scenario_run(run_id: str, engine: Engine) -> dict:
     if run is None:
         raise HTTPException(status_code=404, detail=f"scenario run {run_id!r} does not exist")
     return run
+
+
+@router.get("/runs/{run_id}/events")
+async def get_scenario_run_events(run_id: str, engine: Engine) -> dict:
+    events = await engine.get_run_events(run_id)
+    if events is None:
+        raise HTTPException(status_code=404, detail=f"scenario run {run_id!r} does not exist")
+    return {"events": events, "count": len(events)}

@@ -140,6 +140,33 @@ def verification_deliveries(outcome: ScenarioResult, verification_id: str) -> li
     ]
 
 
+def assert_complete_merchant_story(story: dict) -> None:
+    assert story["goal_relevance"]["action_authorized"] is True
+    assert story["what_happened"]
+    assert story["business_impact"]
+    assert story["decision"]["selected_action"]
+    assert story["actions"]
+    assert story["outcome"] or story["next_check"]
+
+
+def test_scenario_exposes_one_complete_merchant_story(outcome: ScenarioResult) -> None:
+    incident_id = str(outcome.expected_incident()["incident_id"])
+    story = next(
+        story for story in outcome.decisions if story["decision_id"] == incident_id
+    )
+
+    assert_complete_merchant_story(story)
+    summary = outcome.operating_summary
+    assert summary["sentence"]
+    if summary["primary_story_id"] is not None:
+        primary = next(
+            item
+            for item in outcome.decisions
+            if item["story_id"] == summary["primary_story_id"]
+        )
+        assert summary["primary_headline"] == primary["headline"]
+
+
 # --- scenario engine sanity -------------------------------------------------------------------------
 
 
@@ -567,6 +594,18 @@ def test_weekly_signals_all_expected_types(weekly: ScenarioResult) -> None:
     for incident in weekly.incidents:
         assert incident["status"] in TERMINAL_STATUSES
         assert incident["status"] == "RESOLVED"
+
+
+def test_weekly_exposes_complete_goal_relative_stories(weekly: ScenarioResult) -> None:
+    expected_types = set(weekly.expected["signals_expected"])
+    stories_by_type = {
+        story["technical_evidence"]["artifacts"]["incident"]["signal_type"]: story
+        for story in weekly.decisions
+    }
+    assert stories_by_type.keys() >= expected_types
+    for signal_type in expected_types:
+        assert_complete_merchant_story(stories_by_type[signal_type])
+    assert weekly.operating_summary["sentence"]
 
 
 def test_weekly_three_materially_different_plans(weekly: ScenarioResult) -> None:

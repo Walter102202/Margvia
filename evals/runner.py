@@ -58,6 +58,7 @@ from margvia_domain import (
     CandidatePlan,
     GoalContract,
     SimulationResult,
+    goal_relevance_wording,
 )
 from margvia_platform.local.store import InMemoryDocumentStore
 from margvia_platform.ports import Platform
@@ -331,12 +332,17 @@ def build_sim_config(
 
 
 def build_signal(spec: Mapping[str, Any]) -> BusinessSignal:
+    signal_type = str(spec["type"])
+    goal_impact = dict(spec.get("goal_impact") or {})
+    eligible_actions = list(spec.get("eligible_actions") or [])
+    relationship, objective_or_constraint, explanation = goal_relevance_wording(signal_type)
+
     return BusinessSignal.model_validate(
         {
             "signal_id": "sig_evalfixture",
             "store_id": STORE_ID,
             "goal_id": "goal_evalfixture",
-            "type": spec["type"],
+            "type": signal_type,
             "severity": spec.get("severity", "medium"),
             "entity_ids": list(spec.get("entity_ids") or []),
             "detected_at": ANCHOR.isoformat(),
@@ -345,8 +351,16 @@ def build_signal(spec: Mapping[str, Any]) -> BusinessSignal:
             "root_trigger_id": "evt_evalfixture",
             "input_state_version": 42,
             "evidence": dict(spec.get("evidence") or {}),
-            "goal_impact": dict(spec.get("goal_impact") or {}),
-            "eligible_actions": list(spec.get("eligible_actions") or []),
+            "goal_impact": goal_impact,
+            "goal_relevance": {
+                "relationship": relationship,
+                "objective_or_constraint": objective_or_constraint,
+                "explanation": explanation,
+                "estimated_goal_impact": spec.get("estimated_goal_impact"),
+                "impact_calculation": goal_impact,
+                "action_authorized": bool(eligible_actions),
+            },
+            "eligible_actions": eligible_actions,
             "materiality_score": float(spec.get("materiality_score", 1200.0)),
             "deduplication_key": spec.get("deduplication_key", f"{spec['type']}:eval"),
             "verification_policy": {"window_type": "hours", "window_value": 6},

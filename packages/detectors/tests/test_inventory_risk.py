@@ -99,6 +99,13 @@ def test_triggering_signal(make_snapshot, make_ctx, now):
     expected_severity = Severity.CRITICAL if expected >= 0.90 else Severity.HIGH
     assert signal.severity is expected_severity
     assert signal.goal_impact == {"estimated_revenue_at_risk": 450.0, "constraint_at_risk": False}
+    assert signal.goal_relevance.relationship == "direct"
+    assert (
+        signal.goal_relevance.objective_or_constraint
+        == "risk_constraints.maximum_stockout_probability_after_action"
+    )
+    assert signal.goal_relevance.estimated_goal_impact == 450.0
+    assert signal.goal_relevance.action_authorized is True
 
 
 def test_below_threshold(make_snapshot, make_ctx):

@@ -75,7 +75,7 @@ export default function DetectorRunsTable({
               <td className={TD}>
                 {incidentId ? (
                   <Link
-                    href={`/console/incidents/${encodeURIComponent(incidentId)}`}
+                    href={`/console/decisions/${encodeURIComponent(incidentId)}`}
                     className="text-brass underline decoration-brass/50 underline-offset-2 hover:text-ink"
                     title={incidentId}
                   >

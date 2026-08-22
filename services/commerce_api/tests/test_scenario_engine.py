@@ -267,14 +267,20 @@ async def test_run_without_active_goal_409(client, scenario_files):
     await _reset(client)
     response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
     assert response.status_code == 409
-    assert "NO_ACTIVE_GOAL" in response.json()["detail"]
+    assert response.json()["detail"] == (
+        "Prepare this scenario before playback. Margvia needs an active goal to decide "
+        "whether and how it may act."
+    )
 
 
 async def test_step_without_active_goal_409(client, scenario_files):
     await _reset(client)
     response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")
     assert response.status_code == 409
-    assert "NO_ACTIVE_GOAL" in response.json()["detail"]
+    assert response.json()["detail"] == (
+        "Prepare this scenario before playback. Margvia needs an active goal to decide "
+        "whether and how it may act."
+    )
 
 
 async def test_run_without_goal_explicit_override(app, client, scenario_files):
@@ -292,7 +298,10 @@ async def test_paused_goal_does_not_satisfy_the_guardrail(client, scenario_files
     await client.post(f"/v1/goals/{goal['goal_id']}/pause")
     response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/run")
     assert response.status_code == 409
-    assert "NO_ACTIVE_GOAL" in response.json()["detail"]
+    assert response.json()["detail"] == (
+        "Prepare this scenario before playback. Margvia needs an active goal to decide "
+        "whether and how it may act."
+    )
 
 
 async def test_reset_reports_the_goal_it_wiped(client, scenario_files):
@@ -441,6 +450,51 @@ async def test_pause_then_resume_run(client, app, scenario_files):
 
 async def test_get_unknown_run_404(client, scenario_files):
     response = await client.get("/v1/scenarios/runs/scn_missing")
+    assert response.status_code == 404
+
+
+async def test_run_events_returns_every_injected_raw_event(client, scenario_files):
+    run = await _reset(client)
+    await _activate_goal(client)
+    stepped = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")).json()
+
+    response = await client.get(
+        f"/v1/scenarios/runs/{run['scenario_run_id']}/events"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 1
+    assert body["events"][0]["event_id"] == stepped["injected_events"][0]
+    assert body["events"][0]["event_type"] == "order.created"
+
+
+async def test_unknown_run_events_404(client, scenario_files):
+    response = await client.get("/v1/scenarios/runs/scn_missing/events")
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/scenarios/runs/scn_foreign",
+        "/v1/scenarios/runs/scn_foreign/events",
+    ],
+)
+async def test_scenario_run_reads_do_not_expose_another_store(client, platform, path):
+    await platform.store.put(
+        "scenario_runs",
+        "scn_foreign",
+        {
+            "scenario_run_id": "scn_foreign",
+            "scenario_id": SCENARIO_ID,
+            "store_id": "other_store",
+            "injected_events": [],
+        },
+    )
+
+    response = await client.get(path)
+
     assert response.status_code == 404
 
 

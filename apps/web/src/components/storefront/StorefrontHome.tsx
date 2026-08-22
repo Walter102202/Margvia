@@ -45,7 +45,7 @@ export default function StorefrontHome() {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-wrap items-baseline justify-between gap-3 px-5 py-8 font-mono text-[10px] uppercase tracking-[0.2em] text-moss sm:px-8">
           <span>Margvia demo storefront · synthetic catalog · USD</span>
-          <span>Operated autonomously within merchant policy</span>
+          <span>Personal care, kept in balance</span>
         </div>
       </footer>
     </div>

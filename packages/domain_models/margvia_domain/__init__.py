@@ -77,6 +77,8 @@ from .plan import (
     VerificationWindow,
 )
 from .summaries import (
+    DIRECT_CONSTRAINT_BY_SIGNAL,
+    INDIRECT_EXPLANATION_BY_SIGNAL,
     AgentRunSummary,
     BusinessSignal,
     BusinessSnapshot,
@@ -84,16 +86,20 @@ from .summaries import (
     CheckoutWindow,
     ConversionWindow,
     DetectorRun,
+    GoalRelevance,
     ModelCallSummary,
     ModelUsage,
     SkuStock,
     SkuVelocity,
+    goal_relevance_wording,
 )
 from .verification import OUTCOME_NEXT_DECISION, VerificationRun, default_next_decision
 
 __all__ = [
     "CONTRADICTORY_CONSTRAINTS",
     "DETECTOR_REASON_CODES",
+    "DIRECT_CONSTRAINT_BY_SIGNAL",
+    "INDIRECT_EXPLANATION_BY_SIGNAL",
     "ID_PREFIXES",
     "INVALID_BUDGET",
     "INVALID_HORIZON",
@@ -135,6 +141,7 @@ __all__ = [
     "ExecutionStatus",
     "ExpectedDirection",
     "GoalContract",
+    "GoalRelevance",
     "GoalStatus",
     "GoalValidationError",
     "HardConstraints",
@@ -173,6 +180,7 @@ __all__ = [
     "WebSession",
     "WindowType",
     "default_next_decision",
+    "goal_relevance_wording",
     "new_id",
     "prefix_for",
     "validate_contract",

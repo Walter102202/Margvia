@@ -69,10 +69,8 @@ CHECKOUT_EVENT_TYPE_BY_FILE_STATUS = {"started", "completed", "abandoned"}
 # done (PRD 13.2, 25). Refuse by default; the override exists only to
 # demonstrate suppression itself.
 NO_ACTIVE_GOAL_DETAIL = (
-    "NO_ACTIVE_GOAL: scenario playback requires an active goal — without one every "
-    "detector run suppresses with GOAL_NOT_AFFECTED and no signal, incident or agent "
-    "run can occur (PRD 13.2, 25). Activate the scenario's goal first, or pass "
-    "allow_without_goal=true to demonstrate suppression on purpose."
+    "Prepare this scenario before playback. Margvia needs an active goal to decide "
+    "whether and how it may act."
 )
 
 
@@ -131,12 +129,15 @@ class SeedLoader:
 
     def __init__(self, seed_dir: Path) -> None:
         self._dir = seed_dir
+        self._time_shift = timedelta(0)
+        self._day_shift = 0
 
     def _read(self, name: str, default: Any) -> Any:
         path = self._dir / name
         if not path.is_file():
             return default
-        return json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return _shift_seed_times(value, self._time_shift, self._day_shift)
 
     async def load(self, platform: Platform, producer_version: str) -> dict[str, int]:
         if not self._dir.is_dir():
@@ -145,6 +146,15 @@ class SeedLoader:
                 f"seed data directory not found: {self._dir}; generate it with "
                 "scenarios/seed_store/generate.py or set MARGVIA_SCENARIOS_DIR",
             )
+        self._time_shift = timedelta(0)
+        self._day_shift = 0
+        meta = self._read("seed_meta.json", {})
+        seed_anchor = _parse_dt(meta.get("anchor")) if isinstance(meta, dict) else None
+        if seed_anchor is not None:
+            runtime_anchor = platform.clock.now().astimezone(UTC)
+            self._time_shift = runtime_anchor - seed_anchor
+            self._day_shift = (runtime_anchor.date() - seed_anchor.date()).days
+
         store = platform.store
         store_id = platform.settings.store_id
         counts: dict[str, int] = {}
@@ -259,6 +269,28 @@ def _parse_dt(raw: Any) -> datetime | None:
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def _shift_seed_times(value: Any, time_shift: timedelta, day_shift: int) -> Any:
+    """Move committed seed timestamps to the runtime anchor, preserving all intervals."""
+    if time_shift == timedelta(0) and day_shift == 0:
+        return value
+    if isinstance(value, list):
+        return [_shift_seed_times(item, time_shift, day_shift) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: _shift_seed_times(item, time_shift, day_shift)
+            for key, item in value.items()
+        }
+    if not isinstance(value, str):
+        return value
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        parsed = datetime.fromisoformat(value)
+        return (parsed + timedelta(days=day_shift)).date().isoformat()
+    if "T" not in value:
+        return value
+    parsed = _parse_dt(value)
+    return (parsed + time_shift).isoformat() if parsed is not None else value
 
 
 class ScenarioEngine:
@@ -426,7 +458,22 @@ class ScenarioEngine:
         return await self._store.get(SCENARIO_RUNS, run_id) or run
 
     async def get_run(self, run_id: str) -> dict | None:
-        return await self._store.get(SCENARIO_RUNS, run_id)
+        run = await self._store.get(SCENARIO_RUNS, run_id)
+        if run is None or run.get("store_id") != self._settings.store_id:
+            return None
+        return run
+
+    async def get_run_events(self, run_id: str) -> list[dict] | None:
+        """Return the exact raw events injected by one run, in playback order."""
+        run = await self.get_run(run_id)
+        if run is None:
+            return None
+        events: list[dict] = []
+        for event_id in run.get("injected_events") or []:
+            event = await self._store.get("events", str(event_id))
+            if event is not None and event.get("store_id") == self._settings.store_id:
+                events.append(event)
+        return events
 
     async def wait(self, run_id: str) -> None:
         """Await background playback (test helper; no-op when nothing is running)."""

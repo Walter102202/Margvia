@@ -13,6 +13,7 @@ trace next to the business trace (three-layer architecture, PRD 24.2).
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from margvia_obs import business_span
@@ -87,6 +88,75 @@ async def _get_many(store: DocumentStore, collection: str, ids: list[str]) -> li
     return docs
 
 
+async def _query_by_values(
+    store: DocumentStore,
+    collection: str,
+    field: str,
+    values: list[str],
+) -> list[dict]:
+    """Query a field in Firestore-safe chunks instead of once per incident."""
+    unique = list(dict.fromkeys(value for value in values if value))
+    if not unique:
+        return []
+    chunks = [unique[index : index + 10] for index in range(0, len(unique), 10)]
+    pages = await asyncio.gather(
+        *(
+            store.query(collection, [(field, "in", chunk)])
+            for chunk in chunks
+        )
+    )
+    return [doc for page in pages for doc in page]
+
+
+_DOCUMENT_ID_FIELDS = (
+    "event_id",
+    "detector_run_id",
+    "signal_id",
+    "workflow_run_id",
+    "model_call_id",
+    "plan_id",
+    "action_id",
+    "verification_run_id",
+)
+
+
+def _deduplicate_documents(documents: list[dict]) -> list[dict]:
+    result: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for index, document in enumerate(documents):
+        identity = next(
+            (
+                (field, str(document[field]))
+                for field in _DOCUMENT_ID_FIELDS
+                if document.get(field)
+            ),
+            ("row", str(index)),
+        )
+        if identity in seen:
+            continue
+        seen.add(identity)
+        result.append(document)
+    return result
+
+
+def _group_by(documents: list[dict], field: str) -> dict[str, list[dict]]:
+    grouped: dict[str, list[dict]] = {}
+    for document in documents:
+        value = document.get(field)
+        if value is not None:
+            grouped.setdefault(str(value), []).append(document)
+    return grouped
+
+
+def _documents_for_stores(documents: list[dict], store_ids: set[str]) -> list[dict]:
+    """Keep only artifacts explicitly owned by the store; every production
+    writer stamps ``store_id``, so an unscoped document is dropped rather than
+    trusted (CLAUDE.md: every read must be scoped by store_id)."""
+    return [
+        document for document in documents if str(document.get("store_id")) in store_ids
+    ]
+
+
 async def assemble_incident_trace(
     store: DocumentStore, incident_id: str
 ) -> dict[str, Any] | None:
@@ -140,6 +210,17 @@ async def assemble_incident_trace(
             VERIFICATIONS, [("incident_id", "==", incident_id)]
         )
 
+        owned_store_ids = {str(incident.get("store_id") or "")}
+        signals = _documents_for_stores(signals, owned_store_ids)
+        detector_runs = _documents_for_stores(detector_runs, owned_store_ids)
+        input_events = _documents_for_stores(input_events, owned_store_ids)
+        agent_runs = _documents_for_stores(agent_runs, owned_store_ids)
+        model_calls = _documents_for_stores(model_calls, owned_store_ids)
+        plans = _documents_for_stores(plans, owned_store_ids)
+        actions = _documents_for_stores(actions, owned_store_ids)
+        generated_events = _documents_for_stores(generated_events, owned_store_ids)
+        verifications = _documents_for_stores(verifications, owned_store_ids)
+
         timeline = _build_timeline(
             incident=incident,
             input_events=input_events,
@@ -182,6 +263,216 @@ async def assemble_incident_trace(
             },
             "trace_refs": trace_refs,
         }
+
+
+async def assemble_incident_traces(
+    store: DocumentStore,
+    incidents: list[dict],
+) -> dict[str, dict[str, Any]]:
+    """Assemble many traces with collection-level reads instead of N+1 queries."""
+    incident_ids = [
+        str(incident["incident_id"])
+        for incident in incidents
+        if incident.get("incident_id")
+    ]
+    if not incident_ids:
+        return {}
+    owned_store_ids = {
+        str(incident.get("store_id") or "") for incident in incidents
+    }
+
+    signal_ids = [
+        str(incident["signal_id"])
+        for incident in incidents
+        if incident.get("signal_id")
+    ]
+    (
+        incident_signals,
+        referenced_signals,
+        agent_runs,
+        model_calls,
+        plans,
+        actions,
+        verifications,
+    ) = await asyncio.gather(
+        _query_by_values(store, SIGNALS, "incident_id", incident_ids),
+        _query_by_values(store, SIGNALS, "signal_id", signal_ids),
+        _query_by_values(store, AGENT_RUNS, "incident_id", incident_ids),
+        _query_by_values(store, MODEL_CALLS, "incident_id", incident_ids),
+        _query_by_values(store, PLANS, "incident_id", incident_ids),
+        _query_by_values(store, ACTIONS, "incident_id", incident_ids),
+        _query_by_values(store, VERIFICATIONS, "incident_id", incident_ids),
+    )
+    signals = _deduplicate_documents(
+        _documents_for_stores(incident_signals + referenced_signals, owned_store_ids)
+    )
+    agent_runs = _documents_for_stores(agent_runs, owned_store_ids)
+    model_calls = _documents_for_stores(model_calls, owned_store_ids)
+    plans = _documents_for_stores(plans, owned_store_ids)
+    actions = _documents_for_stores(actions, owned_store_ids)
+    verifications = _documents_for_stores(verifications, owned_store_ids)
+    signals_by_incident = _group_by(signals, "incident_id")
+    signals_by_id = {
+        str(signal["signal_id"]): signal for signal in signals if signal.get("signal_id")
+    }
+
+    correlations = [
+        str(incident["correlation_id"])
+        for incident in incidents
+        if incident.get("correlation_id")
+    ]
+    detector_run_ids = [
+        str(signal["detector_run_id"])
+        for signal in signals
+        if signal.get("detector_run_id")
+    ]
+    detector_by_id_rows, detector_by_correlation_rows = await asyncio.gather(
+        _query_by_values(store, DETECTOR_RUNS, "detector_run_id", detector_run_ids),
+        _query_by_values(store, DETECTOR_RUNS, "correlation_id", correlations),
+    )
+    detector_runs = _deduplicate_documents(
+        _documents_for_stores(
+            detector_by_id_rows + detector_by_correlation_rows,
+            owned_store_ids,
+        )
+    )
+    detector_runs_by_id = {
+        str(run["detector_run_id"]): run
+        for run in detector_runs
+        if run.get("detector_run_id")
+    }
+    detector_runs_by_correlation = _group_by(detector_runs, "correlation_id")
+
+    input_event_ids: list[str] = []
+    for incident in incidents:
+        if incident.get("root_trigger_id"):
+            input_event_ids.append(str(incident["root_trigger_id"]))
+    for run in detector_runs:
+        input_event_ids.extend(str(event_id) for event_id in run.get("input_event_ids", []))
+    generated_event_ids = [
+        str(event_id)
+        for action in actions
+        for event_id in action.get("generated_event_ids", [])
+    ]
+    events = await _query_by_values(
+        store,
+        EVENTS,
+        "event_id",
+        input_event_ids + generated_event_ids,
+    )
+    events = _documents_for_stores(events, owned_store_ids)
+    events_by_id = {
+        str(event["event_id"]): event for event in events if event.get("event_id")
+    }
+
+    agent_runs_by_incident = _group_by(agent_runs, "incident_id")
+    model_calls_by_incident = _group_by(model_calls, "incident_id")
+    plans_by_incident = _group_by(plans, "incident_id")
+    actions_by_incident = _group_by(actions, "incident_id")
+    verifications_by_incident = _group_by(verifications, "incident_id")
+
+    traces: dict[str, dict[str, Any]] = {}
+    for incident in incidents:
+        incident_id = str(incident.get("incident_id") or "")
+        if not incident_id:
+            continue
+        incident_signals_for_trace = list(signals_by_incident.get(incident_id, []))
+        referenced_signal = signals_by_id.get(str(incident.get("signal_id") or ""))
+        if referenced_signal is not None and referenced_signal not in incident_signals_for_trace:
+            incident_signals_for_trace.append(referenced_signal)
+
+        trace_detector_runs: list[dict] = []
+        for signal in incident_signals_for_trace:
+            detector_run = detector_runs_by_id.get(str(signal.get("detector_run_id") or ""))
+            if detector_run is not None and detector_run not in trace_detector_runs:
+                trace_detector_runs.append(detector_run)
+        correlation_id = str(incident.get("correlation_id") or "")
+        for detector_run in detector_runs_by_correlation.get(correlation_id, []):
+            if detector_run not in trace_detector_runs:
+                trace_detector_runs.append(detector_run)
+
+        trace_input_event_ids: list[str] = []
+        if incident.get("root_trigger_id"):
+            trace_input_event_ids.append(str(incident["root_trigger_id"]))
+        for detector_run in trace_detector_runs:
+            trace_input_event_ids.extend(
+                str(event_id) for event_id in detector_run.get("input_event_ids", [])
+            )
+        input_events = [
+            events_by_id[event_id]
+            for event_id in dict.fromkeys(trace_input_event_ids)
+            if event_id in events_by_id
+        ]
+
+        trace_agent_runs = sorted(
+            agent_runs_by_incident.get(incident_id, []),
+            key=lambda row: str(row.get("started_at") or ""),
+        )
+        trace_model_calls = sorted(
+            model_calls_by_incident.get(incident_id, []),
+            key=lambda row: str(row.get("started_at") or ""),
+        )
+        trace_plans = sorted(
+            plans_by_incident.get(incident_id, []),
+            key=lambda row: str(row.get("created_at") or row.get("_updated_at") or ""),
+        )
+        trace_actions = sorted(
+            actions_by_incident.get(incident_id, []),
+            key=lambda row: str(row.get("started_at") or ""),
+        )
+        trace_generated_events = [
+            events_by_id[str(event_id)]
+            for action in trace_actions
+            for event_id in action.get("generated_event_ids", [])
+            if str(event_id) in events_by_id
+        ]
+        trace_verifications = sorted(
+            verifications_by_incident.get(incident_id, []),
+            key=lambda row: str(
+                row.get("evaluated_at") or row.get("scheduled_for") or ""
+            ),
+        )
+        timeline = _build_timeline(
+            incident=incident,
+            input_events=input_events,
+            detector_runs=trace_detector_runs,
+            signals=incident_signals_for_trace,
+            agent_runs=trace_agent_runs,
+            model_calls=trace_model_calls,
+            plans=trace_plans,
+            actions=trace_actions,
+            generated_events=trace_generated_events,
+            verifications=trace_verifications,
+        )
+        trace_refs = _collect_trace_refs(
+            input_events + trace_generated_events,
+            trace_agent_runs,
+            trace_model_calls,
+            trace_actions,
+            trace_verifications,
+        )
+        traces[incident_id] = {
+            "incident_id": incident_id,
+            "correlation_id": correlation_id,
+            "root_trigger_id": incident.get("root_trigger_id"),
+            "goal_id": incident.get("goal_id"),
+            "status": incident.get("status"),
+            "timeline": timeline,
+            "artifacts": {
+                "incident": incident,
+                "events": input_events,
+                "detector_runs": trace_detector_runs,
+                "signals": incident_signals_for_trace,
+                "agent_runs": trace_agent_runs,
+                "model_calls": trace_model_calls,
+                "plans": trace_plans,
+                "actions": trace_actions,
+                "generated_events": trace_generated_events,
+                "verifications": trace_verifications,
+            },
+            "trace_refs": trace_refs,
+        }
+    return traces
 
 
 def _build_timeline(

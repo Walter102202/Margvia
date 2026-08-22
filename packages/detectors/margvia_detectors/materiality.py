@@ -37,8 +37,10 @@ from margvia_domain import (
     CooldownStatus,
     DetectorDecision,
     DetectorRun,
+    GoalRelevance,
     GoalStatus,
     Incident,
+    goal_relevance_wording,
     new_id,
 )
 
@@ -51,6 +53,24 @@ __all__ = [
     "materiality_threshold",
     "resolve_outcome",
 ]
+
+
+def _goal_relevance(
+    signal_type: str,
+    detection: Detection,
+    goal_impact: dict,
+    *,
+    action_authorized: bool,
+) -> GoalRelevance:
+    relationship, objective_or_constraint, explanation = goal_relevance_wording(signal_type)
+    return GoalRelevance(
+        relationship=relationship,
+        objective_or_constraint=objective_or_constraint,
+        explanation=explanation,
+        estimated_goal_impact=detection.estimated_impact,
+        impact_calculation=dict(goal_impact),
+        action_authorized=action_authorized,
+    )
 
 
 def materiality_threshold(ctx: DetectorContext) -> float:
@@ -146,6 +166,12 @@ def resolve_outcome(
             "constraint_at_risk": False,
         }
         assert goal is not None  # gate order guarantees an active goal on emission
+        relevance = _goal_relevance(
+            str(detector.signal_type),
+            detection,
+            goal_impact,
+            action_authorized=bool(eligible),
+        )
         signal = BusinessSignal(
             signal_id=new_id("sig"),
             store_id=ctx.store_id,
@@ -163,6 +189,7 @@ def resolve_outcome(
             input_state_version=ctx.state_version,
             evidence=dict(detection.evidence),
             goal_impact=goal_impact,
+            goal_relevance=relevance,
             eligible_actions=list(eligible),  # type: ignore[arg-type]
             materiality_score=materiality_score(detection.estimated_impact, gate_threshold),
             deduplication_key=deduplication_key,

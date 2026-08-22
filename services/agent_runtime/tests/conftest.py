@@ -352,6 +352,17 @@ def seed_documents() -> dict[str, dict[str, dict[str, Any]]]:
                 "sessions": 400,
             },
             "goal_impact": {"estimated_revenue_at_risk": 300.0, "constraint_at_risk": False},
+            "goal_relevance": {
+                "relationship": "indirect",
+                "objective_or_constraint": "objective.net_revenue",
+                "explanation": "Lower conversion puts projected net revenue at risk.",
+                "estimated_goal_impact": 300.0,
+                "impact_calculation": {
+                    "estimated_revenue_at_risk": 300.0,
+                    "constraint_at_risk": False,
+                },
+                "action_authorized": True,
+            },
             "eligible_actions": ["reorder_storefront", "set_featured_product"],
             "materiality_score": 0.8,
             "deduplication_key": "conversion_drop_detected:demo_store",

@@ -6,6 +6,17 @@ import { afterEach, describe, test, vi } from "vitest";
 
 import ConsoleDashboard from "./ConsoleDashboard";
 
+vi.mock("./TickerValue", () => ({
+  default: ({ value, format }: { value: number | null; format: (value: number) => string }) => (
+    <span>{value === null ? "—" : format(value)}</span>
+  ),
+}));
+
+const apiState = vi.hoisted(() => ({
+  dashboardError: undefined as { status: number; detail: string } | undefined,
+  operatingError: undefined as { status: number; detail: string } | undefined,
+}));
+
 vi.mock("@/lib/api", () => {
   const dashboard = {
     store_id: "demo_store",
@@ -22,8 +33,17 @@ vi.mock("@/lib/api", () => {
     stockout_risk: { at_risk_count: 0, skus: [] },
     autonomy: { mode: "autonomous_within_policy", goal_status: "active" },
     next_daily_review: "2026-08-23T00:00:00+00:00",
-    active_incidents: [],
-    active_incident_count: 0,
+    active_incidents: [
+      {
+        incident_id: "inc_inventory_1",
+        signal_type: "inventory_plan_at_risk",
+        severity: "high",
+        status: "MONITORING",
+        priority: 2,
+        opened_at: "2026-08-22T00:15:00+00:00",
+      },
+    ],
+    active_incident_count: 1,
     goal: {
       goal_id: "goal_1",
       source_text: "Maximize net revenue within policy.",
@@ -66,7 +86,25 @@ vi.mock("@/lib/api", () => {
   return {
     useDashboard: () => ({
       data: dashboard,
-      error: undefined,
+      error: apiState.dashboardError,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    }),
+    useOperatingSummary: () => ({
+      data: {
+        goal_health: "on_track",
+        goal_clause: "Your revenue goal is on track.",
+        active_work_clause: "Margvia is handling one situation: Hair Oil may sell out before the goal ends.",
+        sentence:
+          "Your revenue goal is on track; Margvia is handling one situation: Hair Oil may sell out before the goal ends.",
+        primary_story_id: "inc_inventory_1",
+        primary_headline: "Hair Oil may sell out before the goal ends",
+        active_story_count: 1,
+        generated_at: "2026-08-22T00:30:00+00:00",
+        evidence_refs: ["inc_inventory_1"],
+      },
+      error: apiState.operatingError,
       isLoading: false,
       isValidating: false,
       mutate: vi.fn(),
@@ -91,7 +129,66 @@ vi.mock("@/lib/api", () => {
   };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  apiState.dashboardError = undefined;
+  apiState.operatingError = undefined;
+  cleanup();
+});
+
+describe("Merchant overview", () => {
+  test("stays quiet about connectivity while live updates are healthy", () => {
+    render(<ConsoleDashboard />);
+
+    assert.equal(screen.queryByText(/showing the last good view/i), null);
+  });
+
+  test("flags interrupted live updates instead of silently going stale", () => {
+    apiState.dashboardError = { status: 503, detail: "temporarily unavailable" };
+    render(<ConsoleDashboard />);
+
+    const notice = screen.getByRole("status");
+    assert.match(
+      notice.textContent ?? "",
+      /Live updates are interrupted — showing the last good view/i,
+    );
+    assert.equal(screen.queryByText(/temporarily unavailable/i), null);
+  });
+
+  test("leads with the operating sentence and goal-relative metrics", () => {
+    render(<ConsoleDashboard />);
+
+    const headings = screen.getAllByRole("heading", { level: 2 });
+    assert.equal(
+      headings[0].textContent,
+      "Your revenue goal is on track; Margvia is handling one situation: Hair Oil may sell out before the goal ends.",
+    );
+
+    const summary = headings[0];
+    for (const label of [
+      "Revenue vs no-action baseline",
+      "Projected gross margin",
+      "Remaining marketing budget",
+    ]) {
+      const metric = screen.getByText(label);
+      assert.ok(summary.compareDocumentPosition(metric) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+
+    const decision = screen.getByRole("link", {
+      name: /Hair Oil may sell out before the goal ends/i,
+    });
+    assert.equal(decision.getAttribute("href"), "/console/decisions/inc_inventory_1");
+  });
+
+  test("keeps implementation telemetry out of the business overview", () => {
+    render(<ConsoleDashboard />);
+
+    assert.equal(screen.queryByText(/Model calls/i), null);
+    assert.equal(screen.queryByText(/Estimated model cost/i), null);
+    assert.equal(screen.queryByText(/state v42/i), null);
+    assert.equal(screen.queryByText(/inventory_plan_at_risk/i), null);
+    assert.equal(screen.queryByText(/inc_inventory_1/i), null);
+  });
+});
 
 describe("Console sales chart", () => {
   test("keeps the AS OF business day aligned with the UTC sales chart", () => {
@@ -100,7 +197,7 @@ describe("Console sales chart", () => {
     try {
       render(<ConsoleDashboard />);
 
-      assert.ok(screen.getByText(/as of Aug 22, 00:30:00/i));
+      assert.ok(screen.getByText(/Updated Aug 22, 00:30:00/i));
     } finally {
       if (originalTimeZone === undefined) delete process.env.TZ;
       else process.env.TZ = originalTimeZone;

@@ -20,6 +20,8 @@ import type {
   DailySales,
   DailySalesQuery,
   Dashboard,
+  DecisionList,
+  BusinessStory,
   GoalContract,
   GoalContractDraft,
   GoalCosts,
@@ -33,21 +35,29 @@ import type {
   InventoryAdjustmentIn,
   InventoryInboundIn,
   OrderIn,
+  OperatingSummary,
   PubSubPushEnvelope,
   ScenarioList,
   ScenarioRun,
+  ScenarioSummary,
   SessionIn,
   StorefrontView,
   ToolCallRequest,
   ToolCallResult,
 } from "./types";
+import { isCompileError } from "./types";
 // Type-only import (no runtime cycle): the persisted DetectorRun doc shape
 // lives with the other trace-surfaced document shapes in lib/lab.
-import type { DetectorRunDoc } from "./lab";
+import type { DetectorRunDoc, RawEventDoc } from "./lab";
 
 /** `GET /v1/detector-runs` response. */
 export interface DetectorRunList {
   detector_runs: DetectorRunDoc[];
+  count: number;
+}
+
+export interface ScenarioEventList {
+  events: RawEventDoc[];
   count: number;
 }
 
@@ -152,6 +162,15 @@ export const api = {
 
   // -- Merchant: dashboard, incidents, actions (PRD 21) --------------------
   dashboard: () => get<Dashboard>("/v1/dashboard"),
+  operatingSummary: () => get<OperatingSummary>("/v1/operating-summary"),
+  listDecisions: (options: { limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (options.limit) params.set("limit", String(options.limit));
+    const query = params.toString();
+    return get<DecisionList>(`/v1/decisions${query ? `?${query}` : ""}`);
+  },
+  decision: (decisionId: string) =>
+    get<BusinessStory>(`/v1/decisions/${encodeURIComponent(decisionId)}`),
   dailySales: (query: DailySalesQuery) => {
     const params = new URLSearchParams();
     if ("days" in query) {
@@ -213,6 +232,8 @@ export const api = {
   pauseScenario: (scenarioId: string) =>
     post<ScenarioRun>(`/v1/scenarios/${encodeURIComponent(scenarioId)}/pause`),
   scenarioRun: (runId: string) => get<ScenarioRun>(`/v1/scenarios/runs/${encodeURIComponent(runId)}`),
+  scenarioRunEvents: (runId: string) =>
+    get<ScenarioEventList>(`/v1/scenarios/runs/${encodeURIComponent(runId)}/events`),
 
   // -- Storefront read --------------------------------------------------------
   /**
@@ -244,6 +265,49 @@ export const api = {
   // -- Health ------------------------------------------------------------------
   health: () => get<Health>("/healthz"),
 };
+
+export type ScenarioPreparationStep =
+  | "resetting demo data"
+  | "understanding the goal"
+  | "saving the goal"
+  | "activating the goal"
+  | "refreshing the active goal";
+
+export class ScenarioPreparationError extends Error {
+  readonly step: ScenarioPreparationStep;
+
+  constructor(step: ScenarioPreparationStep, cause: unknown) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    super(message);
+    this.name = "ScenarioPreparationError";
+    this.step = step;
+  }
+}
+
+/** Reset the demo, create the scenario goal and activate it as one ordered operation. */
+export async function prepareScenario(
+  scenario: ScenarioSummary,
+  refreshGoal: () => void | Promise<void>,
+): Promise<{ run: ScenarioRun; goal: GoalContract }> {
+  let step: ScenarioPreparationStep = "resetting demo data";
+  try {
+    const run = await api.resetScenario(scenario.scenario_id);
+    step = "understanding the goal";
+    const compiled = await api.compileGoal(scenario.goal_text);
+    if (isCompileError(compiled)) {
+      throw new Error(`${compiled.error}: ${compiled.explanation}`);
+    }
+    step = "saving the goal";
+    const created = await api.createGoal(compiled as GoalContractDraft);
+    step = "activating the goal";
+    const goal = await api.activateGoal(created.goal_id);
+    step = "refreshing the active goal";
+    await refreshGoal();
+    return { run, goal };
+  } catch (cause) {
+    throw new ScenarioPreparationError(step, cause);
+  }
+}
 
 /**
  * Internal endpoints hosted by the OTHER services (PRD 21 "Internal" spans the
@@ -306,12 +370,40 @@ const live: SWRConfiguration = {
   dedupingInterval: 500,
 };
 
+const narrativeDetailLive: SWRConfiguration = {
+  ...live,
+  refreshInterval: 5000,
+  dedupingInterval: 1000,
+};
+
 export function useStorefront(): SWRResponse<StorefrontView, ApiError> {
   return useSWR<StorefrontView, ApiError>("storefront", () => api.storefront(), live);
 }
 
 export function useDashboard(): SWRResponse<Dashboard, ApiError> {
   return useSWR<Dashboard, ApiError>("dashboard", () => api.dashboard(), live);
+}
+
+export function useOperatingSummary(): SWRResponse<OperatingSummary, ApiError> {
+  return useSWR<OperatingSummary, ApiError>(
+    "operating-summary",
+    () => api.operatingSummary(),
+    live,
+  );
+}
+
+export function useDecisions(): SWRResponse<DecisionList, ApiError> {
+  return useSWR<DecisionList, ApiError>("decisions", () => api.listDecisions(), live);
+}
+
+export function useDecision(
+  decisionId: string | null | undefined,
+): SWRResponse<BusinessStory, ApiError> {
+  return useSWR<BusinessStory, ApiError>(
+    decisionId ? `decisions/${decisionId}` : null,
+    () => api.decision(decisionId as string),
+    narrativeDetailLive,
+  );
 }
 
 export function useDailySales(
@@ -381,6 +473,16 @@ export function useScenarioRun(runId: string | null | undefined): SWRResponse<Sc
   return useSWR<ScenarioRun, ApiError>(
     runId ? `scenarios/runs/${runId}` : null,
     () => api.scenarioRun(runId as string),
+    live,
+  );
+}
+
+export function useScenarioEvents(
+  runId: string | null | undefined,
+): SWRResponse<ScenarioEventList, ApiError> {
+  return useSWR<ScenarioEventList, ApiError>(
+    runId ? `scenarios/runs/${runId}/events` : null,
+    () => api.scenarioRunEvents(runId as string),
     live,
   );
 }

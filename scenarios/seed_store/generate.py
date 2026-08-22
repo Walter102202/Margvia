@@ -479,6 +479,7 @@ def generate(anchor: datetime) -> dict[str, Any]:
     ).model_dump(mode="json")
 
     return {
+        "seed_meta.json": {"anchor": anchor.isoformat()},
         "products.json": products,
         "inventory.json": inventory,
         "segments.json": SEGMENTS,

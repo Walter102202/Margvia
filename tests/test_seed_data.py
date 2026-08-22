@@ -113,6 +113,25 @@ async def test_seed_loads_into_memory_platform(platform):
         assert event["root_trigger_id"] == event["event_id"]  # root events
 
 
+async def test_seed_loader_reanchors_history_to_the_runtime_clock(platform):
+    target = ANCHOR + timedelta(days=3, hours=14)
+
+    class LaterClock:
+        def now(self):
+            return target
+
+    platform.clock = LaterClock()
+    source_order = load_seed_file("orders_60d.json")[0]
+    source_time = datetime.fromisoformat(source_order["occurred_at"])
+
+    await SeedLoader(SEED_DATA_DIR).load(platform, "test")
+
+    loaded = await platform.store.get("orders", source_order["order_id"])
+    assert loaded is not None
+    shifted_time = datetime.fromisoformat(loaded["occurred_at"])
+    assert shifted_time - source_time == target - ANCHOR
+
+
 async def test_store_doc_carries_valid_configs(platform):
     await SeedLoader(SEED_DATA_DIR).load(platform, "test")
     store_doc = await platform.store.get("stores", STORE_ID)

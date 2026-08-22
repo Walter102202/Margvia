@@ -325,6 +325,95 @@ export interface Dashboard {
   } | null;
 }
 
+// --------------------------------------------------------------------------
+// Merchant narrative (business-first projection over incident artifacts)
+// --------------------------------------------------------------------------
+
+export type MerchantDecisionStatus =
+  | "Watching"
+  | "Evaluating options"
+  | "Taking action"
+  | "Measuring results"
+  | "Adjusting strategy"
+  | "Change reversed"
+  | "Resolved";
+
+export interface GoalRelevance {
+  relationship: "direct" | "indirect" | "none";
+  objective_or_constraint: string;
+  explanation: string;
+  estimated_goal_impact: number | null;
+  impact_calculation: Record<string, unknown>;
+  action_authorized: boolean;
+}
+
+export interface DecisionAlternative {
+  summary: string;
+  selected: boolean;
+  reason_not_selected: string;
+}
+
+export interface DecisionNarrative {
+  selected_action: string | null;
+  affected_entity: string | null;
+  before_value: unknown;
+  after_value: unknown;
+  duration: string | null;
+  expected_effect: string | null;
+  why_selected: string | null;
+  goal_constraints_protected: string[];
+  alternatives_considered: DecisionAlternative[];
+  fallback: string | null;
+}
+
+export interface BusinessActionNarrative {
+  status: string | null;
+  what_changed: string;
+  started_at: string | null;
+  storefront_url: string | null;
+}
+
+export interface SupportingMetric {
+  label: string;
+  value: string;
+}
+
+export interface BusinessStory {
+  story_id: string;
+  decision_id: string;
+  headline: string;
+  status: MerchantDecisionStatus;
+  category: string;
+  opened_at: string;
+  goal_relevance: GoalRelevance;
+  what_happened: string;
+  business_impact: string;
+  decision: DecisionNarrative;
+  actions: BusinessActionNarrative[];
+  outcome: string | null;
+  next_check: string | null;
+  supporting_metrics: SupportingMetric[];
+  /** Present on decision detail responses; omitted from the lightweight inbox list. */
+  technical_evidence?: IncidentTrace;
+}
+
+export interface DecisionList {
+  decisions: BusinessStory[];
+  count: number;
+}
+
+export interface OperatingSummary {
+  goal_health: "no_goal" | "on_track" | "at_risk";
+  goal_clause: string;
+  active_work_clause: string;
+  sentence: string;
+  primary_story_id: string | null;
+  primary_headline: string | null;
+  active_story_count: number;
+  generated_at: string;
+  evidence_refs: string[];
+}
+
 export interface DailySalesDay {
   date: string;
   total_cents: number;

@@ -55,7 +55,7 @@ export default function ToolCallsPanel({ actions }: { actions: ActionRecord[] })
             <td className={TD}>
               {action.incident_id ? (
                 <Link
-                  href={`/console/incidents/${encodeURIComponent(action.incident_id)}`}
+                  href={`/console/decisions/${encodeURIComponent(action.incident_id)}`}
                   className="text-brass underline decoration-brass/50 underline-offset-2 hover:text-ink"
                   title={action.incident_id}
                 >

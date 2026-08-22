@@ -74,6 +74,22 @@ async def trace_fixture(platform):
         root_trigger_id=ROOT_EVT,
         input_state_version=7,
         evidence={"stockout_probability": 0.8},
+        goal_impact={"estimated_revenue_at_risk": 450.0, "constraint_at_risk": False},
+        goal_relevance={
+            "relationship": "direct",
+            "objective_or_constraint": (
+                "risk_constraints.maximum_stockout_probability_after_action"
+            ),
+            "explanation": (
+                "Projected availability exceeds the goal's accepted stockout-risk limit."
+            ),
+            "estimated_goal_impact": 450.0,
+            "impact_calculation": {
+                "estimated_revenue_at_risk": 450.0,
+                "constraint_at_risk": False,
+            },
+            "action_authorized": True,
+        },
         eligible_actions=["update_product_price"],
         materiality_score=450.0,
         deduplication_key="inventory_plan_at_risk:SKU-1",
@@ -124,6 +140,7 @@ async def trace_fixture(platform):
         "llm_1",
         {
             "model_call_id": "llm_1",
+            "store_id": STORE_ID,
             "workflow_run_id": "run_1",
             "goal_id": "goal_1",
             "incident_id": INC,
@@ -142,6 +159,7 @@ async def trace_fixture(platform):
         {
             "plan_id": "plan_1",
             "incident_id": INC,
+            "store_id": STORE_ID,
             "hypothesis": "Raise the price to slow demand.",
             "steps": [
                 {"step": 1, "tool": "update_product_price", "parameters": {"sku": "SKU-1"}}
@@ -297,3 +315,58 @@ async def test_incident_list_and_detail(client, trace_fixture):
 
     missing = await client.get("/v1/incidents/inc_missing")
     assert missing.status_code == 404
+
+
+async def test_trace_excludes_sub_artifacts_not_owned_by_the_store(client, trace_fixture):
+    store = trace_fixture.store
+    await store.put(
+        "plans",
+        "plan_foreign",
+        {
+            "plan_id": "plan_foreign",
+            "incident_id": INC,
+            "store_id": "other_store",
+            "hypothesis": "Foreign-store plan that must never surface.",
+            "steps": [],
+            "created_at": _t(5),
+        },
+    )
+    await store.put(
+        "plans",
+        "plan_unscoped",
+        {
+            "plan_id": "plan_unscoped",
+            "incident_id": INC,
+            "hypothesis": "Unscoped plan without a store_id.",
+            "steps": [],
+            "created_at": _t(5),
+        },
+    )
+
+    body = (await client.get(f"/v1/incidents/{INC}/trace")).json()
+
+    assert [plan["plan_id"] for plan in body["artifacts"]["plans"]] == ["plan_1"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/incidents/inc_foreign",
+        "/v1/incidents/inc_foreign/trace",
+    ],
+)
+async def test_incident_reads_do_not_expose_another_store(client, platform, path):
+    await platform.store.put(
+        "incidents",
+        "inc_foreign",
+        {
+            "incident_id": "inc_foreign",
+            "store_id": "other_store",
+            "status": "OPEN",
+            "opened_at": _t(0),
+        },
+    )
+
+    response = await client.get(path)
+
+    assert response.status_code == 404

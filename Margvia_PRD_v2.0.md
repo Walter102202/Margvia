@@ -676,6 +676,17 @@ This prevents the system from losing the causal relationship between an agent de
     "estimated_revenue_at_risk": 1240,
     "constraint_at_risk": false
   },
+  "goal_relevance": {
+    "relationship": "direct",
+    "objective_or_constraint": "risk_constraints.maximum_stockout_probability_after_action",
+    "explanation": "Projected availability exceeds the goal's accepted stockout-risk limit.",
+    "estimated_goal_impact": 1240,
+    "impact_calculation": {
+      "estimated_revenue_at_risk": 1240,
+      "constraint_at_risk": false
+    },
+    "action_authorized": true
+  },
   "eligible_actions": [
     "pause_bundle",
     "replace_bundle_product",
@@ -689,7 +700,7 @@ This prevents the system from losing the causal relationship between an agent de
     "window_type": "hours",
     "window_value": 6
   },
-  "schema_version": 1
+  "schema_version": 2
 }
 ```
 
@@ -701,6 +712,17 @@ A signal must reference:
 - The root trigger.
 - The correlation ID.
 - The generated or updated incident.
+- Persisted `goal_relevance` naming the exact objective or constraint affected,
+  the impact evidence and whether the active contract authorizes action.
+
+`goal_relevance.relationship` is `direct` when the signal threatens an accepted
+goal constraint, `indirect` when its quantified impact affects the primary
+objective and `none` when no material relationship exists. The Signal Engine
+must not emit an actionable signal with `relationship = none`.
+
+BusinessSignal schema version 2 makes `goal_relevance` mandatory. Persisted
+version 1 signals created before this field existed are read through a deterministic
+compatibility backfill; malformed version 2 signals are rejected.
 
 ### 13.2 Materiality gate
 
@@ -715,6 +737,8 @@ AND cooldown_not_active_or_severity_increased
 ```
 
 Default materiality parameters are demo configuration, not universal business rules.
+An evaluation suppressed with `GOAL_NOT_AFFECTED` records the detector evidence
+but never authorizes an autonomous action.
 
 ### 13.3 DetectorRun
 
@@ -1037,7 +1061,7 @@ Each bounded execution receives a unique `workflow_run_id`, maps it to the nativ
 | Commerce Director  | Medium         | Low variance         |
 | Action Planner     | High           | Controlled diversity |
 | Risk Auditor       | High           | Conservative         |
-| UI summary         | Low            | Concise              |
+| Merchant narrative | No model call  | Deterministic templates over persisted evidence |
 
 All agent outputs must use strict structured schemas. On invalid output, the runtime performs one repair retry. A second failure marks the run `FAILED_SCHEMA` and does not execute tools.
 
@@ -1420,12 +1444,25 @@ POST   /v1/goals/{goal_id}/cancel
 GET    /v1/goals/current
 GET    /v1/goals/{goal_id}/costs
 GET    /v1/dashboard
+GET    /v1/operating-summary
+GET    /v1/decisions
+GET    /v1/decisions/{decision_id}
 GET    /v1/incidents
 GET    /v1/incidents/{incident_id}
 GET    /v1/incidents/{incident_id}/trace
 GET    /v1/actions/{action_id}
 POST   /v1/actions/{action_id}/rollback
 ```
+
+The `operating-summary` and `decisions` endpoints are deterministic merchant
+presentation projections over the same persisted artifacts returned by the
+incident APIs. For the MVP, `decision_id` is the underlying `incident_id`.
+`GET /v1/incidents/{incident_id}/trace` remains the technical source of truth;
+the projection never creates a second decision record or invokes a model. The
+decision list is a bounded, lightweight narrative projection; the selected
+decision detail adds the complete technical evidence on demand. Overview and
+Decisions share a short-lived, store-scoped projection snapshot, with artifact
+reads batched by collection and the entity catalog loaded once per snapshot.
 
 ### Commerce events
 
@@ -1448,6 +1485,7 @@ POST   /v1/scenarios/{scenario_id}/run
 POST   /v1/scenarios/{scenario_id}/step
 POST   /v1/scenarios/{scenario_id}/pause
 GET    /v1/scenarios/runs/{run_id}
+GET    /v1/scenarios/runs/{run_id}/events
 ```
 
 ### Internal
@@ -1465,38 +1503,87 @@ Internal endpoints require Cloud Run service-to-service identity or a demo-only 
 
 ## 22. Merchant Console requirements
 
+The Console is a merchant operating surface, not an internal pipeline viewer.
+Every default view answers the business questions in this order:
+
+```text
+What happened?
+→ Why does it matter for this goal?
+→ What did Margvia decide?
+→ What changed in the business?
+→ Did it work?
+```
+
+Internal identifiers, detector names, signal enums, tool names, raw field names,
+model telemetry and PRD references must not appear in the default merchant layer.
+They remain available in a collapsed `Technical details` disclosure.
+
 ### 22.1 Goal page
 
 Must show:
 
-- Natural-language objective.
-- Parsed objective and horizon.
-- Hard and risk constraints.
-- Allowed actions.
-- Draft/active/paused/completed status.
-- Explicit confirmation before activation.
-- Pause, resume and cancel controls.
+- `Describe the outcome you want` as the primary intake.
+- A guided clarification conversation for objective, horizon and guardrails.
+- `What Margvia understood` as a business-readable outcome.
+- `Boundaries Margvia must respect` in money, percentage and risk language.
+- `What Margvia may change` using merchant verbs rather than tool identifiers.
+- `Review goal` before persistence and `Activate Margvia` as an explicit confirmation.
+- Active, paused and terminal goal status with pause, resume and end controls.
+- Exact contract fields, action identifiers and model usage only inside `Technical details`.
+
+The API sequence remains compile → guided clarification → create draft → explicit
+activation. Presentation changes must never bypass validation or activate implicitly.
 
 ### 22.2 Dashboard
 
-Must show:
+The first heading is the dynamic operating sentence returned by
+`GET /v1/operating-summary`. The page then renders, in order:
 
-- Revenue realized.
-- No-action baseline forecast.
-- Current forecast.
-- Revenue lift versus baseline.
-- Current/projected gross margin.
-- Marketing spend and remaining budget.
-- Stockout risk summary.
-- Autonomy status.
-- Next daily review.
-- Active incidents.
-- Model calls in the active goal.
-- Estimated model cost for the active goal.
+1. Active goal and one-sentence operating brief.
+2. Revenue versus no-action baseline, projected gross margin and remaining marketing budget.
+3. `What Margvia is handling`, linked to the corresponding Decisions story.
+4. Goal health, availability and next review.
+5. Sales by category.
 
-### 22.3 Incident timeline
+The sentence is composed from the active goal and ranked current decisions; it must
+work for zero, one or several situations. Model calls, estimated model cost, state
+version, incident IDs and signal names are not dashboard content.
 
-Must show:
+### 22.3 Decisions
+
+`/console/decisions` is the canonical merchant workspace. Its left rail allows
+several simultaneous decisions to be scanned and selected. The selected story shows:
+
+- Merchant status and business headline.
+- Goal relationship and supporting metrics.
+- What happened.
+- Why it matters.
+- The exact selected change, including entity, before/after value and duration when known.
+- Why it was selected, alternatives considered and fallback.
+- What changed and a storefront proof link after successful execution.
+- Verification outcome or next measurement time.
+
+Legacy `/console/incidents` routes redirect to Decisions. The incident remains the
+underlying audit identity and is never duplicated as a second decision record.
+The inbox must include every unresolved situation before filling its bounded
+recent-history capacity with resolved items. A direct decision URL fetches that
+decision independently of the current inbox page and shows a business-readable
+unavailable state when it no longer exists.
+
+### 22.4 Technical details
+
+One collapsed disclosure preserves the complete proof in these sections:
+
+- Evidence.
+- Alternatives.
+- Policy checks.
+- Actions.
+- Verification.
+- Model usage.
+- Raw events.
+- Cloud Trace.
+
+The technical evidence follows the full causal timeline:
 
 ```text
 Raw event detected
@@ -1515,9 +1602,7 @@ Raw event detected
 → Maintained / replanned / rolled back
 ```
 
-### 22.4 Plan detail
-
-Must show:
+Technical details must include:
 
 - Root trigger and raw input events.
 - State version evaluated.
@@ -1535,7 +1620,8 @@ Must show:
 - Rollback control.
 - Link to the corresponding Cloud Trace for technical inspection.
 
-The UI displays concise decision rationales, not hidden chain-of-thought. The default merchant view summarizes technical details; Scenario Lab exposes the complete developer-level trace.
+The UI displays concise decision rationales, not hidden chain-of-thought. Opening
+technical details must require one explicit interaction and must not change the story.
 
 ### 22.5 Storefront
 
@@ -1548,11 +1634,18 @@ Must visibly reflect real state changes made by tools:
 - Product order.
 - Shipping threshold and checkout message.
 
+A successful decision links to `/product/{product_id}` when the changed entity has a
+product route and to `/` for storefront-wide, checkout, campaign or bundle changes.
+Failed actions do not display a storefront proof link. The shopper-facing storefront
+must not expose decision, detector, signal, model or trace copy.
+
 ---
 
 ## 23. Scenario Lab
 
-The Scenario Lab exists for reproducibility, testing and the unedited demo.
+The Scenario Lab exists for reproducibility, testing and the unedited demo. Its
+default layer tells the same merchant story as Decisions; technical artifacts prove
+that story without becoming the primary navigation.
 
 ### Core rule
 
@@ -1576,10 +1669,11 @@ Raw events
 
 ### Controls
 
-- Reset scenario.
+- Prepare scenario (reset → compile goal → create goal → activate goal → refresh goal).
 - Run automatically.
 - Step through events.
 - Pause.
+- Reset demo data inside `Technical details` with an explicit destructive warning.
 - View raw event payloads.
 - View current state and emitted signals.
 - Inspect DetectorRuns.
@@ -1589,6 +1683,27 @@ Raw events
 - Inspect model calls, tokens and estimated cost.
 - Inspect tool calls and state mutations.
 
+Runtime and API failures follow the same layering: the default surface explains
+what the merchant can do next, while status codes, internal reasons and raw error
+details remain inside `Technical details`.
+
+Every scenario card shows `Situation`, `Why it matters`, `What to watch`, `Success
+looks like` and an expected duration. Its raw description, scenario ID, time scale,
+timeline count, goal sentence and expected JSON remain technical details.
+
+The live run renders, in order:
+
+1. Business status sentence and active goal.
+2. Five-stage rail: Business activity → Situation found → Decision made → Change live → Result measured.
+3. The shared Decisions `BusinessStory` payload.
+4. Aggregated business activity (for example, many order events become units purchased over time).
+5. Run controls.
+6. One collapsed technical disclosure containing all original proof panels.
+
+The integrated week groups activity and decision stories under Day 1 through Day 7,
+including adjustments and reversals in the day they occurred, and finishes with the
+operating-summary sentence as the final goal report.
+
 ### Reset semantics and the goal precondition
 
 Reset restores the deterministic starting point: it clears the entire store
@@ -1596,10 +1711,10 @@ state — any active or paused goal included — and reloads the versioned seed.
 The reset response reports the goal it removed (`wiped_goal`), so surfaces can
 tell the merchant that autonomy stopped and the goal must be activated again.
 
-Because no scenario can meet its definition of done without an active goal
-(section 25 — the goal gate in section 13.2 suppresses every detector with
-`GOAL_NOT_AFFECTED`), `run` and `step` refuse to start while no goal is active
-(`409 NO_ACTIVE_GOAL`). An explicit `allow_without_goal` override exists solely
+Because no scenario can meet its definition of done without an active goal,
+`run` and `step` refuse to start while no goal is active. The default response
+explains in business language that the scenario must be prepared first; internal
+reason codes remain technical evidence. An explicit `allow_without_goal` override exists solely
 to demonstrate suppression itself. The canonical operator order is therefore:
 reset, activate the scenario's goal (compile from its goal sentence through the
 normal `/v1/goals` endpoints — `goal.activated` is itself a raw event), then
@@ -1645,15 +1760,16 @@ The system must answer:
 
 ```text
 What happened?
-Why did it trigger or not trigger?
-Which state and evidence were used?
-What did each agent stage produce?
-How many model calls occurred?
-Which tools were called?
+Why does it matter for the active goal?
+What did Margvia decide and which alternatives were rejected?
 What changed in the business state?
-How much model usage and estimated cost did the run create?
-What happened during verification, replanning or rollback?
+Did it work, require adjustment or get reversed?
 ```
+
+The technical disclosure additionally answers why a detector activated or did not,
+which evidence and state version were used, what each agent stage produced, which
+tools ran, how much model usage and estimated cost were recorded, and how every
+bounded Cloud Trace joins the causal chain.
 
 ### 24.2 Three-layer observability architecture
 
@@ -1817,9 +1933,30 @@ verification, replan or rollback
 
 No action, verification or model-call summary may be orphaned from its goal, incident and causal chain.
 
+### 24.10 Deterministic merchant narrative
+
+Merchant copy is a read-only projection over persisted events, signals, incidents,
+plans, policy verdicts, actions and verifications. It uses deterministic English
+templates and entity-name resolution; it does not make another LLM call, invent
+missing values or create a second source of truth. Overview, Decisions and Scenario
+Lab consume the same projection contracts so their explanations cannot drift.
+
 ---
 
 ## 25. Functional acceptance criteria
+
+### Merchant narrative
+
+- Overview begins with a goal-relative operating sentence readable in one pass.
+- Goal setup and review use business descriptions before exact contract fields.
+- Decisions answers the five business questions for every supported signal type.
+- The selected action names the entity, exact change and expected effect when evidence exists.
+- Every decision identifies the affected objective or constraint and whether action was authorized.
+- Successful visible changes link to the corresponding storefront proof.
+- Scenario setup and live execution use the same story contract as Decisions.
+- Raw identifiers, enums and technical vocabulary remain hidden until `Technical details` opens.
+- Narrative generation makes zero additional model calls.
+- Missing evidence is omitted or described as pending; no value is fabricated.
 
 ### Goal management
 

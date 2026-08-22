@@ -2,7 +2,7 @@
 
 /**
  * Incidents produced by the run, each linking into the Merchant Console
- * business trace (`/console/incidents/[id]`, PRD 22.3) — the Lab keeps the
+ * business story (`/console/decisions/[id]`) — the Lab keeps the
  * developer detail, the Console tells the merchant story.
  */
 
@@ -35,7 +35,7 @@ export default function IncidentsPanel({ incidents }: { incidents: Incident[] })
             <span title="correlation id">corr {incident.correlation_id}</span>
             <span title="root trigger id">root {incident.root_trigger_id}</span>
             <Link
-              href={`/console/incidents/${encodeURIComponent(incident.incident_id)}`}
+              href={`/console/decisions/${encodeURIComponent(incident.incident_id)}`}
               className="text-brass underline decoration-brass/50 underline-offset-2 hover:text-ink"
             >
               open business trace →

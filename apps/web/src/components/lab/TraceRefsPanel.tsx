@@ -52,7 +52,7 @@ export default function TraceRefsPanel({
               >
                 <Chip tone={incidentStatusTone(incident.status)}>{incident.status}</Chip>
                 <Link
-                  href={`/console/incidents/${encodeURIComponent(incident.incident_id)}`}
+                  href={`/console/decisions/${encodeURIComponent(incident.incident_id)}`}
                   className="font-mono text-[11px] text-brass underline decoration-brass/50 underline-offset-2 hover:text-ink"
                 >
                   {incident.incident_id}

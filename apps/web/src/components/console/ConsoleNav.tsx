@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Merchant Console sub-navigation: Overview / Goal / Incidents (PRD 22.1-22.4).
+ * Merchant Console sub-navigation: Overview / Goal / Decisions.
  * Native scroll only on these routes — no Lenis (build plan Task 4.3).
  */
 
@@ -11,7 +11,7 @@ import { usePathname } from "next/navigation";
 const TABS = [
   { href: "/console", label: "Overview", exact: true },
   { href: "/console/goal", label: "Goal", exact: false },
-  { href: "/console/incidents", label: "Incidents", exact: false },
+  { href: "/console/decisions", label: "Decisions", exact: false },
 ] as const;
 
 export default function ConsoleNav() {

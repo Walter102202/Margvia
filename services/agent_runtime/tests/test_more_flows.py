@@ -33,6 +33,18 @@ async def _seed_inventory_signal(platform: Platform) -> dict[str, Any]:
                 "resolve_threshold": 0.40,
             },
             "goal_impact": {"estimated_revenue_at_risk": 400.0},
+            "goal_relevance": {
+                "relationship": "direct",
+                "objective_or_constraint": (
+                    "risk_constraints.maximum_stockout_probability_after_action"
+                ),
+                "explanation": (
+                    "Projected availability exceeds the goal's accepted stockout-risk limit."
+                ),
+                "estimated_goal_impact": 400.0,
+                "impact_calculation": {"estimated_revenue_at_risk": 400.0},
+                "action_authorized": True,
+            },
             "eligible_actions": [
                 "update_product_price",
                 "pause_bundle",

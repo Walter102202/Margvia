@@ -11,34 +11,17 @@ export default function StorefrontFallback({
   error: ApiError | undefined;
 }) {
   let headline = "Setting the shelf";
-  let body: React.ReactNode = "Loading the live catalog from the commerce API.";
+  let body: React.ReactNode = "Preparing the live catalog.";
 
   if (error && error.status === 0) {
-    headline = "The shop is offline";
-    body = (
-      <>
-        The commerce API is not reachable. Start the local stack with{" "}
-        <code className="rounded-[1px] bg-linen px-1.5 py-0.5 font-mono text-[0.85em] text-ink">
-          uv run python scripts/dev_all.py
-        </code>{" "}
-        and this page will pick it up on its own.
-      </>
-    );
+    headline = "The shop is temporarily unavailable";
+    body = "Product information is unavailable right now. The storefront will reconnect automatically.";
   } else if (error && (error.status === 404 || error.status === 405)) {
-    headline = "Storefront read not available";
-    body = (
-      <>
-        The commerce API answered, but{" "}
-        <code className="rounded-[1px] bg-linen px-1.5 py-0.5 font-mono text-[0.85em] text-ink">
-          GET /v1/storefront
-        </code>{" "}
-        is not served yet. The endpoint should return the products, bundles and
-        storefront config documents. Polling continues automatically.
-      </>
-    );
+    headline = "The storefront is being prepared";
+    body = "Product information is not available yet. This page will keep trying automatically.";
   } else if (error) {
-    headline = "The shelf hit an error";
-    body = `The commerce API answered with status ${error.status}. Retrying every two seconds.`;
+    headline = "The shop needs a moment";
+    body = "We could not refresh the products. This page will keep trying automatically.";
   }
 
   return (

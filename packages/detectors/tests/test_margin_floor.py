@@ -28,6 +28,13 @@ def test_triggering_signal(make_snapshot, make_ctx, now):
     assert signal.severity is Severity.CRITICAL  # already below the hard minimum itself
     assert signal.goal_impact["constraint_at_risk"] is True
     assert signal.goal_impact["estimated_revenue_at_risk"] == 350.0
+    assert signal.goal_relevance.relationship == "direct"
+    assert (
+        signal.goal_relevance.objective_or_constraint
+        == "hard_constraints.minimum_gross_margin_pct"
+    )
+    assert signal.goal_relevance.estimated_goal_impact == 350.0
+    assert signal.goal_relevance.action_authorized is True
     assert signal.eligible_actions == [
         "update_product_price",
         "update_product_discount",

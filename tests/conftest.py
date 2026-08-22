@@ -48,6 +48,7 @@ SEED_FILE_NAMES = [
     "inventory.json",
     "orders_60d.json",
     "products.json",
+    "seed_meta.json",
     "segments.json",
     "sessions_60d.json",
     "simulation_config.json",

@@ -72,6 +72,12 @@ An active hard-constraint breach overrides any of these to `HARD_CONSTRAINT_BREA
 | `overstock` | `overstock_risk_detected` | `PROACTIVE_OPPORTUNITY` (7) |
 | `checkout_friction` | `checkout_friction_detected` | `CHECKOUT_OR_CONVERSION_DEGRADATION` (4) |
 
+Every signal type also has goal-relevance wording (direct constraint vs indirect
+net-revenue effect) in `margvia_domain.summaries` — `DIRECT_CONSTRAINT_BY_SIGNAL` /
+`INDIRECT_EXPLANATION_BY_SIGNAL`, shared by the materiality gate, the v1-signal
+backfill and the eval fixtures. A new detector needs an entry there too
+(`test_registry_sync.py` fails otherwise).
+
 ## HTTP surface (as served, not as specced)
 
 Dumped from the FastAPI apps' OpenAPI. `/internal/*` routes require the
@@ -89,12 +95,15 @@ GET  /v1/goals/current            GET  /v1/goals/{id}/costs
 GET  /v1/dashboard                GET  /v1/dashboard/sales
 GET  /v1/incidents                GET  /v1/incidents/{id}
 GET  /v1/incidents/{id}/trace     GET  /v1/detector-runs
+GET  /v1/operating-summary        GET  /v1/decisions
+GET  /v1/decisions/{id}
 GET  /v1/actions/{id}             POST /v1/actions/{id}/rollback
 POST /v1/orders                   POST /v1/sessions
 POST /v1/checkouts                POST /v1/inventory/adjustments
 POST /v1/inventory/inbound        POST /v1/products/{id}/cost
 POST /v1/campaigns/{id}/metrics   GET  /v1/storefront
 GET  /v1/scenarios                GET  /v1/scenarios/runs/{run_id}
+GET  /v1/scenarios/runs/{run_id}/events
 POST /v1/scenarios/{id}/reset     POST /v1/scenarios/{id}/run
 POST /v1/scenarios/{id}/step      POST /v1/scenarios/{id}/pause
 POST /internal/actions/rollback   POST /internal/actions/{tool_name}

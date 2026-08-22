@@ -54,7 +54,7 @@ export default function SignalsPanel({ signals }: { signals: SignalDoc[] }) {
             <td className={TD}>
               {signal.incident_id ? (
                 <Link
-                  href={`/console/incidents/${encodeURIComponent(signal.incident_id)}`}
+                  href={`/console/decisions/${encodeURIComponent(signal.incident_id)}`}
                   className="text-brass underline decoration-brass/50 underline-offset-2 hover:text-ink"
                   title={signal.incident_id}
                 >

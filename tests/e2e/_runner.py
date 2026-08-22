@@ -218,6 +218,8 @@ class ScenarioResult:
     traces: dict[str, dict[str, Any]] = field(default_factory=dict)
     dashboard: dict[str, Any] = field(default_factory=dict)
     costs: dict[str, Any] = field(default_factory=dict)
+    decisions: list[dict[str, Any]] = field(default_factory=list)
+    operating_summary: dict[str, Any] = field(default_factory=dict)
 
     @property
     def expected(self) -> dict[str, Any]:
@@ -420,5 +422,25 @@ async def drive_scenario(scenario_id: str) -> ScenarioResult:
         costs = await client.get(f"/v1/goals/{goal_id}/costs")
         assert costs.status_code == 200, costs.text
         result.costs = costs.json()
+        decisions = await client.get("/v1/decisions")
+        assert decisions.status_code == 200, decisions.text
+        decision_summaries = decisions.json()["decisions"]
+        assert all(
+            "technical_evidence" not in summary for summary in decision_summaries
+        ), "the decision inbox must stay lightweight"
+        result.decisions = []
+        for summary in decision_summaries:
+            detail = await client.get(
+                f"/v1/decisions/{summary['decision_id']}"
+            )
+            assert detail.status_code == 200, detail.text
+            story = detail.json()
+            assert story["decision_id"] == summary["decision_id"]
+            assert story["headline"] == summary["headline"]
+            assert "technical_evidence" in story
+            result.decisions.append(story)
+        operating_summary = await client.get("/v1/operating-summary")
+        assert operating_summary.status_code == 200, operating_summary.text
+        result.operating_summary = operating_summary.json()
 
     return result

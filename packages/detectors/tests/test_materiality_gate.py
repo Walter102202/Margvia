@@ -130,3 +130,14 @@ def test_eligible_actions_preserve_detector_order(make_snapshot, make_ctx, make_
     assert outcome.signal is not None
     assert outcome.signal.eligible_actions == ["pause_bundle", "reorder_storefront"]
     assert outcome.detector_run.eligible_actions_count == 2
+
+
+def test_conversion_signal_persists_indirect_goal_relevance(make_snapshot, make_ctx):
+    outcome = ConversionDropDetector().evaluate(make_ctx(_conversion_snapshot(make_snapshot)))
+
+    assert outcome.signal is not None
+    assert outcome.signal.goal_relevance.relationship == "indirect"
+    assert outcome.signal.goal_relevance.objective_or_constraint == "objective.net_revenue"
+    # (0.06 baseline - 0.03 observed) x 200 sessions x $40 AOV = $240.
+    assert outcome.signal.goal_relevance.estimated_goal_impact == 240.0
+    assert outcome.signal.goal_relevance.action_authorized is True

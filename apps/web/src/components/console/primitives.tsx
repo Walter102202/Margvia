@@ -183,7 +183,7 @@ export function JsonDetails({
 
 // ------------------------------------------------------------------- states
 
-export function LoadingState({ label = "Loading from the commerce API…" }: { label?: string }) {
+export function LoadingState({ label = "Loading the latest business information…" }: { label?: string }) {
   return (
     <div className="flex items-center gap-2 rounded-md border border-line bg-linen px-4 py-6 text-sm text-moss">
       <span className="live-dot" aria-hidden="true" />
@@ -195,14 +195,17 @@ export function LoadingState({ label = "Loading from the commerce API…" }: { l
 export function ErrorState({ error, label }: { error: ApiError; label?: string }) {
   return (
     <div className="rounded-md border border-[#8a3b2e]/50 bg-[#8a3b2e]/10 px-4 py-4 text-sm text-[#8a3b2e]">
-      <p className="font-medium">{label ?? "The commerce API is unreachable."}</p>
-      <p className="mt-1 font-mono text-[11px]">
-        {error.status > 0 ? `HTTP ${error.status} · ` : ""}
-        {compactValue(error.detail)}
-      </p>
-      <p className="mt-2 text-[11px] text-moss">
-        Start the local stack with <code className="font-mono">uv run python scripts/dev_all.py</code>.
-      </p>
+      <p className="font-medium">{label ?? "Margvia cannot load this information right now."}</p>
+      <p className="mt-1 text-[12px] text-moss">The page will keep trying automatically.</p>
+      <details className="mt-3 border-t border-[#8a3b2e]/20 pt-2">
+        <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-[0.14em]">
+          Technical details
+        </summary>
+        <p className="mt-2 font-mono text-[11px] leading-relaxed text-ink">
+          {error.status > 0 ? `HTTP ${error.status} · ` : ""}
+          {compactValue(error.detail)}
+        </p>
+      </details>
     </div>
   );
 }

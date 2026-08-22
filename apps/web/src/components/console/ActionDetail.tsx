@@ -64,14 +64,14 @@ export default function ActionDetail({ actionId }: { actionId: string }) {
   return (
     <div className="flex flex-col gap-5 pb-4">
       <nav className="font-mono text-[10px] uppercase tracking-[0.18em] text-moss">
-        <Link href="/console/incidents" className="text-brass underline underline-offset-4 hover:text-ink">
-          incidents
+        <Link href="/console/decisions" className="text-brass underline underline-offset-4 hover:text-ink">
+          decisions
         </Link>
         {incidentId && (
           <>
             {" / "}
             <Link
-              href={`/console/incidents/${incidentId}`}
+              href={`/console/decisions/${incidentId}`}
               className="text-brass underline underline-offset-4 hover:text-ink"
             >
               {incidentId}

@@ -1,11 +1,4 @@
-import type { Metadata } from "next";
-
-import IncidentDetail from "@/components/console/IncidentDetail";
-
-export const metadata: Metadata = {
-  title: "Incident",
-  description: "Business-trace timeline and plan detail for one incident.",
-};
+import { redirect } from "next/navigation";
 
 export default async function IncidentPage({
   params,
@@ -13,5 +6,5 @@ export default async function IncidentPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <IncidentDetail incidentId={id} />;
+  redirect(`/console/decisions/${encodeURIComponent(id)}`);
 }

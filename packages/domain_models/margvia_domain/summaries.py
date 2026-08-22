@@ -7,9 +7,9 @@ the deterministic ``BusinessSnapshot`` aggregate the signal worker maintains.
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from ._base import CausationRef, DomainModel
 from .entities import InboundLot
@@ -47,6 +47,62 @@ class DetectorRun(DomainModel):
     evaluated_at: datetime
 
 
+class GoalRelevance(DomainModel):
+    """Persisted explanation of how a signal relates to the active goal."""
+
+    relationship: Literal["direct", "indirect", "none"]
+    objective_or_constraint: str
+    explanation: str
+    estimated_goal_impact: float | None = None
+    impact_calculation: dict[str, Any] = Field(default_factory=dict)
+    action_authorized: bool = False
+
+
+# Single source for the signal-type → goal-relevance wording used by the live
+# materiality gate, the v1-signal backfill below and the eval fixtures.
+# tests/test_registry_sync.py enforces that the two tables cover SIGNAL_TYPES.
+DIRECT_CONSTRAINT_BY_SIGNAL: dict[str, tuple[str, str]] = {
+    "inventory_plan_at_risk": (
+        "risk_constraints.maximum_stockout_probability_after_action",
+        "Projected availability exceeds the goal's accepted stockout-risk limit.",
+    ),
+    "margin_floor_at_risk": (
+        "hard_constraints.minimum_gross_margin_pct",
+        "Projected gross margin is below the goal's minimum.",
+    ),
+    "campaign_underperforming": (
+        "hard_constraints.maximum_marketing_spend",
+        "Unprofitable campaign spend threatens the goal's marketing budget.",
+    ),
+}
+
+INDIRECT_EXPLANATION_BY_SIGNAL: dict[str, str] = {
+    "conversion_drop_detected": "Lower conversion puts projected net revenue at risk.",
+    "bundle_opportunity_detected": (
+        "Higher product affinity creates a material net-revenue opportunity."
+    ),
+    "overstock_risk_detected": (
+        "Excess inventory ties up capital and reduces the net-revenue opportunity."
+    ),
+    "checkout_friction_detected": (
+        "Checkout abandonment puts projected net revenue at risk."
+    ),
+}
+
+
+def goal_relevance_wording(signal_type: str) -> tuple[str, str, str]:
+    """Return ``(relationship, objective_or_constraint, explanation)`` for a signal type.
+
+    Raises ``KeyError`` for a signal type without registered wording so the live
+    emission path fails loudly instead of inventing copy.
+    """
+    direct = DIRECT_CONSTRAINT_BY_SIGNAL.get(signal_type)
+    if direct is not None:
+        objective_or_constraint, explanation = direct
+        return "direct", objective_or_constraint, explanation
+    return "indirect", "objective.net_revenue", INDIRECT_EXPLANATION_BY_SIGNAL[signal_type]
+
+
 class BusinessSignal(DomainModel):
     """Material business signal emitted by a detector (PRD 13.1, field names verbatim).
 
@@ -54,6 +110,43 @@ class BusinessSignal(DomainModel):
     reference "the generated or updated incident" even though the JSON example
     omits the field; the signal worker fills it after opening/updating the incident.
     """
+
+    @model_validator(mode="before")
+    @classmethod
+    def backfill_v1_goal_relevance(cls, value: Any) -> Any:
+        """Read persisted v1 signals created before goal relevance was added.
+
+        Version 2 makes the explanation mandatory.  We only synthesize it for
+        an explicitly versioned v1 document, so malformed current documents
+        continue to fail strict validation.
+        """
+        if not isinstance(value, dict):
+            return value
+        if value.get("schema_version") != 1 or "goal_relevance" in value:
+            return value
+
+        signal_type = str(value.get("type") or "")
+        try:
+            relationship, objective, explanation = goal_relevance_wording(signal_type)
+        except KeyError:
+            # Legacy documents may carry a signal type that no longer has
+            # registered wording; migration stays lenient where emission is strict.
+            relationship = "indirect"
+            objective = "objective.net_revenue"
+            explanation = "This material business change may affect projected net revenue."
+
+        impact = dict(value.get("goal_impact") or {})
+        estimated = impact.get("estimated_revenue_at_risk")
+        migrated = dict(value)
+        migrated["goal_relevance"] = {
+            "relationship": relationship,
+            "objective_or_constraint": objective,
+            "explanation": explanation,
+            "estimated_goal_impact": estimated,
+            "impact_calculation": impact,
+            "action_authorized": bool(value.get("eligible_actions")),
+        }
+        return migrated
 
     signal_id: str
     store_id: str
@@ -69,13 +162,14 @@ class BusinessSignal(DomainModel):
     input_state_version: int
     evidence: dict[str, Any] = Field(default_factory=dict)
     goal_impact: dict[str, Any] = Field(default_factory=dict)
+    goal_relevance: GoalRelevance
     eligible_actions: list[ToolName] = Field(default_factory=list)
     materiality_score: float
     deduplication_key: str
     cooldown_until: datetime | None = None
     verification_policy: VerificationWindow
     incident_id: str | None = None
-    schema_version: int = 1
+    schema_version: int = 2
 
 
 class ModelUsage(DomainModel):

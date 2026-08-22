@@ -8,6 +8,11 @@ Margvia is a 24/7 agentic commerce operator for small and medium online stores. 
 
 After the merchant confirms that operating contract, Margvia autonomously monitors raw commerce events, detects material risks and opportunities with seven deterministic detectors, plans with a Google ADK agent graph, simulates and policy-gates every candidate plan, executes the best feasible plan through twelve bounded tools, verifies the outcome after an observation window, and maintains, replans or rolls back — recording a complete causal history from root trigger to terminal outcome, including model calls, tokens and estimated model cost.
 
+The product presents that machinery as a business story: **what happened, why it
+matters for the goal, what Margvia decided, what changed, and whether it worked**.
+Overview, Decisions and Scenario Lab share the same deterministic narrative; the
+complete raw proof remains one click away under **Technical details**.
+
 **The LLM proposes; code controls.** Forecasts, detector decisions, policy checks, tool execution, idempotency and rollback are deterministic. No raw event ever invokes Gemini.
 
 The entire product runs **end-to-end on a laptop with zero GCP credentials**: every cloud dependency (Firestore, Pub/Sub, Cloud Tasks, Vertex AI Gemini, Cloud Trace export) sits behind a typed port with a local adapter. Connecting Google Cloud is a pure configuration step — see [docs/gcp-connection.md](docs/gcp-connection.md).
@@ -31,7 +36,13 @@ uv run python scripts/dev_all.py
 pnpm --dir apps/web dev
 ```
 
-Then open **http://localhost:3000/lab** (the Scenario Lab), pick a scenario — e.g. *Unexpected inventory reduction* — press **Reset** (this seeds the store) and **Run**. Watch raw events flow through detector runs, signals, an incident, an ADK agent run, tool executions and verification. Follow the incident into the Merchant Console (http://localhost:3000/console) and browse the live storefront at http://localhost:3000.
+Then open **http://localhost:3000/lab**, choose a business situation such as
+*Unexpected inventory reduction*, press **Prepare scenario**, then **Run automatically**.
+Follow the five-stage story from business activity to measured result. Open
+**Technical details** to prove the same run through detector evaluations, signals,
+plans, model calls, tools and verification. Review all simultaneous stories in
+**Decisions** at http://localhost:3000/console/decisions and verify successful visible
+changes on the storefront at http://localhost:3000.
 
 > **The running store starts empty.** Seeding happens through the Scenario Lab's
 > **Reset** button — or, headless:
@@ -45,7 +56,7 @@ Optional sanity check of the committed seed data:
 uv run python scripts/seed.py     # validates the seed files (does not touch the running stack)
 ```
 
-> **Anchor-date note:** the committed 60-day history is anchored at `2026-08-19T00:00:00Z`. For a live demo on a later date, regenerate with `uv run python scenarios/seed_store/generate.py --anchor <ISO-8601>` so baselines (same-weekday velocity, conversion, checkout) stay populated.
+> **Anchor-date note:** the committed 60-day history is anchored at `2026-08-19T00:00:00Z`. Scenario preparation automatically shifts that history to the current runtime date, so same-weekday velocity, conversion and checkout baselines stay populated without regenerating seed files.
 
 ### Scenarios
 

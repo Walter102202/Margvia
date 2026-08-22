@@ -13,18 +13,20 @@ const apiMocks = vi.hoisted(() => ({
   pauseGoal: vi.fn(),
   resumeGoal: vi.fn(),
   cancelGoal: vi.fn(),
+  currentGoal: null as Record<string, unknown> | null,
+  goalCosts: null as Record<string, unknown> | null,
 }));
 
 vi.mock("@/lib/api", () => ({
   ApiError: class ApiError extends Error {},
   api: apiMocks,
   useCurrentGoal: () => ({
-    data: null,
+    data: apiMocks.currentGoal,
     error: undefined,
     isLoading: false,
     mutate: vi.fn(),
   }),
-  useGoalCosts: () => ({ data: null }),
+  useGoalCosts: () => ({ data: apiMocks.goalCosts }),
 }));
 
 const provisionalDraft = {
@@ -68,6 +70,9 @@ const editedDraft = {
 };
 
 beforeEach(() => {
+  apiMocks.currentGoal = null;
+  apiMocks.goalCosts = null;
+  apiMocks.createGoal.mockResolvedValue({ ...editedDraft, goal_id: "goal_saved" });
   apiMocks.compileGoal
     .mockResolvedValueOnce({
       status: "clarifying",
@@ -115,25 +120,39 @@ test("guides a short request while keeping its provisional contract visible", as
   const user = userEvent.setup();
   render(<GoalWorkbench />);
 
-  await user.type(screen.getByLabelText("Your goal"), "I want to sell more");
-  await user.click(screen.getByRole("button", { name: "Start conversation" }));
+  assert.ok(screen.getByRole("heading", { name: "Describe the outcome you want" }));
+  await user.type(
+    screen.getByLabelText("Describe the outcome you want"),
+    "I want to sell more",
+  );
+  await user.click(screen.getByRole("button", { name: "Continue" }));
 
   assert.ok(await screen.findByText("Got it. How long should we work toward this goal?"));
-  assert.ok(screen.getByRole("heading", { name: "Contract in progress" }));
+  assert.ok(screen.getByRole("heading", { name: "Review goal" }));
+  assert.ok(screen.getByRole("heading", { name: "What Margvia understood" }));
+  assert.ok(screen.getByRole("heading", { name: "Boundaries Margvia must respect" }));
+  assert.ok(screen.getByRole("heading", { name: "What Margvia may change" }));
+  assert.ok(screen.getByText(/Increase net revenue/i));
   assert.equal((screen.getByLabelText("Metric") as HTMLInputElement).value, "net_revenue");
-  assert.equal(screen.queryByRole("button", { name: "Save draft goal" }), null);
+  const technicalDetails = screen.getByText("Technical details").closest("details");
+  assert.ok(technicalDetails);
+  assert.equal(technicalDetails.open, false);
+  assert.equal(screen.getByText("update_product_price").closest("details"), technicalDetails);
+  assert.equal(screen.queryByRole("button", { name: "Save goal for activation" }), null);
   await user.clear(screen.getByLabelText("Minimum gross margin (fraction)"));
   await user.type(screen.getByLabelText("Minimum gross margin (fraction)"), "0.4");
 
   await user.click(screen.getByRole("button", { name: "7 days · recommended" }));
 
   assert.ok(await screen.findByText("Good. Should we keep the recommended operating limits?"));
-  assert.equal(screen.queryByRole("button", { name: "Save draft goal" }), null);
+  assert.equal(screen.queryByRole("button", { name: "Save goal for activation" }), null);
   await user.click(screen.getByRole("button", { name: "Use recommended limits" }));
 
   assert.ok(await screen.findByText("Your goal is ready for review before activation."));
-  assert.ok(screen.getByRole("heading", { name: "Contract ready for review" }));
-  assert.ok(screen.getByRole("button", { name: "Save draft goal" }));
+  assert.ok(screen.getByRole("heading", { name: "Review goal" }));
+  assert.ok(screen.getByRole("button", { name: "Save goal for activation" }));
+  await user.click(screen.getByRole("button", { name: "Save goal for activation" }));
+  assert.ok(await screen.findByRole("button", { name: "Activate Margvia" }));
   await waitFor(() => assert.equal(apiMocks.compileGoal.mock.calls.length, 3));
   assert.equal(apiMocks.compileGoal.mock.calls[1][0].guided, true);
   assert.equal(apiMocks.compileGoal.mock.calls[1][0].draft.objective.metric, "net_revenue");
@@ -146,4 +165,64 @@ test("guides a short request while keeping its provisional contract visible", as
     (screen.getByLabelText("Minimum gross margin (fraction)") as HTMLInputElement).value,
     "0.4",
   );
+});
+
+test("uses merchant language before exposing technical goal fields", () => {
+  render(<GoalWorkbench />);
+
+  assert.ok(screen.getByText(/Tell Margvia what success looks like/i));
+  assert.equal(screen.queryByText(/Compile objective/i), null);
+  assert.equal(screen.queryByText(/Parsed contract/i), null);
+  assert.equal(screen.queryByText(/Model spend for this goal \(PRD 24\.7\)/i), null);
+});
+
+test("keeps goal setup failure codes and internal URLs collapsed", async () => {
+  apiMocks.compileGoal.mockReset().mockResolvedValue({
+    error: "AGENT_RUNTIME_UNAVAILABLE",
+    explanation: "Could not reach http://localhost:8003/internal/compile",
+  });
+  const user = userEvent.setup();
+  render(<GoalWorkbench />);
+
+  await user.type(
+    screen.getByLabelText("Describe the outcome you want"),
+    "Increase revenue safely",
+  );
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+
+  assert.ok(
+    await screen.findByText(
+      "Margvia could not complete this goal setup step. Try again or open Technical details.",
+    ),
+  );
+  const rawError = screen.getByText(/AGENT_RUNTIME_UNAVAILABLE/);
+  const details = rawError.closest("details");
+  assert.ok(details);
+  assert.equal(details.open, false);
+});
+
+test("presents an active goal as an outcome with technical evidence collapsed", () => {
+  apiMocks.currentGoal = { ...editedDraft, goal_id: "goal_active", status: "active" };
+  apiMocks.goalCosts = {
+    total: {
+      model_call_count: 4,
+      agent_run_count: 2,
+      tokens: { total_tokens: 1200 },
+      estimated_cost_usd: "0.0042",
+    },
+  };
+
+  render(<GoalWorkbench />);
+
+  assert.ok(screen.getByRole("heading", { name: "What Margvia is working toward" }));
+  assert.ok(screen.getByRole("heading", { name: "What Margvia understood" }));
+  assert.ok(screen.getByText("Keep gross margin at or above 40.0%."));
+  assert.ok(screen.getByText("Adjust product prices"));
+  assert.equal(screen.queryByText("Model spend for this goal (PRD 24.7)"), null);
+
+  const rawTool = screen.getByText(/update_product_price/);
+  const details = rawTool.closest("details");
+  assert.ok(details);
+  assert.equal(details.open, false);
+  assert.equal(screen.getByText("Model usage").closest("details"), details);
 });

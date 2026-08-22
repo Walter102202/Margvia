@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
+import margvia_domain.summaries as summary_models
 import pytest
 from margvia_domain.summaries import (
     AgentRunSummary,
@@ -42,6 +43,17 @@ PRD_13_1_BUSINESS_SIGNAL = """
     "estimated_revenue_at_risk": 1240,
     "constraint_at_risk": false
   },
+  "goal_relevance": {
+    "relationship": "direct",
+    "objective_or_constraint": "risk_constraints.maximum_stockout_probability_after_action",
+    "explanation": "Projected availability exceeds the goal's accepted stockout-risk limit.",
+    "estimated_goal_impact": 1240,
+    "impact_calculation": {
+      "estimated_revenue_at_risk": 1240,
+      "constraint_at_risk": false
+    },
+    "action_authorized": true
+  },
   "eligible_actions": [
     "pause_bundle",
     "replace_bundle_product",
@@ -55,7 +67,7 @@ PRD_13_1_BUSINESS_SIGNAL = """
     "window_type": "hours",
     "window_value": 6
   },
-  "schema_version": 1
+  "schema_version": 2
 }
 """
 
@@ -132,7 +144,68 @@ def test_prd_13_1_signal_round_trips_preserving_every_field(preserving_round_tri
     assert signal.causation_ref.artifact_type == "detector_run"
     assert signal.evidence["stockout_probability"] == 0.78
     assert signal.goal_impact == {"estimated_revenue_at_risk": 1240, "constraint_at_risk": False}
+    assert signal.goal_relevance.relationship == "direct"
+    assert (
+        signal.goal_relevance.objective_or_constraint
+        == "risk_constraints.maximum_stockout_probability_after_action"
+    )
+    assert signal.goal_relevance.action_authorized is True
     assert signal.incident_id is None  # additive field, filled after incident open/update
+
+
+def test_goal_relevance_round_trips_with_persisted_evidence():
+    assert hasattr(summary_models, "GoalRelevance")
+    relevance = summary_models.GoalRelevance(
+        relationship="indirect",
+        objective_or_constraint="objective.net_revenue",
+        explanation="Lower conversion puts projected revenue at risk.",
+        estimated_goal_impact=320.0,
+        impact_calculation={"estimated_revenue_at_risk": 320.0},
+        action_authorized=True,
+    )
+
+    dumped = relevance.model_dump(mode="json")
+
+    assert dumped == {
+        "relationship": "indirect",
+        "objective_or_constraint": "objective.net_revenue",
+        "explanation": "Lower conversion puts projected revenue at risk.",
+        "estimated_goal_impact": 320.0,
+        "impact_calculation": {"estimated_revenue_at_risk": 320.0},
+        "action_authorized": True,
+    }
+    assert summary_models.GoalRelevance.model_validate(dumped) == relevance
+
+
+def test_legacy_v1_signal_without_goal_relevance_is_backfilled():
+    import json
+
+    raw = json.loads(PRD_13_1_BUSINESS_SIGNAL)
+    raw["schema_version"] = 1
+    raw.pop("goal_relevance")
+
+    signal = BusinessSignal.model_validate(raw)
+
+    assert signal.schema_version == 1
+    assert signal.goal_relevance.relationship == "direct"
+    assert (
+        signal.goal_relevance.objective_or_constraint
+        == "risk_constraints.maximum_stockout_probability_after_action"
+    )
+    assert signal.goal_relevance.estimated_goal_impact == 1240
+    assert signal.goal_relevance.impact_calculation == raw["goal_impact"]
+    assert signal.goal_relevance.action_authorized is True
+
+
+def test_v2_signal_missing_goal_relevance_is_rejected():
+    import json
+
+    raw = json.loads(PRD_13_1_BUSINESS_SIGNAL)
+    raw["schema_version"] = 2
+    raw.pop("goal_relevance")
+
+    with pytest.raises(ValidationError):
+        BusinessSignal.model_validate(raw)
 
 
 def test_prd_13_3_detector_run_round_trips_exactly(exact_round_trip):
