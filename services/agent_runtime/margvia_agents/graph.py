@@ -52,7 +52,13 @@ class SchemaViolationError(Exception):
     """A stage output failed schema validation twice (initial + one repair retry)."""
 
     def __init__(self, stage: str, detail: str) -> None:
-        super().__init__(f"stage {stage} failed schema validation after one repair retry")
+        # The pydantic detail goes into str(exc): anything that logs the exception
+        # generically (the eval runner, tracebacks) must name the culprit field,
+        # not just the stage.
+        summary = " ".join(detail.split())[:300] or "no validation detail"
+        super().__init__(
+            f"stage {stage} failed schema validation after one repair retry: {summary}"
+        )
         self.stage = stage
         self.detail = detail
 

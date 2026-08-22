@@ -93,3 +93,17 @@ async def test_failed_schema_run_leaves_incident_unexecuted(
     assert incident is not None
     # The incident never reached EXECUTING/MONITORING.
     assert incident["status"] == "PLANNING"
+
+
+def test_schema_violation_error_message_names_the_culprit_field() -> None:
+    from margvia_agents.graph import SchemaViolationError
+
+    detail = (
+        "1 validation error for PlanSet\nplans.0.steps.0.tool\n"
+        "  Field required [type=missing, input_value={}, input_type=dict]"
+    )
+    exc = SchemaViolationError("ActionPlanner", detail)
+    assert "ActionPlanner" in str(exc)
+    assert "plans.0.steps.0.tool" in str(exc)
+    # Catchers that read .detail still get the full, untrimmed pydantic error.
+    assert exc.detail == detail

@@ -87,6 +87,13 @@ The runner expands these into the production `RunContext` and per-stage
 contexts via `margvia_agents.context` — eval inputs are production-shaped by
 construction.
 
+**Keys are strict.** `load_cases` rejects any key the executors do not read —
+top-level, `expected.*` (per suite), `input.*` and `input.context.*` — and an
+empty `expected` block. A typo'd key would otherwise be silently ignored and
+turn into a false PASS. The allowed sets live next to `load_cases` in
+`runner.py` (`EXPECTED_KEYS_BY_SUITE` / `CONTEXT_KEYS_BY_SUITE`); extend them
+there when an executor learns a new key.
+
 ### `diagnosis` — correct signal diagnosis
 
 Runs the CommerceDirector stage (or the ObjectiveCompiler when

@@ -1,23 +1,84 @@
-"""Smoke test for the agent eval runner (build plan Task 5.3).
+"""Tests for the agent eval runner (build plan Task 5.3).
 
-The contract under test is the CLI itself: ``uv run python evals/runner.py
---backend fake`` must exit 0 with every curated case passing and write the
-JSON report to ``evals/out/report.json``. The suites' semantics are exercised
-by the cases; this test only pins the green-on-fake guarantee.
+The contract under test is twofold: the CLI itself (``uv run python
+evals/runner.py --backend fake`` must exit 0 with every curated case passing
+and write the JSON report to ``evals/out/report.json``), and the strict case
+loader — a typo'd key in a case file must fail loudly at load time, never
+degrade into a silently-dropped check (a false PASS).
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RUNNER = REPO_ROOT / "evals" / "runner.py"
 REPORT = REPO_ROOT / "evals" / "out" / "report.json"
 
 SUITES = ("diagnosis", "planning", "policy_compliance", "tool_trajectories")
+
+
+@pytest.fixture(scope="module")
+def runner():
+    """The runner imported as a module (it is a script, not a workspace package)."""
+    spec = importlib.util.spec_from_file_location("margvia_eval_runner", RUNNER)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    # dataclasses resolves the defining module through sys.modules at class
+    # creation time, so the module must be registered before exec.
+    sys.modules["margvia_eval_runner"] = module
+    try:
+        spec.loader.exec_module(module)
+        yield module
+    finally:
+        sys.modules.pop("margvia_eval_runner", None)
+
+
+BASE_CASE = {
+    "suite": "planning",
+    "case_id": "pl_900_fixture",
+    "title": "loader fixture",
+    "input": {"context": {}},
+    "expected": {"schema": "PlanSet"},
+}
+
+
+def _write_case(root: Path, data: dict) -> None:
+    cases_dir = root / str(data["suite"]) / "cases"
+    cases_dir.mkdir(parents=True)
+    (cases_dir / "case.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_load_cases_rejects_a_typoed_expected_key(tmp_path: Path, runner) -> None:
+    _write_case(
+        tmp_path,
+        {**BASE_CASE, "expected": {"schema": "PlanSet", "selected_tool": ["create_bundle"]}},
+    )
+    with pytest.raises(ValueError, match="selected_tool"):
+        runner.load_cases("planning", root=tmp_path)
+
+
+def test_load_cases_rejects_a_typoed_context_key(tmp_path: Path, runner) -> None:
+    _write_case(tmp_path, {**BASE_CASE, "input": {"context": {"trigger_typo": "signal"}}})
+    with pytest.raises(ValueError, match="trigger_typo"):
+        runner.load_cases("planning", root=tmp_path)
+
+
+def test_load_cases_rejects_an_empty_expected_block(tmp_path: Path, runner) -> None:
+    _write_case(tmp_path, {**BASE_CASE, "expected": {}})
+    with pytest.raises(ValueError, match="must check something"):
+        runner.load_cases("planning", root=tmp_path)
+
+
+def test_all_committed_cases_pass_strict_validation(runner) -> None:
+    for suite in SUITES:
+        assert runner.load_cases(suite), f"suite {suite} loaded no cases"
 
 
 def test_eval_runner_exits_zero_on_fake_backend():

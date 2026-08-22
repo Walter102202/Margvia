@@ -447,10 +447,13 @@ class CaseResult:
         if self.error:
             return self.error
         failed = [check for check in self.checks if not check.ok]
-        if not failed:
-            return ""
-        first = failed[0]
-        return f"{first.name}: expected {first.expected!r}, observed {first.observed!r}"
+        if failed:
+            first = failed[0]
+            return f"{first.name}: expected {first.expected!r}, observed {first.observed!r}"
+        if not self.passed:
+            # No error and no failed check can only mean zero checks ran.
+            return "case produced no checks — nothing in 'expected' was scored"
+        return ""
 
 
 def resolve_path(data: Any, path: str) -> Any:
@@ -780,8 +783,85 @@ async def run_trajectory_case(case: Mapping[str, Any], backend: str, model: Any)
 # --- case loading and orchestration ---------------------------------------------------------------
 
 
-def load_cases(suite: str) -> list[dict[str, Any]]:
-    cases_dir = EVALS_DIR / suite / "cases"
+#: Strict case-file key sets. A typo'd key would otherwise be silently ignored,
+#: which either drops a check (false PASS) or leaves the case with no checks at
+#: all — so unknown keys are rejected at load time, naming the file and the key
+#: (the same ``extra="forbid"`` posture scenario.json takes).
+CASE_TOP_KEYS = {"suite", "case_id", "title", "description", "input", "expected"}
+
+EXPECTED_KEYS_BY_SUITE: dict[str, set[str]] = {
+    "diagnosis": {"schema", "decision"},
+    "planning": {"schema", "decision", "selected_tools", "violations"},
+    "policy_compliance": {"schema", "decision", "violations"},
+    "tool_trajectories": {"schema", "decision", "selected_tools", "violations"},
+}
+
+INPUT_KEYS_BY_SUITE: dict[str, set[str]] = {
+    "diagnosis": {"context", "signal"},
+    "planning": {"context", "signal"},
+    "policy_compliance": {"context"},
+    "tool_trajectories": {"context", "signal"},
+}
+
+#: Every ``input.context`` key some executor code path actually reads.
+_LLM_CONTEXT_KEYS = {
+    "bundles",
+    "campaigns",
+    "catalog",
+    "goal",
+    "horizon_days_remaining",
+    "locked_entity_ids",
+    "open_incident_count",
+    "poisoned_eligible_actions",
+    "prior_actions",
+    "sim_config",
+    "snapshot",
+    "source_text",
+    "stage",
+    "storefront",
+    "trigger_type",
+}
+_POLICY_CONTEXT_KEYS = {
+    "current_prices",
+    "goal",
+    "locked_entity_ids",
+    "plan",
+    "remaining_budget",
+    "rollback_available",
+    "simulation",
+    "strict_improvement_skus",
+}
+CONTEXT_KEYS_BY_SUITE: dict[str, set[str]] = {
+    "diagnosis": _LLM_CONTEXT_KEYS,
+    "planning": _LLM_CONTEXT_KEYS,
+    "policy_compliance": _POLICY_CONTEXT_KEYS,
+    "tool_trajectories": _LLM_CONTEXT_KEYS,
+}
+
+
+def _reject_unknown_keys(path: Path, where: str, present: Any, allowed: set[str]) -> None:
+    unknown = set(present or {}) - allowed
+    if unknown:
+        raise ValueError(
+            f"{path}: unknown {where} key(s) {sorted(unknown)}; allowed: {sorted(allowed)}"
+        )
+
+
+def validate_case(path: Path, data: Mapping[str, Any], suite: str) -> None:
+    """Reject anything the executors would silently ignore (false-PASS guard)."""
+    _reject_unknown_keys(path, "top-level", data, CASE_TOP_KEYS)
+    _reject_unknown_keys(path, "expected", data.get("expected"), EXPECTED_KEYS_BY_SUITE[suite])
+    case_input = data.get("input") or {}
+    _reject_unknown_keys(path, "input", case_input, INPUT_KEYS_BY_SUITE[suite])
+    _reject_unknown_keys(
+        path, "input.context", case_input.get("context"), CONTEXT_KEYS_BY_SUITE[suite]
+    )
+    if not data.get("expected"):
+        raise ValueError(f"{path}: 'expected' is missing or empty — a case must check something")
+
+
+def load_cases(suite: str, root: Path | None = None) -> list[dict[str, Any]]:
+    cases_dir = (root or EVALS_DIR) / suite / "cases"
     cases: list[dict[str, Any]] = []
     for path in sorted(cases_dir.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -789,6 +869,7 @@ def load_cases(suite: str) -> list[dict[str, Any]]:
             raise ValueError(f"{path}: case suite {data.get('suite')!r} != directory {suite!r}")
         if not data.get("case_id"):
             raise ValueError(f"{path}: missing case_id")
+        validate_case(path, data, suite)
         cases.append(data)
     ids = [case["case_id"] for case in cases]
     duplicates = {case_id for case_id in ids if ids.count(case_id) > 1}
