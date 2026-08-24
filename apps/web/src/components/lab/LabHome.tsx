@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback } from "react";
 
-import { useCurrentGoal, useScenarios } from "@/lib/api";
+import { useCurrentGoal, useDashboard, useScenarios } from "@/lib/api";
 import { businessErrorMessage } from "@/lib/lab";
 
 import ScenarioCard from "./ScenarioCard";
@@ -12,6 +12,13 @@ import { Chip, ErrorNote } from "./ui";
 export default function LabHome() {
   const scenarios = useScenarios();
   const { data: goal, mutate: mutateGoal } = useCurrentGoal();
+  // Which run the SERVER has going. There is only ever one, and the business
+  // clock is derived from it — its virtual "now" is that run's start plus real
+  // elapsed time times its speed — so the clock necessarily carries its
+  // identity. Read once here rather than per card: the cards ask the same
+  // single question, and only the matching one ends up fetching a run.
+  const { data: dashboard } = useDashboard();
+  const clock = dashboard?.business_clock;
   const refreshGoal = useCallback(async () => {
     await mutateGoal();
   }, [mutateGoal]);
@@ -61,6 +68,9 @@ export default function LabHome() {
             scenario={scenario}
             goal={goal}
             refreshGoal={refreshGoal}
+            liveRunId={
+              clock?.scenario_id === scenario.scenario_id ? clock.scenario_run_id : null
+            }
           />
         ))}
         {scenarios.data && scenarios.data.count === 0 && (

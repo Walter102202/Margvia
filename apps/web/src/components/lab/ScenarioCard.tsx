@@ -38,15 +38,27 @@ export default function ScenarioCard({
   scenario,
   goal,
   refreshGoal,
+  liveRunId = null,
 }: {
   scenario: ScenarioSummary;
   goal: GoalContract | null | undefined;
   refreshGoal: () => void | Promise<void>;
+  /** The run the server currently has for THIS scenario, if any (LabHome reads
+   *  it from the business clock). Null when another scenario holds the clock. */
+  liveRunId?: string | null;
 }) {
   const router = useRouter();
   const copy = scenarioBusinessCopy(scenario.scenario_id);
   const rememberedRunId = useRememberedRunId(scenario.scenario_id);
-  const { data: rememberedRun } = useScenarioRun(rememberedRunId);
+  // Two different questions, and localStorage can only answer one of them.
+  // "Is something running right now?" is global server state — a run started
+  // from another browser, another machine, or the API is just as real, and the
+  // card used to offer "Prepare scenario" straight through a live week.
+  // "What did I run last?" is genuinely per-browser, and outlives the server's
+  // memory of it once another scenario takes the clock. So the server wins for
+  // the present and the remembered id remains the fallback.
+  const trackedRunId = liveRunId ?? rememberedRunId;
+  const { data: rememberedRun } = useScenarioRun(trackedRunId);
   const [preparedRun, setPreparedRun] = useState<ScenarioRun | null>(null);
   const [preparedGoalActive, setPreparedGoalActive] = useState(false);
   const [preparing, setPreparing] = useState(false);

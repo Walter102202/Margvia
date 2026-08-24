@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   activateGoal: vi.fn(),
   invoke: vi.fn(),
   push: vi.fn(),
+  /** Every run id the card asked the server about, in order. */
+  trackedRunIds: [] as (string | null | undefined)[],
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
@@ -29,7 +31,10 @@ vi.mock("@/lib/api", async (importOriginal) => {
   });
   return {
     ...actual,
-    useScenarioRun: () => ({ data: null, error: undefined }),
+    useScenarioRun: (runId: string | null | undefined) => {
+      mocks.trackedRunIds.push(runId);
+      return { data: null, error: undefined };
+    },
   };
 });
 
@@ -170,4 +175,32 @@ test("names the failed preparation step and keeps playback disabled", async () =
     await screen.findByText(/Preparation failed while understanding the goal/i),
   );
   assert.equal(screen.getByRole("button", { name: "Run automatically" }).hasAttribute("disabled"), true);
+});
+
+test("follows the run the server has going, not only the one this browser started", () => {
+  // The Lab used to read the run id from localStorage alone, so a week started
+  // from the API — or from any other browser or machine — left the card
+  // offering "Prepare scenario" while that week was mid-flight.
+  mocks.trackedRunIds.length = 0;
+
+  render(
+    <ScenarioCard
+      scenario={scenario}
+      goal={null}
+      refreshGoal={vi.fn()}
+      liveRunId="scn_live"
+    />,
+  );
+
+  assert.ok(mocks.trackedRunIds.includes("scn_live"));
+});
+
+test("falls back to this browser's remembered run when the server has none", () => {
+  // Nothing is live here (liveRunId omitted, and useRememberedRunId is mocked
+  // to null): the card must ask for nothing rather than invent an id.
+  mocks.trackedRunIds.length = 0;
+
+  render(<ScenarioCard scenario={scenario} goal={null} refreshGoal={vi.fn()} />);
+
+  assert.deepEqual([...new Set(mocks.trackedRunIds)], [null]);
 });
