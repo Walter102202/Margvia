@@ -312,6 +312,27 @@ class ScenarioEngine:
         self._base_dir = base_dir or default_scenarios_dir()
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
+    def _effective_time_scale(self, definition: ScenarioDefinition) -> float:
+        """The one acceleration factor that governs a run.
+
+        Playback pacing and the task queue used to read DIFFERENT numbers: the
+        engine divided timeline offsets by the scenario's declared
+        ``time_scale`` while both task-queue adapters divide their delays by
+        ``settings.time_scale``. When those disagree a verification window
+        lands at the wrong VIRTUAL instant, and they cannot be reconciled by
+        configuration alone — the seven detector scenarios declare 4000 and
+        ``weekly_autopilot`` declares 20000, so no single env value matches
+        every scenario.
+
+        So a configured acceleration wins and governs both. ``1.0`` is the
+        settings default and means "no acceleration configured", in which case
+        the scenario's own declared pace applies; running the Lab at literal
+        real time is not a mode anyone wants (a seven-day goal would take seven
+        days), so that value is free to mean "unset".
+        """
+        configured = self._settings.time_scale
+        return configured if configured > 1.0 else definition.time_scale
+
     # -- discovery -----------------------------------------------------------
 
     def list_scenarios(self) -> list[dict[str, Any]]:
@@ -333,7 +354,9 @@ class ScenarioEngine:
                     "title": definition.title,
                     "description": definition.description,
                     "goal_text": definition.goal_text,
-                    "time_scale": definition.time_scale,
+                    # The pace this scenario would actually run at here, not the
+                    # value it declares — the Lab shows this number to the operator.
+                    "time_scale": self._effective_time_scale(definition),
                     "timeline_entries": len(definition.timeline),
                     "expected": definition.expected,
                 }
@@ -421,7 +444,9 @@ class ScenarioEngine:
                 "clock_anchor_at": now.isoformat(),
                 "started_at": None,
                 "completed_at": None,
-                "time_scale": definition.time_scale,
+                # Persisted so the business clock interpolates virtual "now" at
+                # exactly the pace playback injects at (margvia_domain.business_clock).
+                "time_scale": self._effective_time_scale(definition),
                 "seed_counts": counts,
             }
             await self._store.put(SCENARIO_RUNS, run_id, run_doc)
@@ -615,7 +640,9 @@ class ScenarioEngine:
                 previous_offset = (
                     definition.timeline[index - 1].offset_seconds if index > 0 else 0.0
                 )
-                delay = (entry.offset_seconds - previous_offset) / definition.time_scale
+                delay = (
+                    entry.offset_seconds - previous_offset
+                ) / self._effective_time_scale(definition)
                 if delay > 0:
                     await asyncio.sleep(delay)
                     refreshed = await self._store.get(SCENARIO_RUNS, run_id)

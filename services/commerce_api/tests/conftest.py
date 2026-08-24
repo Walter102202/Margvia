@@ -57,6 +57,12 @@ def settings() -> Settings:
         tasks="local",
         model_backend="fake",
         telemetry="off",
+        # Pinned, not left to the default: Settings also reads the developer's
+        # .env, and time_scale now paces Scenario Lab playback as well as the
+        # task queues — without this the suite would run at whatever pace the
+        # machine happens to be configured for. 1.0 means "no acceleration
+        # configured", so scenarios keep their own declared pace.
+        time_scale=1.0,
         store_id=STORE_ID,
         internal_token=INTERNAL_TOKEN,
     )

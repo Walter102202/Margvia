@@ -182,6 +182,36 @@ async def test_list_scenarios(client, scenario_files):
     assert scenario["time_scale"] == 100000
 
 
+async def test_configured_acceleration_governs_playback_and_the_run(
+    client, platform, scenario_files, monkeypatch
+):
+    """One knob paces playback AND the task queues, so they cannot disagree.
+
+    Both task-queue adapters divide their delays by ``settings.time_scale``.
+    When playback ran at the scenario's own declared pace instead, a
+    "verify in 6 hours" landed at the wrong VIRTUAL instant — and no single
+    setting could ever match every scenario, since the detector scenarios
+    declare 4000 and weekly_autopilot declares 20000.
+    """
+    monkeypatch.setattr(platform.settings, "time_scale", 4.0)
+
+    listed = (await client.get("/v1/scenarios")).json()["scenarios"][0]
+    assert listed["time_scale"] == 4.0, "the Lab must show the pace it will really run at"
+
+    run = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/reset")).json()
+    # Persisted: the business clock interpolates virtual "now" from this value.
+    assert run["time_scale"] == 4.0
+
+
+async def test_unconfigured_scale_leaves_the_scenario_its_declared_pace(
+    client, platform, scenario_files
+):
+    """1.0 is the settings default and reads as "no acceleration configured"."""
+    assert platform.settings.time_scale == 1.0
+    run = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/reset")).json()
+    assert run["time_scale"] == 100000
+
+
 async def test_reset_unknown_scenario_404(client, scenario_files):
     response = await client.post("/v1/scenarios/nope/reset")
     assert response.status_code == 404
