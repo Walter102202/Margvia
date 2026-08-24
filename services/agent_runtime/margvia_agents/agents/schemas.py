@@ -9,7 +9,9 @@ schema deliberately carries no artifact IDs: the deterministic layer mints
 
 from typing import Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from margvia_domain.enums import ToolName
+from margvia_tools.params import PARAM_MODELS
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 Urgency = Literal["low", "medium", "high", "critical"]
 
@@ -160,10 +162,65 @@ class Diagnosis(StageOutput):
 # --- ActionPlanner ---------------------------------------------------------------------------
 
 
+#: Proposal-only parameter keys per tool: they exist for the deterministic
+#: policy gate (rule 3a measures a price change) and are stripped before
+#: execution, so the gateway's strict param models never see them and
+#: proposal-time validation must ignore them for the same reason.
+POLICY_ONLY_PARAMETER_KEYS: Final[dict[str, frozenset[str]]] = {
+    "update_product_price": frozenset({"old_price", "price_pct_change"}),
+}
+
+
 class PlannedStep(StageOutput):
     step: int = Field(ge=1)
-    tool: str
+    #: The closed tool registry, not a free string: an unregistered name fails
+    #: field validation here and enters the PRD 15.3 repair retry. It must never
+    #: reach the deterministic layer, where ``PlanStep.tool`` is the same closed
+    #: type but its ValidationError is NOT a schema violation — it escapes the
+    #: runner as an unhandled error and strands the incident in PLANNING. The
+    #: literal also reaches the model: it is the only tool constraint in the
+    #: response schema ADK generates, which is otherwise a bare string.
+    tool: ToolName
     parameters: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _parameters_must_be_executable(self) -> "PlannedStep":
+        """Validate and normalize parameters against the gateway's model (PRD 17).
+
+        A step the gateway would reject with INVALID_PARAMETERS must fail HERE,
+        at proposal time, entering the single PRD 15.3 repair retry — never
+        surviving simulation, policy and ranking only to explode at execution.
+
+        The validated values are written back. The gateway's models are lax, so
+        ``60.0`` (or ``"60"``) validates for an ``int`` field and the gateway
+        would execute it as ``60`` — but the simulator's effects are strict and
+        score an un-normalized value as a no-op, which the policy gate then
+        rejects for not improving. Keeping the raw value turned an executable
+        plan into a silent POLICY_BLOCKED.
+        """
+        model = PARAM_MODELS.get(self.tool)
+        if model is None:
+            # Registry drift (tests/test_registry_sync.py guards it): fail closed
+            # as a schema violation rather than escaping as an unhandled error.
+            raise ValueError(
+                f"step {self.step} tool '{self.tool}': no gateway param model is registered"
+            )
+        policy_only = POLICY_ONLY_PARAMETER_KEYS.get(self.tool, frozenset())
+        executable = {
+            key: value for key, value in self.parameters.items() if key not in policy_only
+        }
+        try:
+            validated = model.model_validate(executable)
+        except ValidationError as exc:
+            raise ValueError(
+                f"step {self.step} tool '{self.tool}': parameters would be rejected "
+                f"by the tool gateway ({model.__name__}): {exc}"
+            ) from exc
+        # ``exclude_unset`` keeps this a normalization of what the planner sent:
+        # a full dump would inject optional defaults (a null ``bundle_id``) that
+        # the planner never proposed into what the gateway and console see.
+        self.parameters = {**self.parameters, **validated.model_dump(exclude_unset=True)}
+        return self
 
 
 #: The metrics ``verifier.read_metric`` can observe deterministically. Anything

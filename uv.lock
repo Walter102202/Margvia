@@ -1128,6 +1128,7 @@ dependencies = [
     { name = "margvia-policy" },
     { name = "margvia-pricing" },
     { name = "margvia-sim" },
+    { name = "margvia-tools" },
     { name = "uvicorn" },
 ]
 
@@ -1145,6 +1146,7 @@ requires-dist = [
     { name = "margvia-policy", editable = "packages/policy_engine" },
     { name = "margvia-pricing", editable = "packages/pricing_catalog" },
     { name = "margvia-sim", editable = "packages/simulator" },
+    { name = "margvia-tools", editable = "packages/tool_gateway" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 

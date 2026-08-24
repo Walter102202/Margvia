@@ -60,7 +60,13 @@ from margvia_pricing import PricingCatalog
 from margvia_sim import simulate_plan
 
 from .agents import action_planner, commerce_director, objective_compiler, risk_auditor
-from .agents.schemas import CandidatePlanSet, CompiledGoal, Diagnosis, RiskAudit
+from .agents.schemas import (
+    POLICY_ONLY_PARAMETER_KEYS,
+    CandidatePlanSet,
+    CompiledGoal,
+    Diagnosis,
+    RiskAudit,
+)
 from .context import (
     INCIDENTS,
     MissingContextError,
@@ -68,6 +74,7 @@ from .context import (
     auditor_context,
     director_context,
     load_run_context,
+    parse_model,
     planner_context,
 )
 from .graph import SchemaViolationError, StageError, StageInvoker
@@ -99,10 +106,6 @@ MERCHANT_EDIT_PATHS = {
 }
 
 PRODUCER_VERSION = "0.1.0"
-
-#: Step-parameter keys that exist for the deterministic policy gate only and are
-#: stripped before execution (the gateway's typed params forbid unknown keys).
-POLICY_ONLY_PRICE_KEYS = ("old_price", "price_pct_change")
 
 
 def _catalog_prices(catalog: list[dict[str, Any]]) -> dict[str, float]:
@@ -233,6 +236,7 @@ class BoundedRunEngine:
         except SchemaViolationError as exc:
             recorder.record_error(f"{exc.stage}: {exc.detail}"[:500])
             status = "FAILED_SCHEMA"
+            await self._close_incident_failed_schema(trigger, recorder)
         except MissingContextError as exc:
             recorder.record_error(str(exc))
             status = "FAILED_PRECONDITION"
@@ -460,7 +464,7 @@ class BoundedRunEngine:
             steps = [
                 PlanStep(
                     step=index + 1,
-                    tool=step.tool,  # type: ignore[arg-type]
+                    tool=step.tool,
                     parameters=dict(step.parameters),
                 )
                 for index, step in enumerate(
@@ -557,9 +561,8 @@ class BoundedRunEngine:
         steps = []
         for step in plan.steps:
             parameters = dict(step.parameters)
-            if step.tool == "update_product_price":
-                for key in POLICY_ONLY_PRICE_KEYS:
-                    parameters.pop(key, None)
+            for key in POLICY_ONLY_PARAMETER_KEYS.get(step.tool, ()):
+                parameters.pop(key, None)
             steps.append(PlanStep(step=step.step, tool=step.tool, parameters=parameters))
         return plan.model_copy(update={"steps": steps})
 
@@ -757,6 +760,28 @@ class BoundedRunEngine:
         )
 
     # ------------------------------------------------------------------ misc
+
+    async def _close_incident_failed_schema(
+        self, trigger: TriggerPayload, recorder: RunRecorder
+    ) -> None:
+        """A FAILED_SCHEMA run closes its incident terminally (PRD 15.3 + 18).
+
+        The run died inside an LLM stage with zero tools executed, so no later
+        stage will ever advance the incident: leaving it in PLANNING/REPLANNING
+        would show an eternal "active situation" in the console. The stage
+        failure unwound past the in-memory context, so the incident is re-read
+        from the store.
+        """
+        incident_id = recorder.summary.incident_id or trigger.incident_id
+        if not incident_id:
+            return
+        doc = await self._store.get(INCIDENTS, incident_id)
+        if doc is None:
+            return
+        incident = parse_model(Incident, doc)
+        if incident.status in (IncidentStatus.PLANNING, IncidentStatus.REPLANNING):
+            incident.transition(IncidentStatus.FAILED)
+            await self._patch_incident(incident)
 
     async def _patch_incident(self, incident: Incident) -> None:
         fields: dict[str, Any] = {

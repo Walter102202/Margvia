@@ -14,6 +14,7 @@ dependencies = [
     "margvia-domain",
     "margvia-events",
     "margvia-sim",
+    "margvia-tools",
     "margvia-policy",
     "margvia-pricing",
     "margvia-obs",
@@ -32,6 +33,7 @@ margvia-platform = { workspace = true }
 margvia-domain = { workspace = true }
 margvia-events = { workspace = true }
 margvia-sim = { workspace = true }
+margvia-tools = { workspace = true }
 margvia-policy = { workspace = true }
 margvia-pricing = { workspace = true }
 margvia-obs = { workspace = true }

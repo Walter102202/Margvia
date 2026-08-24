@@ -13,11 +13,17 @@ from margvia_domain.incident import (
 )
 from pydantic import ValidationError
 
-# PRD section 18 edges, transcribed literally, plus the documented
-# ROLLED_BACK -> REPLANNING extension for the PRD 9.5 HARMFUL outcome.
+# PRD section 18 edges, transcribed literally, plus the documented extensions:
+# ROLLED_BACK -> REPLANNING for the PRD 9.5 HARMFUL outcome, and
+# PLANNING -> FAILED for the PRD 15.3 FAILED_SCHEMA outcome (zero tools executed,
+# the incident must close terminally instead of staying live in PLANNING).
 EXPECTED_EDGES: dict[IncidentStatus, set[IncidentStatus]] = {
     IncidentStatus.OPEN: {IncidentStatus.PLANNING},
-    IncidentStatus.PLANNING: {IncidentStatus.POLICY_BLOCKED, IncidentStatus.EXECUTING},
+    IncidentStatus.PLANNING: {
+        IncidentStatus.POLICY_BLOCKED,
+        IncidentStatus.EXECUTING,
+        IncidentStatus.FAILED,
+    },
     IncidentStatus.POLICY_BLOCKED: set(),
     IncidentStatus.EXECUTING: {IncidentStatus.MONITORING},
     IncidentStatus.MONITORING: {

@@ -9,10 +9,17 @@ Legal edges (PRD 18, transcribed literally)::
     REPLANNING   -> EXECUTING | POLICY_BLOCKED | FAILED
     ROLLING_BACK -> ROLLED_BACK | FAILED
 
-One documented extension: ``ROLLED_BACK -> REPLANNING`` supports the PRD 9.5
-``HARMFUL`` verification outcome ("roll back immediately and replan"), which is
-unreachable with the section 18 edges alone. ``POLICY_BLOCKED``, ``RESOLVED``
-and ``FAILED`` are terminal.
+Two documented extensions:
+
+- ``ROLLED_BACK -> REPLANNING`` supports the PRD 9.5 ``HARMFUL`` verification
+  outcome ("roll back immediately and replan"), which is unreachable with the
+  section 18 edges alone.
+- ``PLANNING -> FAILED`` supports the PRD 15.3 ``FAILED_SCHEMA`` outcome:
+  invalid model output after the single repair retry executes zero tools, so
+  the incident must close terminally instead of staying live in ``PLANNING``
+  forever (the run that would have advanced it is over).
+
+``POLICY_BLOCKED``, ``RESOLVED`` and ``FAILED`` are terminal.
 """
 
 from datetime import datetime
@@ -28,8 +35,11 @@ MAX_REPLANS: Final[int] = 2
 
 LEGAL_TRANSITIONS: Final[dict[IncidentStatus, frozenset[IncidentStatus]]] = {
     IncidentStatus.OPEN: frozenset({IncidentStatus.PLANNING}),
+    # PLANNING -> FAILED is the documented extension for FAILED_SCHEMA runs
+    # (PRD 15.3): the run is over with zero tools executed, so the incident
+    # closes terminally instead of staying live in PLANNING.
     IncidentStatus.PLANNING: frozenset(
-        {IncidentStatus.POLICY_BLOCKED, IncidentStatus.EXECUTING}
+        {IncidentStatus.POLICY_BLOCKED, IncidentStatus.EXECUTING, IncidentStatus.FAILED}
     ),
     IncidentStatus.POLICY_BLOCKED: frozenset(),
     IncidentStatus.EXECUTING: frozenset({IncidentStatus.MONITORING}),

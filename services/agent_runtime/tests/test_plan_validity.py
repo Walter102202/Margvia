@@ -1,0 +1,209 @@
+"""Plan validity: gateway-typed params at proposal time; FAILED_SCHEMA closes incidents.
+
+Reproduces two failures from a real-model (litellm) weekly_autopilot run:
+
+- The planner returned ONE plan ("pause the campaign") for a
+  campaign_underperforming incident; ``CandidatePlanSet`` requires >= 2, the run
+  ended FAILED_SCHEMA and the incident stayed in PLANNING forever.
+- A bundle_opportunity plan carried ``{"product_id": ..., "sku": ...}`` for
+  set_featured_product; nothing validated step params against the gateway's
+  ``PARAM_MODELS`` (``extra="forbid"``), so the plan survived simulation, policy
+  and ranking and only died at execution with INVALID_PARAMETERS.
+"""
+
+import json
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from margvia_agents.agents import action_planner
+from margvia_agents.agents.schemas import PlannedStep
+from margvia_platform.ports import Platform
+from pydantic import ValidationError
+
+from .conftest import AUTH, signal_trigger_payload
+
+# --- prompt: the minimum-2 / always-NO_ACTION requirement is explicit ------------------------
+
+
+def test_planner_prompt_v2_requires_two_plans_and_a_no_action_plan() -> None:
+    instruction = action_planner.INSTRUCTION
+    assert action_planner.PROMPT_TEMPLATE_VERSION == "v2"
+    # The live failure mode: a single (reasonable) plan violating min_length=2.
+    assert "minimum of 2 plans" in instruction
+    assert "single-plan response" in instruction
+    # The structural way out: always one justified NO_ACTION alternative.
+    assert "ALWAYS include exactly one NO_ACTION" in instruction
+    assert "PLUS the NO_ACTION plan" in instruction
+    # The live INVALID_PARAMETERS mode: extra keys the typed params forbid.
+    assert "no extra keys" in instruction
+    assert "set_featured_product takes ONLY product_id" in instruction
+
+
+# --- schema: step parameters validate against the gateway's typed models ---------------------
+
+
+def _step(tool: str, parameters: dict) -> PlannedStep:
+    return PlannedStep(step=1, tool=tool, parameters=parameters)
+
+
+def test_step_with_extra_key_fails_like_the_gateway_would() -> None:
+    # The exact live payload that reached execution and died INVALID_PARAMETERS.
+    with pytest.raises(ValidationError) as err:
+        _step(
+            "set_featured_product",
+            {"product_id": "prod_hair_shampoo", "sku": "HAIR-SHAMPOO-250"},
+        )
+    assert "set_featured_product" in str(err.value)
+    assert "SetFeaturedProductParams" in str(err.value)
+
+
+def test_step_with_wrong_shape_fails() -> None:
+    # The simulator note "reorder_storefront: invalid or empty featured_ids; no
+    # effect" came from this exact wrong-shaped payload.
+    with pytest.raises(ValidationError):
+        _step("reorder_storefront", {"product_id": "p_shampoo", "position": 1})
+
+
+def test_valid_steps_pass_unchanged() -> None:
+    step = _step("set_featured_product", {"product_id": "p_soap"})
+    assert step.parameters == {"product_id": "p_soap"}
+    step = _step("reorder_storefront", {"featured_ids": ["p_soap", "p_shampoo"]})
+    assert step.parameters["featured_ids"] == ["p_soap", "p_shampoo"]
+
+
+def test_policy_only_price_keys_are_tolerated() -> None:
+    # The planner is INSTRUCTED to include old_price (policy gate rule 3a);
+    # the runner strips it before execution, so validation must ignore it.
+    step = _step(
+        "update_product_price",
+        {"sku": "SKU-SHAMPOO", "old_price": 15.0, "new_price": 15.75},
+    )
+    assert "old_price" in step.parameters
+
+
+def test_unknown_tool_fails_at_proposal_time() -> None:
+    # Leaving it to the policy gate never worked: the gate is downstream of
+    # _materialize_candidates, whose PlanStep carries the same closed ToolName.
+    # That ValidationError is not a SchemaViolationError, so the runner's generic
+    # handler re-raises it (HTTP 500) and the incident stays in PLANNING forever.
+    # Failing here instead earns the plan the single PRD 15.3 repair retry.
+    with pytest.raises(ValidationError) as err:
+        _step("not_a_registered_tool", {"anything": 1})
+    assert "tool" in str(err.value)
+
+
+def test_coercible_parameters_are_normalized_to_what_the_gateway_executes() -> None:
+    # The gateway's models are lax: "15.75" validates and executes as 15.75.
+    # The simulator's effects are strict, so keeping the string scored the step
+    # as a no-op and the policy gate rejected an executable plan.
+    step = _step("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": "15.75"})
+    assert step.parameters["new_price"] == 15.75
+    assert isinstance(step.parameters["new_price"], float)
+
+
+def test_normalization_never_injects_optional_defaults() -> None:
+    # A full model_dump() would add bundle_id=None, a parameter the planner never
+    # proposed, into what the gateway and the console see.
+    step = _step(
+        "create_bundle",
+        {"product_skus": ["SKU-A", "SKU-B"], "bundle_price": 20.0, "title": "Duo"},
+    )
+    assert "bundle_id" not in step.parameters
+
+
+# --- end to end: invalid params enter the single repair retry, never execution ---------------
+
+
+def _plan_set_with_bad_featured_step() -> str:
+    """A well-formed CandidatePlanSet whose only flaw the gateway would reject."""
+    verification = {
+        "primary_metric": "net_revenue",
+        "expected_direction": "increase",
+        "success_threshold": 0.0,
+        "window_type": "days",
+        "window_value": 1,
+    }
+    return json.dumps(
+        {
+            "plans": [
+                {
+                    "key": "feature-anchor",
+                    "hypothesis": "Featuring the anchor product raises exposure.",
+                    "steps": [
+                        {
+                            "step": 1,
+                            "tool": "set_featured_product",
+                            "parameters": {"product_id": "p_soap", "sku": "SKU-SOAP"},
+                        }
+                    ],
+                    "verification": verification,
+                    "expected_effect": {},
+                },
+                {
+                    "key": "no-action",
+                    "hypothesis": "Not intervening is defensible; keep observing.",
+                    "steps": [],
+                    "verification": verification,
+                    "expected_effect": {},
+                },
+            ],
+            "rationale": "",
+        }
+    )
+
+
+async def test_invalid_params_trigger_the_repair_retry_then_succeed(
+    client: httpx.AsyncClient, platform: Platform, agent_app: FastAPI
+) -> None:
+    fake = agent_app.state.model
+    fake.inject_response_text("ActionPlanner", _plan_set_with_bad_featured_step())
+
+    response = await client.post(
+        "/internal/agent-runs", json=signal_trigger_payload(), headers=AUTH
+    )
+    assert response.status_code == 200
+    summary = response.json()
+    assert summary["status"] == "SUCCESS"
+    assert summary["schema_repair_count"] == 1
+    calls = await platform.store.query(
+        "model_calls", [("workflow_run_id", "==", summary["workflow_run_id"])]
+    )
+    planner_calls = [call for call in calls if call["agent_stage"] == "ActionPlanner"]
+    assert [call["status"] for call in planner_calls] == ["SCHEMA_INVALID", "SUCCESS"]
+    # The repair request named the culprit so the model can correct itself.
+    planner_requests = [
+        request for request in fake.seen_requests if request["stage"] == "ActionPlanner"
+    ]
+    assert [request["repair"] for request in planner_requests] == [False, True]
+
+
+async def test_persistent_invalid_params_fail_schema_and_close_the_incident(
+    client: httpx.AsyncClient, platform: Platform, agent_app: FastAPI
+) -> None:
+    fake = agent_app.state.model
+    fake.inject_response_text("ActionPlanner", _plan_set_with_bad_featured_step())
+    fake.inject_response_text("ActionPlanner", _plan_set_with_bad_featured_step())
+
+    response = await client.post(
+        "/internal/agent-runs", json=signal_trigger_payload(), headers=AUTH
+    )
+    summary = response.json()
+    assert summary["status"] == "FAILED_SCHEMA"
+    assert summary["tool_call_count"] == 0
+    assert "set_featured_product" in summary["errors"][0]
+
+    # The invalid plan never reached simulation/policy/selection/execution.
+    plans = await platform.store.query(
+        "plans", [("workflow_run_id", "==", summary["workflow_run_id"])]
+    )
+    assert plans == []
+    actions = await platform.store.query(
+        "actions", [("workflow_run_id", "==", summary["workflow_run_id"])]
+    )
+    assert actions == []
+
+    # And the incident is terminal, not a zombie PLANNING (bug A pattern).
+    incident = await platform.store.get("incidents", "inc_conv00000001")
+    assert incident is not None
+    assert incident["status"] == "FAILED"

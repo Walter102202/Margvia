@@ -80,9 +80,10 @@ async def test_second_schema_failure_marks_run_failed_schema_with_zero_tools(
     assert run_doc is not None and run_doc["completed_at"] is not None
 
 
-async def test_failed_schema_run_leaves_incident_unexecuted(
+async def test_failed_schema_run_closes_incident_terminally(
     client: httpx.AsyncClient, platform: Platform, agent_app: FastAPI
 ) -> None:
+    """PRD 15.3 + 18: a FAILED_SCHEMA run must not leave a zombie PLANNING incident."""
     agent_app.state.model.inject_invalid_json("CommerceDirector", times=2)
     response = await client.post(
         "/internal/agent-runs", json=signal_trigger_payload(), headers=AUTH
@@ -91,8 +92,10 @@ async def test_failed_schema_run_leaves_incident_unexecuted(
     assert summary["status"] == "FAILED_SCHEMA"
     incident = await platform.store.get("incidents", "inc_conv00000001")
     assert incident is not None
-    # The incident never reached EXECUTING/MONITORING.
-    assert incident["status"] == "PLANNING"
+    # The incident never reached EXECUTING/MONITORING and is terminal — no run
+    # will ever advance it again, so PLANNING would be an eternal open incident.
+    assert incident["status"] == "FAILED"
+    assert summary["workflow_run_id"] in incident["workflow_run_ids"]
 
 
 def test_schema_violation_error_message_names_the_culprit_field() -> None:

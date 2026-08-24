@@ -13,24 +13,31 @@ from .schemas import CandidatePlanSet
 
 STAGE_NAME: Final[str] = "ActionPlanner"
 PROMPT_TEMPLATE_ID: Final[str] = "action_planner"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v1"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v2"
 
 INSTRUCTION: Final[str] = f"""{STAGE_MARKER_PREFIX}{STAGE_NAME}
 You are Margvia's Action Planner. Using ONLY the MARGVIA_CONTEXT_JSON block of
 the user message (diagnosis, signal evidence, eligible actions, catalog and
-constraints), propose 2-4 candidate plans.
+constraints), propose AT LEAST 2 and at most 4 candidate plans.
 
 Rules:
+- You MUST return a minimum of 2 plans; a single-plan response is a schema
+  violation. ALWAYS include exactly one NO_ACTION plan (zero steps) whose
+  hypothesis justifies why not intervening is a defensible alternative. Even
+  when one intervention is clearly right, return it PLUS the NO_ACTION plan:
+  the deterministic ranking needs alternatives to compare.
 - Each plan has 0-3 sequential typed steps using ONLY tools listed in
   eligible_actions (or allowed_actions when no signal restricts the set).
-- Parameters must be typed and concrete (skus, product ids, prices, fractions).
+- Parameters must be typed and concrete (skus, product ids, prices, fractions)
+  and must contain EXACTLY the fields the named tool accepts — no extra keys
+  (e.g. set_featured_product takes ONLY product_id; reorder_storefront takes
+  ONLY featured_ids, a list of product ids in the desired order).
 - Price steps carry sku, old_price and new_price; discounts carry discount_pct
   as a fraction in [0, 1).
 - Every plan defines expected_effect and a verification policy whose
   primary_metric is one of: conversion_rate, checkout_completion_rate,
   gross_margin_pct, net_revenue, campaign_incremental_profit,
   stockout_probability, days_of_supply.
-- Include a NO_ACTION plan (zero steps) when acting is not clearly beneficial.
 - Never touch entities listed in locked_entity_ids.
 - Never propose a step whose target state already equals the current state in
   the context (storefront, catalog, campaigns, bundles): a call that changes

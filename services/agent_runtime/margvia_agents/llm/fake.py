@@ -67,6 +67,7 @@ DEFAULT_MIN_CONFIDENCE: Final[float] = 0.60
 
 # Single source of truth lives next to the compiler prompt (v2 lists it verbatim).
 from ..agents.objective_compiler import COMPILER_ALLOWED_ACTIONS  # noqa: E402
+from ..agents.schemas import POLICY_ONLY_PARAMETER_KEYS  # noqa: E402
 
 
 def _request_char_count(llm_request: LlmRequest) -> int:
@@ -136,6 +137,10 @@ class FakeGeminiLlm(BaseLlm):
     model: str = FAKE_MODEL_NAME
     #: Test-only hook: stage name -> how many upcoming responses are invalid JSON.
     invalid_json_counts: dict[str, int] = Field(default_factory=dict)
+    #: Test-only hook: stage name -> raw response texts served FIFO before the
+    #: deterministic generator (exercises semantically invalid but well-formed
+    #: JSON, e.g. gateway-rejected step parameters).
+    queued_response_texts: dict[str, list[str]] = Field(default_factory=dict)
     #: Observability for tests: every routed request as (stage, context, repair?).
     seen_requests: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -143,6 +148,10 @@ class FakeGeminiLlm(BaseLlm):
     def inject_invalid_json(self, stage: str, times: int = 1) -> None:
         """Make the next ``times`` responses for ``stage`` syntactically invalid JSON."""
         self.invalid_json_counts[stage] = self.invalid_json_counts.get(stage, 0) + times
+
+    def inject_response_text(self, stage: str, text: str) -> None:
+        """Queue ``text`` verbatim as the next response for ``stage`` (test-only)."""
+        self.queued_response_texts.setdefault(stage, []).append(text)
 
     async def generate_content_async(
         self, llm_request: LlmRequest, stream: bool = False
@@ -158,6 +167,8 @@ class FakeGeminiLlm(BaseLlm):
         if self.invalid_json_counts.get(stage, 0) > 0:
             self.invalid_json_counts[stage] -= 1
             text = "{ this is deliberately not valid JSON"
+        elif self.queued_response_texts.get(stage):
+            text = self.queued_response_texts[stage].pop(0)
         else:
             payload = generate_stage_output(stage, context)
             text = json.dumps(payload, sort_keys=True)
@@ -483,14 +494,6 @@ def _storefront(context: dict[str, Any]) -> dict[str, Any]:
     return dict(context.get("storefront") or {})
 
 
-#: Proposal-only parameter keys per tool, mirrored from the runner's
-#: ``POLICY_ONLY_PRICE_KEYS``: they exist for the deterministic policy gate and
-#: are stripped before execution, so a ledger record never carries them.
-_POLICY_ONLY_PARAMETER_KEYS: Final[dict[str, frozenset[str]]] = {
-    "update_product_price": frozenset({"old_price", "price_pct_change"}),
-}
-
-
 def _step_fingerprint(tool: Any, parameters: Any) -> str:
     """Identity of one tool call.
 
@@ -501,7 +504,7 @@ def _step_fingerprint(tool: Any, parameters: Any) -> str:
     runner strips before execution, so keeping it would make the proposal's
     fingerprint unmatchable against the rolled-back ledger record (PRD 9.5).
     """
-    policy_only = _POLICY_ONLY_PARAMETER_KEYS.get(str(tool), frozenset())
+    policy_only = POLICY_ONLY_PARAMETER_KEYS.get(str(tool), frozenset())
     if isinstance(parameters, Mapping):
         parameters = {
             key: value
