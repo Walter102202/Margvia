@@ -22,9 +22,23 @@ logger = logging.getLogger(__name__)
 EVENTS_PUSH_PATH = "/internal/events/push"
 AGENT_RUNS_PUSH_PATH = "/internal/agent-runs/push"
 
+#: How long a push delivery may take before the local bus gives up. On GCP the
+#: same wait is the ``business-signals`` push subscription's
+#: ``ack_deadline_seconds`` (infra/terraform/pubsub.tf), itself anchored to the
+#: agent_runtime Cloud Run request timeout (infra/terraform/run.tf,
+#: ``timeout = "300s"``) — the longest a healthy handler may take. The three
+#: numbers must stay equal; ``test_local_bus.py`` reads both Terraform files and
+#: fails if they drift.
+#:
+#: httpx defaults to 5s, below even the under-30s *target* for a bounded agent
+#: run (PRD section 26, Performance). With a real model backend that made every
+#: business-signals delivery abort client-side and log a failure while the
+#: handler was in fact still running to completion.
+DELIVERY_TIMEOUT_SECONDS = 300.0
+
 
 def _default_client_factory() -> httpx.AsyncClient:
-    return httpx.AsyncClient()
+    return httpx.AsyncClient(timeout=DELIVERY_TIMEOUT_SECONDS)
 
 
 class LocalEventBus:
