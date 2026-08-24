@@ -400,8 +400,12 @@ async def test_replanned_incident_narrates_the_latest_selected_plan(platform):
     assert story["decision"]["why_selected"] == (
         "A stronger price increase should protect the remaining stock."
     )
+    # 22% is an improvement but the goal caps stockout risk at 10%, so the
+    # projection says so rather than leaving the merchant to compare the two
+    # numbers themselves.
     assert story["decision"]["expected_effect"] == (
         "Reduce stockout risk to 22%; keep gross margin at 40%"
+        " This does not bring stockout risk within the goal's 10% limit."
     )
     summaries = [
         alternative["summary"]
@@ -1107,3 +1111,41 @@ async def test_campaign_loss_uses_standard_negative_currency(platform):
 
     assert story is not None
     assert "Incremental profit is -$119.62" in story["business_impact"]
+
+
+# --- the projection contradicts the planner's prose when it has to -------------------------------
+
+
+def test_projection_says_when_the_action_leaves_a_constraint_unmet():
+    """``why_selected`` is model prose; the simulation gets the last word.
+
+    A real run rendered "reducing stockout probability below the 0.1
+    constraint" — the planner's own hypothesis — two lines above a projected
+    59%. The gate was never fooled (it reads the simulated number), but the
+    merchant was reading a panel that contradicted itself.
+    """
+    plan = {"simulation": {"stockout_probability": 0.59}}
+    goal = {"risk_constraints": {"maximum_stockout_probability_after_action": 0.1}}
+    assert _service()._unmet_constraint_note(plan, goal) == (
+        "This does not bring stockout risk within the goal's 10% limit."
+    )
+
+
+def test_projection_stays_quiet_when_the_action_meets_the_constraint():
+    plan = {"simulation": {"stockout_probability": 0.04}}
+    goal = {"risk_constraints": {"maximum_stockout_probability_after_action": 0.1}}
+    assert _service()._unmet_constraint_note(plan, goal) is None
+
+
+def test_projection_says_when_the_action_breaks_the_margin_floor():
+    """Fires alone, so it must read as a whole sentence on its own."""
+    plan = {"simulation": {"expected_gross_margin_pct": 0.28}}
+    goal = {"hard_constraints": {"minimum_gross_margin_pct": 0.32}}
+    assert _service()._unmet_constraint_note(plan, goal) == (
+        "Projected gross margin stays under the goal's 32% floor."
+    )
+
+
+def test_projection_has_nothing_to_check_without_a_goal():
+    plan = {"simulation": {"stockout_probability": 0.99}}
+    assert _service()._unmet_constraint_note(plan, None) is None

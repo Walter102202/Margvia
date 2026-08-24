@@ -484,7 +484,58 @@ def _action_narratives(
     return narratives
 
 
-def _expected_effect(selected_plan: dict) -> str | None:
+def _unmet_constraint_note(selected_plan: dict, goal: dict | None) -> str | None:
+    """Say plainly when the action does NOT bring a bounded metric inside its limit.
+
+    ``why_selected`` is the planner's own ``hypothesis`` — model prose, shown to
+    the merchant beside deterministic projections but never checked against
+    them. A real run rendered "reducing stockout probability below the 0.1
+    constraint" two lines above "projected stockout risk: 59%". Nothing unsafe
+    followed, because the gate reads the simulated number and not the claim, but
+    the panel contradicted itself in front of the merchant.
+
+    The prose stays — it is the agent's reasoning and worth reading. What
+    changes is that the simulation gets the last word: wherever it projects a
+    metric the goal bounds and the projection lands outside that bound, the
+    decision says so in its own sentence.
+    """
+    if not goal:
+        return None
+    simulation = _mapping(selected_plan.get("simulation"))
+    notes: list[str] = []
+
+    stockout = _number(simulation.get("stockout_probability"))
+    stockout_limit = _number(
+        _mapping(goal.get("risk_constraints")).get("maximum_stockout_probability_after_action")
+    )
+    if stockout is not None and stockout_limit is not None and stockout > stockout_limit:
+        notes.append(
+            f"This does not bring stockout risk within the goal's "
+            f"{_percent(stockout_limit)} limit."
+        )
+
+    margin = _number(simulation.get("expected_gross_margin_pct"))
+    margin_floor = _number(
+        _mapping(goal.get("hard_constraints")).get("minimum_gross_margin_pct")
+    )
+    if margin is not None and margin_floor is not None and margin < margin_floor:
+        notes.append(
+            f"Projected gross margin stays under the goal's {_percent(margin_floor)} floor."
+        )
+
+    # Each note is a whole sentence: either can fire alone, so neither may
+    # depend on the other for its capitalisation or its full stop.
+    return " ".join(notes) if notes else None
+
+
+def _with_unmet_constraints(effect: str | None, selected_plan: dict, goal: dict | None) -> str | None:
+    note = _unmet_constraint_note(selected_plan, goal)
+    if note is None:
+        return effect
+    return f"{effect} {note}" if effect else note
+
+
+def _expected_effect(selected_plan: dict, goal: dict | None = None) -> str | None:
     simulation = _mapping(selected_plan.get("simulation"))
     parts: list[str] = []
     revenue = _number(simulation.get("expected_incremental_revenue"))
@@ -499,11 +550,12 @@ def _expected_effect(selected_plan: dict) -> str | None:
         parts.append(f"projected stockout risk: {_percent(stockout)}")
     if spend is not None and spend > 0:
         parts.append(f"expected marketing spend: {_money(spend)}")
-    return "; ".join(parts) + "." if parts else None
+    effect = "; ".join(parts) + "." if parts else None
+    return _with_unmet_constraints(effect, selected_plan, goal)
 
 
 def _enrich_decision_story(
-    story: dict[str, Any], trace: dict, catalog: EntityCatalog
+    story: dict[str, Any], trace: dict, catalog: EntityCatalog, goal: dict | None = None
 ) -> dict[str, Any]:
     selected_plan = _selected_plan(trace)
     steps = list(selected_plan.get("steps") or [])
@@ -518,7 +570,7 @@ def _enrich_decision_story(
             "before_value": None,
             "after_value": None,
             "duration": None,
-            "expected_effect": _expected_effect(selected_plan),
+            "expected_effect": _expected_effect(selected_plan, goal),
             "why_selected": _business_text(selected_plan.get("hypothesis"), catalog),
             "goal_constraints_protected": [relevance.get("objective_or_constraint")]
             if relevance.get("objective_or_constraint")
@@ -693,7 +745,9 @@ def _project_inventory_story(
             "before_value": price_parameters.get("old_price"),
             "after_value": price_parameters.get("new_price"),
             "duration": None,
-            "expected_effect": "; ".join(expected_effect_parts) or None,
+            "expected_effect": _with_unmet_constraints(
+                "; ".join(expected_effect_parts) or None, selected_plan, goal
+            ),
             "why_selected": _business_text(selected_plan.get("hypothesis"), catalog),
             "goal_constraints_protected": [relevance.get("objective_or_constraint")]
             if relevance.get("objective_or_constraint")
@@ -947,7 +1001,7 @@ def _project_business_story_from_trace(
             "supporting_metrics": [],
             "technical_evidence": trace,
         }
-    story = _enrich_decision_story(story, trace, catalog)
+    story = _enrich_decision_story(story, trace, catalog, goal)
     story["supporting_metrics"] = [
         metric for metric in story["supporting_metrics"] if metric is not None
     ]
