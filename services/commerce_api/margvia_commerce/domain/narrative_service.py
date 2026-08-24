@@ -644,13 +644,21 @@ def _verification_outcome(trace: dict) -> tuple[str | None, str | None]:
         elif outcome == "INCONCLUSIVE":
             result += " Margvia extended the observation window for more evidence."
         return result, None
-    scheduled_for = _business_moment(verification, "scheduled_for")
-    if scheduled_for and not outcome:
-        moment = _format_moment(scheduled_for)
-        if moment is not None:
-            return None, f"Results will be evaluated {moment}."
+    # ``due_at`` is when the verdict lands; ``scheduled_for`` is when the
+    # verification was CREATED, so it can never answer "when will you know?"
+    # — reading it here promised the merchant an answer at the very instant
+    # the action was taken. Documents written before the due stamp existed
+    # fall back to the untimed sentence rather than to that wrong one.
+    moment = _format_moment(_business_moment(verification, "due_at"))
+    if moment is None:
         return None, "Results will be evaluated after the observation window closes."
-    return None, None
+    sentence = f"Results will be evaluated {moment}."
+    if verification.get("window_shortened"):
+        sentence += (
+            " Margvia shortened the check so the answer arrives before your goal's"
+            " deadline, rather than after it."
+        )
+    return None, sentence
 
 
 def _alternatives(

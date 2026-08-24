@@ -32,7 +32,7 @@ import logging
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -79,7 +79,7 @@ from .context import (
 )
 from .graph import SchemaViolationError, StageError, StageInvoker
 from .recorder import RunRecorder
-from .verifier import read_metric, window_seconds
+from .verifier import horizon_bounded_window, read_metric, window_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -699,7 +699,19 @@ class BoundedRunEngine:
             horizon_days=ctx.horizon_days_remaining,
             seed=seed,
         )
-        delay = window_seconds(policy.window_type, policy.window_value)
+        # The plan names the window it wants; the goal's own deadline decides
+        # how much of it is actually observable (PRD 9.5 leaves the window
+        # unbounded above, so a mid-week action may ask to be measured after the
+        # week it serves has ended — and the rollback branch hangs off this
+        # same timer). Bounded on the BUSINESS clock, the timeline the horizon
+        # lives on and the one the task queue's time_scale division reaches.
+        business_scheduled_for = await business_now(self._store, ctx.goal.store_id, now)
+        requested_delay = window_seconds(policy.window_type, policy.window_value)
+        delay = horizon_bounded_window(
+            requested_delay,
+            horizon_end=ctx.goal.horizon.end_at,
+            business_now=business_scheduled_for,
+        )
         action_ids = list(execution.get("action_ids") or [])
         verification_id = new_id("ver")
         trace_id, span_id = current_trace_ids()
@@ -723,6 +735,8 @@ class BoundedRunEngine:
             baseline_value=baseline,
             window_type=policy.window_type,
             window_value=policy.window_value,
+            effective_window_seconds=delay,
+            window_shortened=delay < requested_delay,
             scheduled_for=now,
             trace_id=trace_id,
             span_id=span_id,
@@ -734,11 +748,17 @@ class BoundedRunEngine:
                 **verification.model_dump(mode="json"),
                 "entity_ids": entity_ids,
                 "action_ids": action_ids,
-                # DISPLAY stamp (PRD 22.3): the merchant sees the verification
-                # scheduled at the business instant; ``scheduled_for`` and the
-                # window math stay on the real clock (deterministic).
-                "business_scheduled_for": (
-                    await business_now(self._store, ctx.goal.store_id, self._clock.now())
+                # DISPLAY stamps (PRD 22.3): the merchant sees the verification
+                # on the business timeline; ``scheduled_for`` and the metric
+                # reads stay on the real clock (deterministic).
+                "business_scheduled_for": business_scheduled_for.isoformat(),
+                # When the verdict is actually due. ``scheduled_for`` records
+                # when the verification was CREATED, so it can never answer the
+                # merchant's question ("when will you know?"); the delay divides
+                # by time_scale on the way to real seconds but advances business
+                # time by exactly ``delay``, so this stamp holds at any speed.
+                "business_due_at": (
+                    business_scheduled_for + timedelta(seconds=delay)
                 ).isoformat(),
             },
         )
@@ -990,8 +1010,6 @@ class BoundedRunEngine:
         if not output.supported or output.contract is None:
             return {"error": "UNSUPPORTED_GOAL", "explanation": output.explanation}
         compiled = output.contract
-        from datetime import timedelta
-
         draft = {
             "goal_id": new_id("goal"),
             "store_id": store_id,

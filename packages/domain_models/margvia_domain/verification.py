@@ -50,6 +50,15 @@ class VerificationRun(DomainModel):
     observed_value: float | None = None
     window_type: WindowType = "hours"
     window_value: float = Field(default=6.0, gt=0)
+    #: What code actually scheduled, in business seconds. The two window fields
+    #: above record the observation window the PLAN asked for; this one records
+    #: the window the goal horizon left available, which is never longer
+    #: (PRD 9.5 requires "an appropriate observation window" but bounds it only
+    #: from below, so a plan may ask to be measured after its own deadline).
+    effective_window_seconds: float | None = None
+    #: True when the two differ, so the merchant-facing story can say so
+    #: without re-deriving the window arithmetic in another service.
+    window_shortened: bool = False
     scheduled_for: datetime | None = None
     evaluated_at: datetime | None = None
     outcome: VerificationOutcome | None = None

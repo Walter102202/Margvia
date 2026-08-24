@@ -260,7 +260,11 @@ async def _seed_inventory_story(platform, *, status: str = "RESOLVED") -> dict:
             "observed_value": 0.35 if status == "RESOLVED" else None,
             "window_type": "hours",
             "window_value": 6,
+            "effective_window_seconds": 6 * 3600,
+            "window_shortened": False,
             "scheduled_for": "2026-08-25T16:00:00+00:00",
+            # Six hours after it was scheduled: when the answer is actually due.
+            "due_at": "2026-08-25T22:00:00+00:00",
             "evaluated_at": (
                 "2026-08-25T16:04:00+00:00" if status == "RESOLVED" else None
             ),
@@ -477,7 +481,39 @@ async def test_pending_verification_names_the_next_check(platform):
     assert story is not None
     assert story["status"] == "Measuring results"
     assert story["outcome"] is None
-    assert story["next_check"] == "Results will be evaluated Aug 25 at 4:00 PM."
+    # The moment the answer is DUE (16:00 + a 6-hour window), not the 16:00 the
+    # verification was created at — that one is already in the past when the
+    # merchant reads this and answers a question nobody asked.
+    assert story["next_check"] == "Results will be evaluated Aug 25 at 10:00 PM."
+
+
+async def test_a_shortened_window_says_so(platform):
+    goal = await _seed_inventory_story(platform, status="MONITORING")
+    await platform.store.patch(
+        "verifications", "ver_story", {"window_shortened": True}
+    )
+
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+
+    assert story is not None
+    assert story["next_check"] == (
+        "Results will be evaluated Aug 25 at 10:00 PM. Margvia shortened the check "
+        "so the answer arrives before your goal's deadline, rather than after it."
+    )
+
+
+async def test_a_verification_with_no_due_stamp_stays_vague_rather_than_wrong(platform):
+    # Documents written before the due stamp existed: say nothing about timing
+    # instead of naming the creation moment, which was never the answer.
+    goal = await _seed_inventory_story(platform, status="MONITORING")
+    await platform.store.patch("verifications", "ver_story", {"due_at": None})
+
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+
+    assert story is not None
+    assert story["next_check"] == (
+        "Results will be evaluated after the observation window closes."
+    )
 
 
 async def test_prose_moments_prefer_business_time(platform):
@@ -485,7 +521,7 @@ async def test_prose_moments_prefer_business_time(platform):
     await platform.store.patch(
         "verifications",
         "ver_story",
-        {"business_scheduled_for": "2026-08-26T09:00:00+00:00"},
+        {"business_due_at": "2026-08-26T09:00:00+00:00"},
     )
     await platform.store.patch(
         "actions",

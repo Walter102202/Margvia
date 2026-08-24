@@ -26,6 +26,7 @@ does not join the originating trace; it links back through ``goal_id``,
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from margvia_domain import (
@@ -74,6 +75,11 @@ SECONDS_PER_DAY: Final[float] = 86400.0
 SECONDS_PER_SESSION: Final[float] = 60.0
 SECONDS_PER_ORDER: Final[float] = 300.0
 
+#: Shortest observation window the horizon bound may impose (one business hour).
+#: Below this a window stops being a measurement, so it is the floor even when
+#: the goal horizon has less than an hour left — or has already closed.
+MINIMUM_WINDOW_SECONDS: Final[float] = SECONDS_PER_HOUR
+
 #: HARMFUL tolerance: worse than baseline by >5% relative (floor 0.01 absolute).
 HARM_RELATIVE_TOLERANCE: Final[float] = 0.05
 HARM_ABSOLUTE_FLOOR: Final[float] = 0.01
@@ -88,6 +94,46 @@ def window_seconds(window_type: str, window_value: float) -> float:
         "orders": SECONDS_PER_ORDER,
     }.get(window_type, SECONDS_PER_HOUR)
     return max(0.0, float(window_value)) * scale
+
+
+def horizon_bounded_window(
+    requested_seconds: float,
+    *,
+    horizon_end: datetime | None,
+    business_now: datetime,
+) -> float:
+    """Shrink an observation window so its verdict lands while the goal is live.
+
+    The planner names the window it wants and the schema bounds it only from
+    below (``window_value: float = Field(gt=0)``), so nothing stops a plan from
+    asking to be measured a full week after an action taken mid-week. That
+    verdict arrives after the deadline it was meant to serve: the incident never
+    leaves ``MONITORING``, and — because the ``HARMFUL`` rollback branch hangs
+    off this very timer — a damaging change is never reversed either. The LLM
+    proposes the window; code decides when it can actually be observed.
+
+    Windows are BUSINESS seconds (the task queue divides by
+    ``MARGVIA_TIME_SCALE`` to reach real seconds), so the remaining horizon is
+    measured against the business clock too. Measuring it against the real clock
+    would defeat the bound during a Scenario Lab run: a compressed week ends
+    seven virtual days but only minutes of real time after it started, so the
+    real-clock remainder still reads as most of a week at the moment the week
+    is already over.
+
+    In the final moments of a horizon the floor wins over the bound: a window
+    of seconds observes nothing and would only produce ``INCONCLUSIVE``, so the
+    verdict may land just past the deadline. A slightly late verdict closes the
+    loop; a window of zero never does.
+    """
+    if horizon_end is None:
+        return requested_seconds
+    end, reference = horizon_end, business_now
+    if end.tzinfo is None and reference.tzinfo is not None:
+        reference = reference.replace(tzinfo=None)
+    elif end.tzinfo is not None and reference.tzinfo is None:
+        end = end.replace(tzinfo=None)
+    remaining = (end - reference).total_seconds()
+    return max(MINIMUM_WINDOW_SECONDS, min(requested_seconds, remaining))
 
 
 def read_metric(
@@ -325,9 +371,10 @@ class VerificationEngine:
                 # on the virtual timeline; ``evaluated_at`` stays on the real
                 # clock (the metric read above is deterministic and must not
                 # depend on the interpolated virtual clock).
-                business_evaluated_at = (
-                    await business_now(self._store, store_id, self._clock.now())
-                ).isoformat()
+                business_evaluated = await business_now(
+                    self._store, store_id, self._clock.now()
+                )
+                business_evaluated_at = business_evaluated.isoformat()
                 await self._store.patch(
                     VERIFICATIONS,
                     verification_id,
@@ -352,7 +399,8 @@ class VerificationEngine:
                     entity_ids=entity_ids,
                     already_extended=verification.extension_count >= 1,
                     recorder=recorder,
-                    business_now_iso=business_evaluated_at,
+                    goal=goal,
+                    business_now_at=business_evaluated,
                 )
                 status = outcome.value
                 logger.info("verification.completed")
@@ -429,7 +477,8 @@ class VerificationEngine:
         entity_ids: list[str],
         already_extended: bool,
         recorder: RunRecorder,
-        business_now_iso: str | None = None,
+        goal: GoalContract | None = None,
+        business_now_at: datetime | None = None,
     ) -> None:
         incident_doc = await self._store.get(INCIDENTS, verification.incident_id)
         incident = parse_model(Incident, incident_doc) if incident_doc else None
@@ -443,8 +492,8 @@ class VerificationEngine:
                 await self._patch_incident(
                     incident,
                     extra=(
-                        {"business_resolved_at": business_now_iso}
-                        if business_now_iso is not None
+                        {"business_resolved_at": business_now_at.isoformat()}
+                        if business_now_at is not None
                         else None
                     ),
                 )
@@ -452,11 +501,42 @@ class VerificationEngine:
 
         if outcome is VerificationOutcome.INCONCLUSIVE:
             if not already_extended:
-                delay = window_seconds(verification.window_type, verification.window_value)
+                requested = window_seconds(
+                    verification.window_type, verification.window_value
+                )
+                # The extension is bounded by the same horizon as the original
+                # window (PRD 9.5 allows exactly one): re-running the full
+                # window unbounded would push a verdict that was already too
+                # late another whole window past the deadline.
+                delay = (
+                    horizon_bounded_window(
+                        requested,
+                        horizon_end=goal.horizon.end_at if goal else None,
+                        business_now=business_now_at,
+                    )
+                    if business_now_at is not None
+                    else requested
+                )
                 # Keep the INCONCLUSIVE outcome on record; the extension flag
                 # documents the single allowed window extension (PRD 9.5).
                 await self._store.patch(
-                    VERIFICATIONS, verification_id, {"extension_count": 1, "extended": True}
+                    VERIFICATIONS,
+                    verification_id,
+                    {
+                        "extension_count": 1,
+                        "extended": True,
+                        "effective_window_seconds": delay,
+                        "window_shortened": delay < requested,
+                        **(
+                            {
+                                "business_due_at": (
+                                    business_now_at + timedelta(seconds=delay)
+                                ).isoformat()
+                            }
+                            if business_now_at is not None
+                            else {}
+                        ),
+                    },
                 )
                 await self._run_engine.enqueue_verification_task(
                     verification_id,
