@@ -1,4 +1,4 @@
-"""Parameter model validation for all 12 tools."""
+"""Parameter model validation for every registered tool."""
 
 import pytest
 from margvia_domain.enums import TOOL_NAMES
@@ -17,9 +17,9 @@ from margvia_tools.params import (
 from pydantic import ValidationError
 
 
-def test_param_models_cover_all_twelve_tools():
+def test_param_models_cover_every_registered_tool():
     assert set(PARAM_MODELS) == set(TOOL_NAMES)
-    assert len(PARAM_MODELS) == 12
+    assert len(PARAM_MODELS) == 13
 
 
 def test_extra_fields_rejected():

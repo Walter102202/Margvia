@@ -8,6 +8,8 @@ Same seed ⇒ same probability, always.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 
 __all__ = ["stockout_probability"]
@@ -20,6 +22,7 @@ def stockout_probability(
     *,
     seed: int,
     draws: int = 500,
+    inbound: Sequence[tuple[int, int]] | None = None,
 ) -> float:
     """Probability of stocking out before the goal horizon ends (PRD §11).
 
@@ -29,6 +32,14 @@ def stockout_probability(
     run counts as a stockout when cumulative demand exceeds
     ``available − safety_stock`` on any day — the same strict-``>`` threshold
     used by :func:`margvia_forecasting.forecast.projected_stockout_date`.
+
+    ``inbound`` optionally credits confirmed replenishment as
+    ``(day_offset, quantity)`` pairs, mirroring
+    :func:`margvia_forecasting.forecast.projected_stockout_date`: a lot is
+    added to the supply threshold from its arrival day onward (stock arriving
+    on a day is sellable that day), an offset at or before day 0 is credited
+    immediately, and an offset past the horizon never helps. Passing ``None``
+    or an empty sequence reproduces the no-inbound result bit for bit.
 
     Returns stockout runs ÷ total runs as a float in ``[0.0, 1.0]``. An empty
     horizon yields ``0.0`` (no day on which to stock out).
@@ -53,6 +64,13 @@ def stockout_probability(
     # Shape (draws, horizon_days): each row is one simulated demand path.
     demand_paths = rng.poisson(lam=lam, size=(draws, lam.size))
     cumulative = demand_paths.cumsum(axis=1)
-    threshold = available - safety_stock
+    # Per-day supply threshold: base stock plus every inbound lot already arrived.
+    threshold = np.full(lam.size, float(available - safety_stock))
+    for day_offset, quantity in inbound or ():
+        if quantity <= 0:
+            continue
+        arrival = max(0, int(day_offset))
+        if arrival < lam.size:
+            threshold[arrival:] += float(quantity)
     stockout_runs = (cumulative > threshold).any(axis=1)
     return float(stockout_runs.sum()) / draws

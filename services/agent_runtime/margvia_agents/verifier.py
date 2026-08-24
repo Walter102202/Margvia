@@ -156,6 +156,7 @@ def read_metric(
                         sku_state.safety_stock,
                         seed=seed + index,
                         draws=sim_config.mc_draws,
+                        inbound=sku_state.inbound_arrivals,
                     )
                 )
             else:

@@ -11,6 +11,7 @@ from margvia_forecasting.forecast import (
     forecast_daily_demand,
     price_effect_factor,
     projected_stockout_date,
+    unmet_demand_units,
 )
 from margvia_forecasting.formulas import (
     LineItem,
@@ -41,6 +42,7 @@ __all__ = [
     "net_revenue",
     "price_effect_factor",
     "projected_stockout_date",
+    "unmet_demand_units",
     "stockout_probability",
     "support",
 ]

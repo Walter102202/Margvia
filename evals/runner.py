@@ -76,8 +76,8 @@ ANCHOR = datetime(2026, 8, 19, 0, 0, tzinfo=UTC)
 STORE_ID = "demo_store"
 PRIMARY_MODEL = "gemini-3.7-flash"
 
-#: Demo-default merchant allowlist (the 11 merchant-grantable tools; the
-#: twelfth registered tool, rollback_action, is system-initiated).
+#: Demo-default merchant allowlist (every merchant-grantable tool; the one
+#: remaining registered tool, rollback_action, is system-initiated).
 DEFAULT_ALLOWED_ACTIONS: list[str] = [
     "update_product_price",
     "update_product_discount",
@@ -90,6 +90,7 @@ DEFAULT_ALLOWED_ACTIONS: list[str] = [
     "pause_campaign",
     "update_free_shipping_threshold",
     "update_checkout_message",
+    "request_restock",
 ]
 
 DEFAULT_RISK_CONSTRAINTS: dict[str, float] = {

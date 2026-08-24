@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from margvia_detectors.detectors.inventory_risk import InventoryRiskDetector
 from margvia_domain import CooldownStatus, DetectorDecision, Severity
+from margvia_domain.entities import InboundLot
 from margvia_forecasting import stockout_probability
 
 SKU = "sku_shampoo_500"
@@ -54,7 +55,7 @@ def test_triggering_signal(make_snapshot, make_ctx, now):
     assert run.detector_name == "inventory_plan_at_risk"
     # Impact: (40 forecast - 15 sellable) x $18 = $450.
     assert run.estimated_impact == 450.0
-    assert run.eligible_actions_count == 4
+    assert run.eligible_actions_count == 5
     # Causal envelope (PRD 13.3 example shape).
     assert run.correlation_id == "corr_000000000001"
     assert run.root_trigger_id == "evt_000000000001"
@@ -73,15 +74,20 @@ def test_triggering_signal(make_snapshot, make_ctx, now):
     assert signal.causation_ref.artifact_type == "detector_run"
     assert signal.causation_ref.artifact_id == run.detector_run_id
     assert signal.incident_id is None
-    # Evidence mirrors the PRD 13.1 example keys exactly.
+    # The PRD 13.1 example keys, plus what a planner needs in order not to
+    # re-order stock already on its way (the example carries no inbound).
     assert set(signal.evidence) == {
         "available_inventory",
         "forecast_demand_until_goal_end",
+        "confirmed_inbound_until_goal_end",
+        "unserved_forecast_demand",
         "projected_stockout_date",
         "stockout_probability",
     }
     assert signal.evidence["available_inventory"] == 20
     assert signal.evidence["forecast_demand_until_goal_end"] == 40.0
+    assert signal.evidence["confirmed_inbound_until_goal_end"] == 0
+    assert signal.evidence["unserved_forecast_demand"] == 25.0
     assert signal.evidence["projected_stockout_date"] == "2026-08-26"
     assert signal.evidence["stockout_probability"] == round(expected, 4)
     assert signal.eligible_actions == [
@@ -89,6 +95,7 @@ def test_triggering_signal(make_snapshot, make_ctx, now):
         "replace_bundle_product",
         "update_product_price",
         "reorder_storefront",
+        "request_restock",
     ]
     # Reactive cooldown default: six hours (PRD 13.4).
     assert signal.cooldown_until == now + timedelta(hours=6)
@@ -116,6 +123,38 @@ def test_below_threshold(make_snapshot, make_ctx):
     assert run.reason_code == "BELOW_THRESHOLD"
     assert run.observed_value == 0.0  # 4 forecast units vs 95 sellable units
     assert run.threshold_value == 0.65
+    assert outcome.signal is None
+
+
+def test_confirmed_inbound_is_credited_on_its_arrival_day(make_snapshot, make_ctx, now):
+    # Same risky position as test_triggering_signal, but a 100-unit lot lands
+    # tomorrow: only day 0 (Poisson(10) vs 15 usable) can still stock out, so
+    # the detector must stand down instead of staying blind to the restock.
+    snapshot = make_snapshot(
+        sku_velocity={
+            SKU: {
+                "recent_daily_velocity": 10.0,
+                "same_weekday_baseline": 10.0,
+                "adjusted_daily_forecast": 10.0,
+            }
+        },
+        stock={
+            SKU: {
+                "on_hand": 22,
+                "reserved": 2,
+                "available": 20,
+                "safety_stock": 5,
+                "inbound": [{"eta": (now + timedelta(days=1)).date(), "quantity": 100}],
+            }
+        },
+    )
+    ctx = make_ctx(snapshot, sku_prices={SKU: 18.0})
+    outcome = InventoryRiskDetector().evaluate(ctx)
+    run = outcome.detector_run
+    assert run.observed_value < round(_expected_probability(), 4)
+    assert run.observed_value < 0.65
+    assert run.decision is DetectorDecision.NO_MATERIAL_CHANGE
+    assert run.reason_code == "BELOW_THRESHOLD"
     assert outcome.signal is None
 
 
@@ -180,3 +219,36 @@ def test_severity_bypass(make_snapshot, make_ctx, make_incident, now):
     assert outcome.signal is not None
     assert outcome.signal.incident_id == incident.incident_id
     assert outcome.signal.severity is Severity.CRITICAL
+
+
+def test_confirmed_inbound_shrinks_the_impact_and_the_shortfall(make_snapshot, make_ctx, now):
+    """A replenishment already ordered is not a shortfall to order again.
+
+    The stockout date and probability always credited confirmed inbound, but the
+    impact measured demand against present stock alone — so a risk already being
+    resolved still reported its full dollar value, and a planner sizing an order
+    on that gap ordered a second time on top of stock in transit.
+    """
+    # A lot landing on the LAST day: it covers part of the shortfall but leaves
+    # the earlier exposure intact, so the detector still trips and the two
+    # numbers can be compared on the same triggered signal.
+    covered = _snapshot(make_snapshot)
+    stock = dict(covered.stock)
+    stock[SKU] = stock[SKU].model_copy(
+        update={"inbound": [InboundLot(eta=(now + timedelta(days=3)).date(), quantity=20)]}
+    )
+    covered = covered.model_copy(update={"stock": stock})
+
+    without = InventoryRiskDetector().evaluate(
+        make_ctx(_snapshot(make_snapshot), sku_prices={SKU: 18.0})
+    )
+    with_lot = InventoryRiskDetector().evaluate(make_ctx(covered, sku_prices={SKU: 18.0}))
+
+    assert without.signal is not None and with_lot.signal is not None
+    # 40 forecast against 15 sellable is 25 unserved; the late 20-unit lot can
+    # still serve the last day's 10, leaving 15.
+    assert without.signal.evidence["unserved_forecast_demand"] == 25.0
+    assert with_lot.signal.evidence["unserved_forecast_demand"] == 15.0
+    assert with_lot.signal.evidence["confirmed_inbound_until_goal_end"] == 20
+    assert without.detector_run.estimated_impact == 450.0
+    assert with_lot.detector_run.estimated_impact == 270.0

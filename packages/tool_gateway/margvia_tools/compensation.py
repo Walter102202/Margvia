@@ -17,7 +17,9 @@ Rollback payload shape (persisted on the ``actions`` ledger record)::
     }
 
 ``restore`` holds the fields to merge back, WITHOUT the store-managed
-``_version`` / ``_updated_at`` fields (the store re-stamps them on write).
+``_version`` / ``_updated_at`` fields (the store re-stamps them on write). A
+list field may instead carry a :data:`REMOVE_ITEMS` directive, which drops the
+elements the action appended and leaves everything else in the list alone.
 :func:`margvia_tools.tools.rollback_action.apply_restore_operations` applies it
 with ``patch``, so a payload only needs to name what the action changed and any
 field it omits keeps whatever value the document holds at rollback time. Dict
@@ -41,6 +43,15 @@ META_FIELDS: frozenset[str] = frozenset({"_version", "_updated_at"})
 #: rollbacks wait out the verification window), so a timestamp like
 #: ``paused_at`` must not freeze the payload-build instant.
 AT_ROLLBACK_TIME = "__at_rollback_time__"
+
+#: Restore directive for a list field: instead of replacing the list, drop ONE
+#: element per listed match (a match is a subset of the element's keys). The
+#: inverse of an append cannot be a snapshot of the list taken when the action
+#: ran — another actor may legitimately append to the same list before the
+#: rollback (a second restock of the same SKU), and restoring the old list would
+#: silently delete their entries too. Removing one occurrence per recorded item
+#: also keeps two identical appends distinguishable by count.
+REMOVE_ITEMS = "__remove_items__"
 
 ROLLBACK_KIND = "restore_state"
 

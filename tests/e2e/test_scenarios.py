@@ -558,6 +558,25 @@ def business_state(value):
     return value
 
 
+def nested_subset(expected, actual) -> bool:
+    """Whether every leaf of ``expected`` appears with the same value in ``actual``.
+
+    Mirrors how ``apply_restore_operations`` merges a restore payload: dict
+    values merge recursively, so a payload naming one key inside a nested
+    section must match only that key in the restored document.
+    """
+    if expected == "__at_rollback_time__":
+        return True  # sentinel stamped with the clock at rollback execution
+    if isinstance(expected, dict):
+        if not isinstance(actual, dict):
+            return False
+        return all(
+            key in actual and nested_subset(value, actual[key])
+            for key, value in expected.items()
+        )
+    return expected == actual
+
+
 def step_fingerprint(tool: str, parameters: dict) -> str:
     """Identity of one tool call: the tool plus its normalized parameters."""
     return f"{tool}:{json.dumps(parameters, sort_keys=True, default=str)}"
@@ -714,13 +733,25 @@ def test_weekly_rollback_reverses_a_real_change_and_the_replan_differs(
                 f"{target['action_id']} was rolled back but had changed nothing"
             )
 
-            # (b) the rollback restored that document's pre-action business state.
+            # (b) the rollback restored the fields the action changed to their
+            # pre-action values. Field-scoped on purpose (see
+            # margvia_tools.compensation): another incident may legitimately
+            # have changed OTHER fields of the same document in the meantime —
+            # e.g. a daily-review storefront reorder between a harmful
+            # set_featured_product and its rollback — and the rollback must
+            # not clobber those.
             restored = business_state(rollback["after_state"])
             assert restored, "the rollback names the documents it restored"
             reverted = business_state(rollback["before_state"])
             assert reverted != restored, "the rollback itself changed business state"
-            for key, after_doc in restored.items():
-                assert after_doc == target_before, (
+            operations = (target.get("rollback_payload") or {}).get("operations") or []
+            assert operations, f"{target['action_id']} carries restore operations"
+            for op in operations:
+                key = f"{op['collection']}/{op['doc_id']}"
+                assert key in restored, (
+                    f"rollback of {target['action_id']} did not touch {key}"
+                )
+                assert nested_subset(business_state(op["restore"]), restored[key]), (
                     f"rollback of {target['action_id']} did not restore {key} "
                     "to its pre-action business state"
                 )

@@ -1,4 +1,4 @@
-"""Typed parameter models for the 12 gateway tools (PRD section 17).
+"""Typed parameter models for the gateway tools (PRD section 17 plus request_restock).
 
 Every tool call arrives with a plain ``parameters`` dict; the gateway validates
 it against the tool's model below before touching any state. All models forbid
@@ -115,6 +115,18 @@ class UpdateCheckoutMessageParams(ToolParams):
     message: str = Field(min_length=1)
 
 
+class RequestRestockParams(ToolParams):
+    """Request an inventory replenishment: ``units`` arrive after ``lead_time_days``."""
+
+    sku: str = Field(min_length=1)
+    units: int = Field(gt=0, le=10_000)
+    #: Whole days. A fractional lead time had two different meanings: execution
+    #: added it to the business instant and truncated to a date (so the arrival
+    #: depended on the time of day), while the simulator rounded it up to the
+    #: next whole day. Suppliers quote lead time in days anyway.
+    lead_time_days: int = Field(gt=0, le=7)
+
+
 class RollbackActionParams(ToolParams):
     """Restore the captured before-state of a previously successful action."""
 
@@ -134,6 +146,7 @@ PARAM_MODELS: dict[ToolName, type[ToolParams]] = {
     "pause_campaign": PauseCampaignParams,
     "update_free_shipping_threshold": UpdateFreeShippingThresholdParams,
     "update_checkout_message": UpdateCheckoutMessageParams,
+    "request_restock": RequestRestockParams,
     "rollback_action": RollbackActionParams,
 }
-"""Tool name -> parameter model, covering all 12 PRD section 17 tools."""
+"""Tool name -> parameter model, covering every registered gateway tool."""

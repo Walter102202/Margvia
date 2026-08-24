@@ -12,6 +12,7 @@ FROZEN_NAMES = [
     "adjusted_forecast",
     "price_effect_factor",
     "projected_stockout_date",
+    "unmet_demand_units",
     "stockout_probability",
     "conversion_rate",
     "checkout_completion_rate",

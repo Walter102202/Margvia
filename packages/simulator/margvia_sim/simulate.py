@@ -145,5 +145,6 @@ def _max_stockout(state: SimState, *, seed: int, draws: int) -> tuple[float, dic
             sku_state.safety_stock,
             seed=seed + index,
             draws=draws,
+            inbound=sku_state.inbound_arrivals,
         )
     return (max(by_sku.values()) if by_sku else 0.0), by_sku

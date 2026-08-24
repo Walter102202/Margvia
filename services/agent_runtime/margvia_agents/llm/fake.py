@@ -656,11 +656,49 @@ def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B00
 
     if signal_type == "inventory_plan_at_risk":
         sku = _entity_sku(context)
-        threshold = float((signal.get("evidence") or {}).get("resolve_threshold") or 0.40)
+        evidence = signal.get("evidence") or {}
+        threshold = float(evidence.get("resolve_threshold") or 0.40)
         # The mitigation protects the REMAINING horizon: verify late enough that
         # the residual demand-at-risk is measurable against the resolve threshold
         # (stockout probability is always read over the remaining goal horizon).
         verification = _verification("stockout_probability", "decrease", threshold, "days", 4)
+        if sku and "request_restock" in eligible:
+            # Cover the evidenced shortfall plus half the horizon forecast as a
+            # safety-and-noise buffer (the evidence does not carry the safety
+            # stock, and Poisson demand needs headroom for the post-action
+            # stockout cap). A short lead time keeps the pre-arrival exposure
+            # window — which the Monte-Carlo still prices — small.
+            forecast = float(evidence.get("forecast_demand_until_goal_end") or 0.0)
+            available = float(evidence.get("available_inventory") or 0.0)
+            # Prefer the evidence's own shortfall: it nets off replenishment
+            # already in flight, where forecast-minus-stock re-orders what is
+            # already on its way. Fall back to that older derivation only when
+            # the key is absent — never to zero, which would silently under-order.
+            reported = evidence.get("unserved_forecast_demand")
+            shortfall = (
+                float(reported) if reported is not None else max(forecast - available, 0.0)
+            )
+            units = min(10_000, max(1, math.ceil(shortfall + 0.5 * forecast)))
+            plans.append(
+                _plan(
+                    "request-restock",
+                    f"Restocking {units} units of {sku} resolves the supply "
+                    "constraint itself: the confirmed inbound covers the "
+                    "forecast demand the current stock cannot serve.",
+                    [
+                        {
+                            "tool": "request_restock",
+                            "parameters": {
+                                "sku": sku,
+                                "units": units,
+                                "lead_time_days": 2,
+                            },
+                        }
+                    ],
+                    verification,
+                    {"stockout_probability": threshold},
+                )
+            )
         if sku and "update_product_price" in eligible:
             step = price_step(sku, min(0.05, max_price_pct))
             if step:

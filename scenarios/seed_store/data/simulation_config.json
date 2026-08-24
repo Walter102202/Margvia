@@ -11,6 +11,7 @@
   "confidence_by_family": {
     "bundling": 0.7,
     "checkout": 0.7,
+    "inventory": 0.8,
     "marketing": 0.6,
     "merchandising": 0.65,
     "no_action": 0.95,

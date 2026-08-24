@@ -15,7 +15,7 @@ STAGE_NAME: Final[str] = "ObjectiveCompiler"
 PROMPT_TEMPLATE_ID: Final[str] = "objective_compiler"
 PROMPT_TEMPLATE_VERSION: Final[str] = "v3"
 
-# The 11 actions a compiled goal may allow (PRD 10.2): every ToolName except
+# The 12 actions a compiled goal may allow (PRD 10.2): every ToolName except
 # rollback_action, which only the verifier path may invoke. Single source of
 # truth — the fake backend imports this list.
 # v3 retains the explicit units, bounds and defaults added in v2, and adds the

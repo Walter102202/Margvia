@@ -35,7 +35,7 @@ from typing import Any
 
 from margvia_platform.ports import Clock, DocumentStore
 
-from ..compensation import AT_ROLLBACK_TIME
+from ..compensation import AT_ROLLBACK_TIME, REMOVE_ITEMS
 from .common import doc_version
 
 _RESTORE_EVENT_TYPES: dict[str, str] = {
@@ -79,13 +79,37 @@ def _stamp_rollback_time(value: Any, now_iso: str) -> Any:
     return value
 
 
+def _remove_items(current: Any, matches: Any) -> Any:
+    """Drop ONE element of ``current`` per entry in ``matches`` (subset match).
+
+    The inverse of appending to a list. Removing one occurrence per recorded
+    item — rather than every match — keeps two identical appends distinguishable
+    by count, so rolling back one of them leaves the other in place.
+    """
+    if not isinstance(current, list) or not isinstance(matches, list):
+        return current
+    remaining = list(current)
+    for match in matches:
+        for index, item in enumerate(remaining):
+            if isinstance(item, dict) and isinstance(match, dict) and all(
+                item.get(key) == value for key, value in match.items()
+            ):
+                del remaining[index]
+                break
+    return remaining
+
+
 def _merge_restore(current: Any, restore: Any) -> Any:
     """Merge one restore value over the document's current value.
 
     Dicts merge recursively (keys the payload omits keep their current value —
     the field-scoped contract, applied to nested sections like ``storefront``);
-    any other value replaces the current one outright.
+    a :data:`REMOVE_ITEMS` directive drops the elements an action appended to a
+    list, leaving anything appended since the action alone; any other value
+    replaces the current one outright.
     """
+    if isinstance(restore, dict) and REMOVE_ITEMS in restore:
+        return _remove_items(current, restore[REMOVE_ITEMS])
     if isinstance(restore, dict) and isinstance(current, dict):
         merged = dict(current)
         for key, value in restore.items():

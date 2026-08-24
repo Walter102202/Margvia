@@ -101,3 +101,33 @@ def projected_stockout_date(
         if cumulative_demand > supply - safety_stock:
             return day
     return None
+
+
+def unmet_demand_units(
+    daily_forecasts: list[tuple[date, float]],
+    available: int,
+    inbound: list[tuple[date, int]],
+    safety_stock: int,
+) -> float:
+    """Forecast demand the supply cannot serve, over the same walk (PRD §11).
+
+    The companion of :func:`projected_stockout_date`: identical crediting rules,
+    but it answers HOW MUCH goes unserved rather than WHEN the shortfall starts.
+    Measuring the gap against present stock alone — ignoring the confirmed
+    inbound the stockout date already credits — overstates the impact of a risk
+    that is already partly covered, and makes any follow-up replenishment order
+    that sizes itself on that gap too large.
+    """
+    remaining_inbound = sorted(inbound, key=lambda pair: pair[0])
+    supply = float(available) - safety_stock
+    inbound_index = 0
+    unmet = 0.0
+
+    for day, demand in sorted(daily_forecasts, key=lambda pair: pair[0]):
+        while inbound_index < len(remaining_inbound) and remaining_inbound[inbound_index][0] <= day:
+            supply += remaining_inbound[inbound_index][1]
+            inbound_index += 1
+        served = min(demand, max(supply, 0.0))
+        unmet += demand - served
+        supply -= served
+    return unmet

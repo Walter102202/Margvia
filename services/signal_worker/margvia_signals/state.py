@@ -277,6 +277,15 @@ def compute_snapshot(
             inbound = [parse_model(InboundLot, lot) for lot in doc.get("inbound") or []]
         except ValidationError:
             inbound = []
+        # Matured lots (ETA at or before the evaluation instant) have arrived
+        # in business time: fold them into the stock position and keep only
+        # future lots as inbound, so detectors/verifier see the replenishment
+        # land the day its lead time elapses. Derived at read time — the
+        # inventory document itself is never mutated, so replays stay
+        # idempotent.
+        matured = sum(lot.quantity for lot in inbound if lot.eta <= now.date())
+        inbound = [lot for lot in inbound if lot.eta > now.date()]
+        on_hand += matured
         stock[sku] = SkuStock(
             on_hand=on_hand,
             reserved=reserved,

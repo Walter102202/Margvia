@@ -256,6 +256,96 @@ def test_planner_never_re_issues_a_rolled_back_step() -> None:
     assert {tool for tool, _ in steps} == {"set_featured_product"}
 
 
+def test_planner_proposes_request_restock_for_inventory_risk() -> None:
+    """With ``request_restock`` eligible, the planner leads with the one plan
+    that resolves the supply constraint itself; units cover the evidenced
+    shortfall plus a half-forecast buffer and the lead time stays short."""
+    context = {
+        "signal": {
+            "type": "inventory_plan_at_risk",
+            "entity_ids": ["SKU-A"],
+            "evidence": {
+                "available_inventory": 24,
+                "forecast_demand_until_goal_end": 46.2,
+                "resolve_threshold": 0.40,
+            },
+        },
+        "eligible_actions": ["request_restock", "update_product_price"],
+        "catalog": [
+            {"product_id": "p_a", "sku": "SKU-A", "price": 10.0, "available": 24, "velocity": 6},
+        ],
+        "storefront": {"featured_ids": [], "featured_product_id": None},
+        "include_no_action": True,
+        "constraints": {},
+    }
+    output = CandidatePlanSet.model_validate(generate_stage_output("ActionPlanner", context))
+    restock_plan = next(
+        plan for plan in output.plans if any(s.tool == "request_restock" for s in plan.steps)
+    )
+    assert output.plans[0] is restock_plan  # the direct fix leads the candidate set
+    (step,) = restock_plan.steps
+    # No unserved_forecast_demand in this evidence, so the fallback derivation
+    # applies: ceil((46.2 - 24) + 0.5 x 46.2) = ceil(45.3) = 46.
+    assert step.parameters == {"sku": "SKU-A", "units": 46, "lead_time_days": 2}
+    assert restock_plan.verification.primary_metric == "stockout_probability"
+    assert restock_plan.verification.expected_direction == "decrease"
+    assert restock_plan.verification.success_threshold == 0.40
+
+
+def test_planner_sizes_the_restock_off_the_unserved_demand() -> None:
+    """Replenishment already in flight must not be ordered a second time.
+
+    Same shortage, but 20 of the 22.2 missing units are already on their way.
+    Sizing on forecast-minus-stock would ignore them and order 46 again.
+    """
+    context = {
+        "signal": {
+            "type": "inventory_plan_at_risk",
+            "entity_ids": ["SKU-A"],
+            "evidence": {
+                "available_inventory": 24,
+                "forecast_demand_until_goal_end": 46.2,
+                "confirmed_inbound_until_goal_end": 20,
+                "unserved_forecast_demand": 2.2,
+                "resolve_threshold": 0.40,
+            },
+        },
+        "eligible_actions": ["request_restock"],
+        "catalog": [
+            {"product_id": "p_a", "sku": "SKU-A", "price": 10.0, "available": 24, "velocity": 6},
+        ],
+        "storefront": {"featured_ids": [], "featured_product_id": None},
+        "include_no_action": True,
+        "constraints": {},
+    }
+    output = CandidatePlanSet.model_validate(generate_stage_output("ActionPlanner", context))
+    restock_plan = next(
+        plan for plan in output.plans if any(s.tool == "request_restock" for s in plan.steps)
+    )
+    (step,) = restock_plan.steps
+    # ceil(2.2 + 0.5 x 46.2) = ceil(25.3) = 26, against 46 without the inbound.
+    assert step.parameters["units"] == 26
+
+
+def test_planner_omits_request_restock_when_not_eligible() -> None:
+    context = {
+        "signal": {
+            "type": "inventory_plan_at_risk",
+            "entity_ids": ["SKU-A"],
+            "evidence": {"resolve_threshold": 0.40},
+        },
+        "eligible_actions": ["update_product_price"],
+        "catalog": [
+            {"product_id": "p_a", "sku": "SKU-A", "price": 10.0, "available": 5, "velocity": 4},
+        ],
+        "storefront": {"featured_ids": [], "featured_product_id": None},
+        "include_no_action": True,
+        "constraints": {},
+    }
+    output = CandidatePlanSet.model_validate(generate_stage_output("ActionPlanner", context))
+    assert all(tool != "request_restock" for tool, _ in _steps(output))
+
+
 def test_planner_suppresses_a_rolled_back_price_step_despite_old_price() -> None:
     """The runner strips ``old_price`` before execution, so the rolled-back
     ledger record never carries it; suppression must match on sku+new_price

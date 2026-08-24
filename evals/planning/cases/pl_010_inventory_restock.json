@@ -1,0 +1,28 @@
+{
+  "case_id": "pl-010-inventory-restock",
+  "suite": "planning",
+  "title": "Inventory risk with request_restock eligible leads with the supply-side fix",
+  "input": {
+    "signal": {
+      "type": "inventory_plan_at_risk",
+      "severity": "high",
+      "entity_ids": ["HAIR-OIL-100"],
+      "evidence": {
+        "available_inventory": 24,
+        "forecast_demand_until_goal_end": 46.2,
+        "projected_stockout_date": "2026-08-22",
+        "stockout_probability": 0.83,
+        "resolve_threshold": 0.4
+      },
+      "eligible_actions": ["request_restock", "update_product_price"],
+      "materiality_score": 980.0
+    },
+    "context": {}
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["request_restock", "update_product_price"],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}

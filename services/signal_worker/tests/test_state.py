@@ -219,6 +219,43 @@ def test_inventory_positions_and_age():
     assert stock.inbound[0].quantity == 10
 
 
+def test_matured_inbound_folds_into_available_and_leaves_the_view():
+    # Two lots: one arrived yesterday (matured), one lands in 3 days (future).
+    source = SourceDocs(
+        inventory=[
+            inventory_doc(
+                "sku_a",
+                on_hand=30,
+                reserved=5,
+                safety_stock=4,
+                inbound=[
+                    {"eta": (NOW - timedelta(days=1)).date(), "quantity": 60},
+                    {"eta": (NOW + timedelta(days=3)).date(), "quantity": 10},
+                ],
+            ),
+        ],
+    )
+    stock = snap(source).stock["sku_a"]
+    assert stock.on_hand == 90  # 30 physical + 60 matured
+    assert stock.available == 85
+    assert [lot.quantity for lot in stock.inbound] == [10]  # only the future lot
+
+
+def test_inbound_maturing_exactly_now_counts_as_arrived():
+    source = SourceDocs(
+        inventory=[
+            inventory_doc(
+                "sku_a",
+                on_hand=10,
+                inbound=[{"eta": NOW.date(), "quantity": 5}],
+            ),
+        ],
+    )
+    stock = snap(source).stock["sku_a"]
+    assert stock.on_hand == 15
+    assert stock.inbound == []
+
+
 def test_projected_weekly_revenue_hand_computed():
     snapshot = snap(full_source())
     # PWR = adjusted_a x 7 x 50 + adjusted_b x 7 x (20 x 0.9)

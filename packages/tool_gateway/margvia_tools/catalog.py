@@ -1,4 +1,4 @@
-"""Registry of the 12 gateway tools (PRD section 17 action catalog).
+"""Registry of the gateway tools (PRD section 17 action catalog plus request_restock).
 
 Maps each tool name to its parameter model and mutation implementation.
 ``rollback_action`` has no standalone ``apply`` function: restores need the
@@ -18,6 +18,7 @@ from .tools import pause_bundle as _pause_bundle
 from .tools import pause_campaign as _pause_campaign
 from .tools import reorder_storefront as _reorder_storefront
 from .tools import replace_bundle_product as _replace_bundle_product
+from .tools import request_restock as _request_restock
 from .tools import set_featured_product as _set_featured_product
 from .tools import update_checkout_message as _update_checkout_message
 from .tools import update_free_shipping_threshold as _update_free_shipping_threshold
@@ -74,13 +75,16 @@ TOOL_CATALOG: dict[str, ToolSpec] = {
         p.UpdateCheckoutMessageParams,
         _update_checkout_message.apply,
     ),
+    "request_restock": ToolSpec(
+        "request_restock", p.RequestRestockParams, _request_restock.apply
+    ),
     "rollback_action": ToolSpec(
         "rollback_action", p.RollbackActionParams, None, reversible=False
     ),
 }
-"""All 12 tools; keys match :data:`margvia_domain.enums.TOOL_NAMES` exactly."""
+"""All registered tools; keys match :data:`margvia_domain.enums.TOOL_NAMES` exactly."""
 
-assert set(TOOL_CATALOG) == set(TOOL_NAMES), "catalog must cover exactly the 12 PRD tools"
+assert set(TOOL_CATALOG) == set(TOOL_NAMES), "catalog must cover exactly the registered tools"
 
 
 def get_tool(name: str) -> ToolSpec:

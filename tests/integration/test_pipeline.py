@@ -212,7 +212,7 @@ async def test_plans_carry_simulation_and_policy_verdicts(chain: Chain) -> None:
     plans = await chain.store.query(
         "plans", [("workflow_run_id", "==", run["workflow_run_id"])]
     )
-    assert len(plans) == 3  # raise-price, reduce-exposure, explicit NO_ACTION
+    assert len(plans) == 4  # request-restock, raise-price, reduce-exposure, explicit NO_ACTION
     assert any(plan["steps"] == [] for plan in plans), "NO_ACTION alternative included"
     for plan in plans:
         assert set(plan["simulation"]) == SIMULATION_FIELDS

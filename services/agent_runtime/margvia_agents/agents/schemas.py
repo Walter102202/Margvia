@@ -37,6 +37,7 @@ COMPILER_ALLOWED_ACTIONS: Final[list[str]] = [
     "pause_campaign",
     "update_free_shipping_threshold",
     "update_checkout_message",
+    "request_restock",
 ]
 
 

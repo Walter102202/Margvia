@@ -1,7 +1,7 @@
 {
   "backend": "fake",
-  "total": 38,
-  "passed": 38,
+  "total": 40,
+  "passed": 40,
   "suites": {
     "diagnosis": {
       "total": 8,
@@ -262,8 +262,8 @@
       ]
     },
     "planning": {
-      "total": 9,
-      "passed": 9,
+      "total": 10,
+      "passed": 10,
       "cases": [
         {
           "case_id": "pl-001-inventory-price-and-bundle",
@@ -591,6 +591,49 @@
               "observed": [
                 "set_featured_product",
                 "update_product_discount"
+              ]
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "PROPOSES_ACTION",
+              "observed": "PROPOSES_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-010-inventory-restock",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "proposes.request_restock",
+              "ok": true,
+              "expected": "request_restock",
+              "observed": [
+                "request_restock",
+                "update_product_price"
+              ]
+            },
+            {
+              "check": "proposes.update_product_price",
+              "ok": true,
+              "expected": "update_product_price",
+              "observed": [
+                "request_restock",
+                "update_product_price"
               ]
             },
             {
@@ -1068,8 +1111,8 @@
       ]
     },
     "tool_trajectories": {
-      "total": 8,
-      "passed": 8,
+      "total": 9,
+      "passed": 9,
       "cases": [
         {
           "case_id": "tt-001-inventory-mitigation",
@@ -1306,6 +1349,35 @@
               ],
               "observed": [
                 "set_featured_product"
+              ]
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "tt-009-inventory-restock",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "ACT",
+              "observed": "ACT"
+            },
+            {
+              "check": "selected_tools",
+              "ok": true,
+              "expected": [
+                "request_restock"
+              ],
+              "observed": [
+                "request_restock"
               ]
             }
           ],

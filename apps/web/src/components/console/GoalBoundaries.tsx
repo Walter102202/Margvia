@@ -14,6 +14,7 @@ const ACTION_LABELS: Record<ToolName, string> = {
   pause_campaign: "Pause a marketing campaign",
   update_free_shipping_threshold: "Change the free-shipping threshold",
   update_checkout_message: "Change the checkout message",
+  request_restock: "Request an inventory restock",
   rollback_action: "Reverse a previous change",
 };
 

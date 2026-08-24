@@ -197,6 +197,7 @@ _TOOL_BUSINESS_TEXT = {
     "pause_campaign": "pause the campaign",
     "update_free_shipping_threshold": "change the free-shipping threshold",
     "update_checkout_message": "change the checkout guidance",
+    "request_restock": "request an inventory restock",
     "rollback_action": "reverse the previous change",
 }
 
@@ -342,6 +343,13 @@ def _step_summary(step: dict, catalog: EntityCatalog) -> str:
         )
     if tool == "update_checkout_message":
         return "Update the checkout guidance shown to shoppers."
+    if tool == "request_restock":
+        units = _number(parameters.get("units"))
+        return (
+            f"Restock {product_name} with {int(units)} incoming units."
+            if units is not None
+            else f"Request a restock of {product_name}."
+        )
     if tool == "rollback_action":
         return "Reverse the previous business change."
     return "Apply the selected business change."
@@ -398,6 +406,12 @@ def _action_change(action: dict, fallback_product_name: str, catalog: EntityCata
         return "The free-shipping threshold was updated."
     if tool == "update_checkout_message":
         return "The checkout guidance shown to shoppers was updated."
+    if tool == "request_restock":
+        parameters = _mapping(action.get("parameters"))
+        units = _number(parameters.get("units"))
+        if units is not None:
+            return f"A restock of {int(units)} units of {product_name} was confirmed."
+        return f"A restock of {product_name} was confirmed."
     if tool == "rollback_action":
         return "The previous business change was reversed."
     return "Margvia completed the selected business change."

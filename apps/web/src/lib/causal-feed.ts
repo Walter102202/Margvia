@@ -473,6 +473,7 @@ const TOOL_LABELS: Record<string, string> = {
   pause_campaign: "Campaign pause",
   update_free_shipping_threshold: "Free-shipping threshold change",
   update_checkout_message: "Checkout message update",
+  request_restock: "Inventory restock request",
   rollback_action: "Reversal of an earlier change",
 };
 

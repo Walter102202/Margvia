@@ -31,6 +31,7 @@ note is appended to ``SimState.notes`` so the simulation stays explainable.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -76,6 +77,7 @@ TOOL_FAMILIES: Final[dict[str, str]] = {
     "pause_campaign": "marketing",
     "update_free_shipping_threshold": "checkout",
     "update_checkout_message": "checkout",
+    "request_restock": "inventory",
     "rollback_action": "rollback",
 }
 
@@ -87,6 +89,8 @@ def _default_confidence_table() -> dict[str, float]:
         "merchandising": 0.65,
         "marketing": 0.60,
         "checkout": 0.70,
+        # A confirmed replenishment is a supply commitment, not a demand bet.
+        "inventory": 0.80,
         "rollback": 0.50,
         "no_action": 0.95,
     }
@@ -305,6 +309,41 @@ class SkuState:
     elasticity: float = -1.5
     available: int | None = None
     safety_stock: int = 0
+    #: Confirmed replenishment as (day_offset, units) pairs relative to the
+    #: horizon start: snapshot inbound lots plus any request_restock step.
+    #: Credited on arrival day by the Monte-Carlo stockout probability.
+    inbound_arrivals: list[tuple[int, int]] = field(default_factory=list)
+
+    def units_arriving_within(self, horizon_days: int) -> int:
+        """Total inbound units whose arrival day falls inside the horizon."""
+        return sum(
+            units for day, units in self.inbound_arrivals if day < horizon_days and units > 0
+        )
+
+    def sellable_units_within(self, horizon_days: int, *, reserve: int = 0) -> float:
+        """Units the SKU can actually SELL over the horizon, day by day.
+
+        How much arrives is not how much sells: a lot landing on day 6 of a
+        7-day horizon can only serve day 6's demand. Adding arrivals into one
+        horizon-wide ceiling priced a day-6 delivery exactly like a day-0 one,
+        which overstated the revenue the ranking scores AND left the planner no
+        reason to prefer a short lead time over a long one.
+
+        ``reserve`` is stock held back from selling (safety stock).
+        """
+        stock = float(max(0, (self.available or 0) - reserve))
+        arrivals: dict[int, int] = {}
+        for day, units in self.inbound_arrivals:
+            if units > 0 and day < horizon_days:
+                # A lot whose ETA already passed is available from day zero.
+                arrivals[max(0, day)] = arrivals.get(max(0, day), 0) + units
+        sold = 0.0
+        for day in range(horizon_days):
+            stock += arrivals.get(day, 0)
+            take = min(self.demand_per_day, stock)
+            sold += take
+            stock -= take
+        return sold
 
     @property
     def effective_price(self) -> float | None:
@@ -436,6 +475,13 @@ def build_state(
                 else available_inventory(stock.on_hand, stock.reserved)
             )
             sku_state.safety_stock = stock.safety_stock
+            # Confirmed inbound lots become day-offset arrivals relative to the
+            # snapshot instant (past-dated lots are credited immediately),
+            # mirroring projected_stockout_date's crediting rule.
+            for lot in stock.inbound:
+                if lot.quantity > 0:
+                    offset = max(0, (lot.eta - snapshot.as_of.date()).days)
+                    sku_state.inbound_arrivals.append((offset, lot.quantity))
         state.skus[sku] = sku_state
 
     for bundle_id, economics in sorted(config.bundles.items()):
@@ -513,7 +559,7 @@ def state_totals(state: SimState, config: SimulationConfig) -> StateTotals:
             continue
         units = sku_state.demand_per_day * horizon
         if config.inventory_capped_revenue and sku_state.available is not None:
-            units = min(units, float(max(0, sku_state.available)))
+            units = min(units, sku_state.sellable_units_within(state.horizon_days))
         revenue += units * effective
         variable_cogs += units * sku_state.unit_cost
     for bundle in state.bundles.values():
@@ -741,14 +787,22 @@ def _apply_replace_bundle_product(
 def _has_inventory_headroom(state: SimState, sku_state: SkuState) -> bool:
     """Whether redirected demand can actually become purchases of this SKU.
 
-    A SKU whose demand already exceeds what its available inventory can serve
-    over the horizon shows as out of stock; shoppers redirected toward it
-    cannot buy it, so it never RECEIVES reallocated demand (it can still lose
-    demand). Unknown stock counts as headroom.
+    A SKU whose demand already exceeds what its SELLABLE inventory (available
+    net of safety stock, the same threshold the Monte-Carlo stockout model
+    uses) can serve over the horizon shows as out of stock; shoppers
+    redirected toward it cannot buy it, so it never RECEIVES reallocated
+    demand (it can still lose demand). Confirmed inbound arriving within the
+    horizon counts as sellable. Unknown stock counts as headroom.
     """
     if sku_state.available is None:
         return True
-    return sku_state.demand_per_day * state.horizon_days < float(max(0, sku_state.available))
+    # Capacity, not sales: this asks whether the SKU could serve MORE than its
+    # own demand, so it must not use ``sellable_units_within`` (which is capped
+    # by that demand and would make the comparison always false).
+    sellable = max(
+        0, sku_state.available - sku_state.safety_stock
+    ) + sku_state.units_arriving_within(state.horizon_days)
+    return sku_state.demand_per_day * state.horizon_days < float(sellable)
 
 
 def _promote_sku(
@@ -1025,6 +1079,37 @@ def _apply_update_checkout_message(
     _shift_completion_rate(state, config.checkout_message_completion_uplift)
 
 
+def _apply_request_restock(
+    state: SimState, params: Mapping[str, Any], config: SimulationConfig
+) -> None:
+    """Confirmed replenishment: ``units`` join the SKU's supply after ``lead_time_days``.
+
+    The arrival is recorded as an inbound schedule entry, so the Monte-Carlo
+    stockout probability still prices the pre-arrival exposure window: demand
+    can exhaust the current stock before the lot lands. Demand, price and
+    margin are untouched — a restock changes supply, not the offer.
+    """
+    tool = "request_restock"
+    sku_state = state.skus.get(params.get("sku", ""))
+    units = params.get("units")
+    lead_time = _positive_float(params.get("lead_time_days"))
+    if sku_state is None:
+        _note(state, tool, f"unknown sku {params.get('sku')!r}; no effect")
+        return
+    if not isinstance(units, int) or isinstance(units, bool) or units <= 0 or lead_time is None:
+        _note(state, tool, "invalid units or lead_time_days; no effect")
+        return
+    arrival_day = math.ceil(lead_time)
+    sku_state.inbound_arrivals.append((arrival_day, units))
+    if arrival_day >= state.horizon_days:
+        _note(
+            state,
+            tool,
+            f"restock of {sku_state.sku} arrives on day {arrival_day}, after the "
+            f"{state.horizon_days}-day horizon; no effect within it",
+        )
+
+
 def _apply_rollback_action(
     state: SimState, params: Mapping[str, Any], config: SimulationConfig
 ) -> None:
@@ -1045,5 +1130,6 @@ _EFFECTS: Final[dict[str, Any]] = {
     "pause_campaign": _apply_pause_campaign,
     "update_free_shipping_threshold": _apply_update_free_shipping_threshold,
     "update_checkout_message": _apply_update_checkout_message,
+    "request_restock": _apply_request_restock,
     "rollback_action": _apply_rollback_action,
 }
