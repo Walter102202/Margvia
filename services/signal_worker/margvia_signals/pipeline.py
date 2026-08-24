@@ -202,10 +202,15 @@ def business_signal_message(
 #: goal counts as underperforming (demo configuration, not a universal rule).
 PACE_TOLERANCE: Final[float] = 0.05
 
-#: Incident statuses that mean "a previous plan requires strategic revision".
+#: Incident statuses that mean "this situation closed without being addressed,
+#: so the daily strategic loop should look at it again". NO_ACTION belongs here
+#: for the same reason POLICY_BLOCKED does — the underlying condition is still
+#: standing — even though nothing was forbidden; PRD 9.3 lets the daily review
+#: deterministically record NO_ACTION again with a full-week view.
 REVISION_STATUSES: Final[frozenset[str]] = frozenset(
     {
         IncidentStatus.POLICY_BLOCKED.value,
+        IncidentStatus.NO_ACTION.value,
         IncidentStatus.REPLANNING.value,
         IncidentStatus.ROLLED_BACK.value,
     }

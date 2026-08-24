@@ -46,7 +46,10 @@ export type Severity = "low" | "medium" | "high" | "critical";
 export type IncidentStatus =
   | "OPEN"
   | "PLANNING"
+  /** Every proposed action plan was removed by the policy gate or the risk auditor. */
   | "POLICY_BLOCKED"
+  /** Permitted options survived and ranking judged none worth taking (PRD 16.4). */
+  | "NO_ACTION"
   | "EXECUTING"
   | "MONITORING"
   | "RESOLVED"
@@ -373,6 +376,7 @@ export type MerchantDecisionStatus =
   | "Adjusting strategy"
   | "Change reversed"
   | "Blocked — needs your review"
+  | "Reviewed — no action worth taking"
   | "Attempt failed — needs you"
   | "Resolved";
 

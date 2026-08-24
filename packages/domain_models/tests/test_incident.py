@@ -14,17 +14,21 @@ from margvia_domain.incident import (
 from pydantic import ValidationError
 
 # PRD section 18 edges, transcribed literally, plus the documented extensions:
-# ROLLED_BACK -> REPLANNING for the PRD 9.5 HARMFUL outcome, and
+# ROLLED_BACK -> REPLANNING for the PRD 9.5 HARMFUL outcome,
 # PLANNING -> FAILED for the PRD 15.3 FAILED_SCHEMA outcome (zero tools executed,
-# the incident must close terminally instead of staying live in PLANNING).
+# the incident must close terminally instead of staying live in PLANNING), and
+# PLANNING | REPLANNING -> NO_ACTION for the explicit NO_ACTION outcome the PRD
+# mandates (9.2 step 9, 16.4) without giving it a section 18 status.
 EXPECTED_EDGES: dict[IncidentStatus, set[IncidentStatus]] = {
     IncidentStatus.OPEN: {IncidentStatus.PLANNING},
     IncidentStatus.PLANNING: {
         IncidentStatus.POLICY_BLOCKED,
+        IncidentStatus.NO_ACTION,
         IncidentStatus.EXECUTING,
         IncidentStatus.FAILED,
     },
     IncidentStatus.POLICY_BLOCKED: set(),
+    IncidentStatus.NO_ACTION: set(),
     IncidentStatus.EXECUTING: {IncidentStatus.MONITORING},
     IncidentStatus.MONITORING: {
         IncidentStatus.RESOLVED,
@@ -36,6 +40,7 @@ EXPECTED_EDGES: dict[IncidentStatus, set[IncidentStatus]] = {
     IncidentStatus.REPLANNING: {
         IncidentStatus.EXECUTING,
         IncidentStatus.POLICY_BLOCKED,
+        IncidentStatus.NO_ACTION,
         IncidentStatus.FAILED,
     },
     IncidentStatus.ROLLING_BACK: {IncidentStatus.ROLLED_BACK, IncidentStatus.FAILED},

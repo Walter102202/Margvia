@@ -137,6 +137,29 @@ LLM doesn't know is simply never exercised locally.
    asserts the count; the directory name need not equal the detector name)
 9. `apps/web/src/lib/types.ts` (`SignalType`) + web labels
 
+**Adding an incident status** (PRD section 18) — the merchant reads this vocabulary
+directly, so a missed point is a lie told to the merchant, not just a gap:
+
+1. `packages/domain_models/margvia_domain/enums.py` — `IncidentStatus`
+2. `packages/domain_models/margvia_domain/incident.py` — `LEGAL_TRANSITIONS` (a status
+   with no entry is a `KeyError`); document it in the module docstring when it is an
+   extension beyond the PRD 18 edges
+3. the code that writes it — for terminal outcomes, `services/agent_runtime/margvia_agents/runner.py`
+4. `services/commerce_api/.../narrative_service.py` — `_MERCHANT_STATUS` (**silent: a
+   missing entry reads as the "Watching" fallback, which is false for any terminal
+   state**), `_STATUS_RANK`, the story buckets, `_UNRESOLVED_INCIDENT_STATUSES`
+5. the other status sets, each answering a different question: `trace_service.TERMINAL_STATUSES`
+   (does the timeline close?), `dashboard_service.ACTIVE_INCIDENT_STATUSES` (is it live
+   work?), `agent_runtime/context.OPEN_INCIDENT_STATUSES` (does it still hold resource
+   locks?), `signal_worker/pipeline.REVISION_STATUSES` (does the daily loop revisit it?)
+6. `apps/web/src/lib/types.ts` (`IncidentStatus`, `MerchantDecisionStatus`),
+   `console.ts` (`INCIDENT_STATUSES`, `STATUS_TONES`), `causal-feed.ts`
+   (`MERCHANT_STATUS_BY_INCIDENT`), `narrative.ts` (`SETTLED_STATUSES`,
+   `NEEDS_REVIEW_STATUSES`, `merchantStatusTone`)
+
+`tests/test_registry_sync.py` guards 1 ↔ 4 ↔ 6; points 3 and 5 are judgement calls it
+cannot check for you.
+
 ## Determinism conventions
 
 - All seed/scenario data is deterministic-seeded; the committed 60-day history is anchored at `2026-08-19T00:00:00Z` (the `ANCHOR` in `tests/conftest.py`, recorded in `scenarios/seed_store/data/seed_meta.json`). At load time the scenario engine shifts the committed history to the runtime clock, so a demo reset always looks like "today"; `uv run python scenarios/seed_store/generate.py --anchor <ISO-8601>` only regenerates the committed data itself.

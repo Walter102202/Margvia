@@ -98,7 +98,13 @@ AutonomyMode = Literal["autonomous_within_policy"]
 class IncidentStatus(StrEnum):
     OPEN = "OPEN"
     PLANNING = "PLANNING"
+    #: Every action plan the agent proposed was removed before ranking — the
+    #: policy gate rejected it or the risk auditor blocked it.
     POLICY_BLOCKED = "POLICY_BLOCKED"
+    #: Permitted options survived, and deterministic ranking still judged none
+    #: worth taking (PRD 16.4: highest risk-adjusted score ≤ 0). Distinct from
+    #: POLICY_BLOCKED: nothing was forbidden, the agent chose to act on none.
+    NO_ACTION = "NO_ACTION"
     EXECUTING = "EXECUTING"
     MONITORING = "MONITORING"
     RESOLVED = "RESOLVED"

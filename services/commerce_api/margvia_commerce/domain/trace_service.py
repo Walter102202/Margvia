@@ -56,7 +56,9 @@ STAGE_ORDER: tuple[str, ...] = (
 _STAGE_RANK = {stage: rank for rank, stage in enumerate(STAGE_ORDER)}
 
 #: Incident statuses that make the timeline show a terminal-decision entry.
-TERMINAL_STATUSES = frozenset({"RESOLVED", "ROLLED_BACK", "FAILED", "POLICY_BLOCKED"})
+TERMINAL_STATUSES = frozenset(
+    {"RESOLVED", "ROLLED_BACK", "FAILED", "POLICY_BLOCKED", "NO_ACTION"}
+)
 
 
 def _entry(

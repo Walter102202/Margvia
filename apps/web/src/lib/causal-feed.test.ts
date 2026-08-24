@@ -283,6 +283,22 @@ describe("cycle status", () => {
     assert.equal(status.fromStory, false);
   });
 
+  test("a deliberate no-action is not reported as a policy block", () => {
+    const status = cycleStatus(
+      cycle({
+        decision_id: "inc_9",
+        incident: {
+          incident_id: "inc_9",
+          status: "NO_ACTION",
+          severity: "medium",
+          signal_type: "checkout_friction_detected",
+        },
+      }),
+      [story],
+    );
+    assert.equal(status.status, "Reviewed — no action worth taking");
+  });
+
   test("with no incident it derives from the triggered detector and stays Watching", () => {
     const status = cycleStatus(
       cycle({

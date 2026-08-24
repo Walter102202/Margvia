@@ -455,6 +455,7 @@ async def test_failed_actions_do_not_offer_storefront_proof(platform):
         ("ROLLED_BACK", "Change reversed"),
         ("RESOLVED", "Resolved"),
         ("POLICY_BLOCKED", "Blocked — needs your review"),
+        ("NO_ACTION", "Reviewed — no action worth taking"),
         ("FAILED", "Attempt failed — needs you"),
     ],
 )
@@ -645,6 +646,33 @@ def test_operating_summary_never_presents_terminal_stories_as_handled():
     )
     assert summary["primary_story_id"] == "story_blocked"
     assert summary["evidence_refs"] == ["story_blocked", "story_failed"]
+
+
+def test_operating_summary_closes_a_deliberate_no_action_without_alarming():
+    """A considered no-action is settled work, not something waiting on the merchant."""
+    service = _service()
+    goal = make_contract(goal_id=GOAL_ID, status="active")
+
+    summary = service.compose_operating_summary(
+        goal,
+        [
+            _story_row(
+                "story_considered",
+                "Projected margin is below the goal minimum",
+                "Reviewed — no action worth taking",
+            )
+        ],
+        generated_at="2026-08-25T12:00:00+00:00",
+    )
+
+    assert summary["active_story_count"] == 0
+    assert "is handling" not in summary["sentence"]
+    assert "need your review" not in summary["sentence"]
+    # The agent's judgement is not evidence the goal is at risk.
+    assert summary["goal_health"] == "on_track"
+    assert summary["sentence"] == (
+        "Your revenue goal is on track and no business situation currently requires action."
+    )
 
 
 def test_operating_summary_mentions_blocked_work_next_to_live_work():

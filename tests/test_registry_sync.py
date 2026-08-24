@@ -22,8 +22,9 @@ from margvia_agents.agents import (
 )
 from margvia_agents.agents.schemas import COMPILER_ALLOWED_ACTIONS
 from margvia_agents.llm.fake import _STAGE_GENERATORS
+from margvia_commerce.domain.narrative_service import _MERCHANT_STATUS as MERCHANT_STATUS
 from margvia_detectors import REGISTRY
-from margvia_domain.enums import SIGNAL_TYPES, TOOL_NAMES
+from margvia_domain.enums import SIGNAL_TYPES, TOOL_NAMES, IncidentStatus
 from margvia_domain.summaries import (
     DIRECT_CONSTRAINT_BY_SIGNAL,
     INDIRECT_EXPLANATION_BY_SIGNAL,
@@ -125,10 +126,42 @@ def _web_union_members(type_name: str) -> set[str]:
     text = (REPO_ROOT / "apps/web/src/lib/types.ts").read_text(encoding="utf-8")
     match = re.search(rf"export type {type_name} =([^;]+);", text)
     assert match, f"apps/web/src/lib/types.ts: union {type_name} not found"
-    return set(re.findall(r'"([a-z_]+)"', match.group(1)))
+    return set(re.findall(r'"([^"]+)"', match.group(1)))
 
 
 def test_web_tool_and_signal_unions_mirror_the_domain_enums():
     """The web app duplicates both enums in TypeScript; keep them in lockstep."""
     assert _web_union_members("ToolName") == TOOL_NAMES
     assert _web_union_members("SignalType") == SIGNAL_TYPES
+
+
+def test_web_incident_status_union_mirrors_the_domain_enum():
+    """A third enum the web duplicates — and the one the merchant copy keys off."""
+    assert _web_union_members("IncidentStatus") == {status.value for status in IncidentStatus}
+
+
+def _web_merchant_status_table() -> dict[str, str]:
+    """The causal feed's copy of the incident-status -> merchant-status table."""
+    text = (REPO_ROOT / "apps/web/src/lib/causal-feed.ts").read_text(encoding="utf-8")
+    match = re.search(r"MERCHANT_STATUS_BY_INCIDENT[^{]+\{([^}]+)\}", text)
+    assert match, "apps/web/src/lib/causal-feed.ts: MERCHANT_STATUS_BY_INCIDENT not found"
+    return dict(re.findall(r'(\w+): "([^"]+)"', match.group(1)))
+
+
+def test_every_incident_status_has_merchant_wording():
+    """A status missing here reads as the generic "Watching" fallback, which is a
+    lie for any terminal state — the merchant is told work continues when it is
+    over. The gap is silent: no type error, no runtime error, just wrong copy."""
+    missing = {status.value for status in IncidentStatus} - set(MERCHANT_STATUS)
+    assert not missing, f"incident statuses without merchant wording: {sorted(missing)}"
+
+
+def test_web_merchant_status_table_mirrors_the_commerce_api():
+    """Console and Scenario Lab must name the same outcome the same way."""
+    assert _web_merchant_status_table() == MERCHANT_STATUS
+    # Every wording the API can emit must exist in the web union, plus the
+    # "Watching" fallback for a status the table does not cover.
+    assert _web_union_members("MerchantDecisionStatus") == {
+        *MERCHANT_STATUS.values(),
+        "Watching",
+    }

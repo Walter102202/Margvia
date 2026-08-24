@@ -9,7 +9,7 @@ Legal edges (PRD 18, transcribed literally)::
     REPLANNING   -> EXECUTING | POLICY_BLOCKED | FAILED
     ROLLING_BACK -> ROLLED_BACK | FAILED
 
-Two documented extensions:
+Three documented extensions:
 
 - ``ROLLED_BACK -> REPLANNING`` supports the PRD 9.5 ``HARMFUL`` verification
   outcome ("roll back immediately and replan"), which is unreachable with the
@@ -18,8 +18,15 @@ Two documented extensions:
   invalid model output after the single repair retry executes zero tools, so
   the incident must close terminally instead of staying live in ``PLANNING``
   forever (the run that would have advanced it is over).
+- ``PLANNING | REPLANNING -> NO_ACTION`` carries the explicit ``NO_ACTION``
+  outcome the PRD mandates as a first-class result of every run (§9.2 step 9,
+  §15.2, §16.4, §24.6) but for which its section 18 state machine offers no
+  status. Folding it into ``POLICY_BLOCKED`` would tell the merchant their
+  policy forbade every option when in fact permitted options existed and the
+  agent judged none worth taking — opposite levers (loosen the constraint vs.
+  accept or override a judgement), so they cannot share a status.
 
-``POLICY_BLOCKED``, ``RESOLVED`` and ``FAILED`` are terminal.
+``POLICY_BLOCKED``, ``NO_ACTION``, ``RESOLVED`` and ``FAILED`` are terminal.
 """
 
 from datetime import datetime
@@ -39,9 +46,15 @@ LEGAL_TRANSITIONS: Final[dict[IncidentStatus, frozenset[IncidentStatus]]] = {
     # (PRD 15.3): the run is over with zero tools executed, so the incident
     # closes terminally instead of staying live in PLANNING.
     IncidentStatus.PLANNING: frozenset(
-        {IncidentStatus.POLICY_BLOCKED, IncidentStatus.EXECUTING, IncidentStatus.FAILED}
+        {
+            IncidentStatus.POLICY_BLOCKED,
+            IncidentStatus.NO_ACTION,
+            IncidentStatus.EXECUTING,
+            IncidentStatus.FAILED,
+        }
     ),
     IncidentStatus.POLICY_BLOCKED: frozenset(),
+    IncidentStatus.NO_ACTION: frozenset(),
     IncidentStatus.EXECUTING: frozenset({IncidentStatus.MONITORING}),
     IncidentStatus.MONITORING: frozenset(
         {
@@ -53,7 +66,12 @@ LEGAL_TRANSITIONS: Final[dict[IncidentStatus, frozenset[IncidentStatus]]] = {
     ),
     IncidentStatus.RESOLVED: frozenset(),
     IncidentStatus.REPLANNING: frozenset(
-        {IncidentStatus.EXECUTING, IncidentStatus.POLICY_BLOCKED, IncidentStatus.FAILED}
+        {
+            IncidentStatus.EXECUTING,
+            IncidentStatus.POLICY_BLOCKED,
+            IncidentStatus.NO_ACTION,
+            IncidentStatus.FAILED,
+        }
     ),
     IncidentStatus.ROLLING_BACK: frozenset(
         {IncidentStatus.ROLLED_BACK, IncidentStatus.FAILED}

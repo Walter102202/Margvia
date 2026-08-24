@@ -108,6 +108,30 @@ MERCHANT_EDIT_PATHS = {
 PRODUCER_VERSION = "0.1.0"
 
 
+def _every_action_plan_was_removed(
+    candidates: list[CandidatePlan],
+    policies: dict[str, PolicyResult],
+    audit_blocked: set[str],
+) -> bool:
+    """True when nothing the agent could have executed reached the ranking.
+
+    Separates the two causes of ``selected is None``. A plan with zero steps is
+    the planner's own ``NO_ACTION`` candidate (PRD 15.2), never something that
+    could be blocked, so only plans with steps count: if the agent proposed
+    action plans and the gate or the auditor removed all of them, the outcome
+    is a genuine block. If any survived — or the agent proposed no action plan
+    at all — nothing was forbidden and the ranking simply scored none above
+    zero (PRD 16.4), which is a judgement, not a rejection.
+    """
+    action_plans = [plan for plan in candidates if plan.steps]
+    if not action_plans:
+        return False
+    return not any(
+        policies[plan.plan_id].allowed and plan.plan_id not in audit_blocked
+        for plan in action_plans
+    )
+
+
 def _catalog_prices(catalog: list[dict[str, Any]]) -> dict[str, float]:
     """``sku -> current price`` read from the store catalog, for the policy gate."""
     prices: dict[str, float] = {}
@@ -394,12 +418,21 @@ class BoundedRunEngine:
         )
 
         if selected is None:
-            # Explicit NO_ACTION (PRD 9.2 step 9 / 16.4).
+            # Explicit NO_ACTION (PRD 9.2 step 9 / 16.4). The run outcome is the
+            # same either way, but the incident's terminal status is not: the
+            # merchant's lever differs. POLICY_BLOCKED means every proposed
+            # action was forbidden — go loosen the constraint. NO_ACTION means
+            # permitted actions survived and deterministic ranking still scored
+            # none above zero — accept it, or disagree with the judgement.
             if incident is not None and incident.status in (
                 IncidentStatus.PLANNING,
                 IncidentStatus.REPLANNING,
             ):
-                incident.transition(IncidentStatus.POLICY_BLOCKED)
+                incident.transition(
+                    IncidentStatus.POLICY_BLOCKED
+                    if _every_action_plan_was_removed(candidates, policies, audit_blocked)
+                    else IncidentStatus.NO_ACTION
+                )
                 await self._patch_incident(incident)
             return "NO_ACTION"
 

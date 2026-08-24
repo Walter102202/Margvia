@@ -35,6 +35,7 @@ _MERCHANT_STATUS = {
     "ROLLED_BACK": "Change reversed",
     "RESOLVED": "Resolved",
     "POLICY_BLOCKED": "Blocked — needs your review",
+    "NO_ACTION": "Reviewed — no action worth taking",
     "FAILED": "Attempt failed — needs you",
 }
 
@@ -47,24 +48,36 @@ _STATUS_RANK = {
     "Measuring results": 5,
     "Evaluating options": 6,
     "Watching": 7,
-    "Resolved": 8,
+    "Reviewed — no action worth taking": 8,
+    "Resolved": 9,
 }
 
 # Merchant-status buckets for the operating sentence. Terminal work is never
 # presented as "being handled": closed stories are done, review stories ended
 # in a state only the merchant can move forward (PRD section 18 terminal
 # states POLICY_BLOCKED and FAILED). Everything else is in flight.
-_CLOSED_STORY_STATUSES = frozenset({"Resolved", "Change reversed"})
+#
+# A deliberate NO_ACTION closes with the others: the agent evaluated permitted
+# options and judged none worth taking, so nothing is stuck and nothing is the
+# merchant's to unblock. Counting it as needing review would flip goal health
+# to at_risk on a judgement call and re-file a healthy outcome under an alarm.
+_CLOSED_STORY_STATUSES = frozenset(
+    {"Resolved", "Change reversed", "Reviewed — no action worth taking"}
+)
 _NEEDS_REVIEW_STORY_STATUSES = frozenset(
     {"Blocked — needs your review", "Attempt failed — needs you"}
 )
 
 _COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}
 _SNAPSHOT_TTL_SECONDS = 3.0
+#: Every status except RESOLVED. These load into the inbox ahead of the
+#: bounded recent-history capacity (PRD 22.3), so a story the agent closed
+#: without acting stays visible for a merchant who wants to disagree with it.
 _UNRESOLVED_INCIDENT_STATUSES = (
     "OPEN",
     "PLANNING",
     "POLICY_BLOCKED",
+    "NO_ACTION",
     "EXECUTING",
     "MONITORING",
     "REPLANNING",

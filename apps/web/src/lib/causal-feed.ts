@@ -384,6 +384,7 @@ const MERCHANT_STATUS_BY_INCIDENT: Record<string, MerchantDecisionStatus> = {
   ROLLED_BACK: "Change reversed",
   RESOLVED: "Resolved",
   POLICY_BLOCKED: "Blocked — needs your review",
+  NO_ACTION: "Reviewed — no action worth taking",
   FAILED: "Attempt failed — needs you",
 };
 

@@ -207,6 +207,7 @@ export const INCIDENT_STATUSES: IncidentStatus[] = [
   "OPEN",
   "PLANNING",
   "POLICY_BLOCKED",
+  "NO_ACTION",
   "EXECUTING",
   "MONITORING",
   "RESOLVED",
@@ -235,6 +236,9 @@ const STATUS_TONES: Record<IncidentStatus, Tone> = {
   OPEN: "progress",
   PLANNING: "progress",
   POLICY_BLOCKED: "alert",
+  // A deliberate no-action is a clean terminal outcome, not a failure: nothing
+  // was forbidden and nothing is stuck, so it must not borrow the alert color.
+  NO_ACTION: "neutral",
   EXECUTING: "progress",
   MONITORING: "ok",
   RESOLVED: "ok",

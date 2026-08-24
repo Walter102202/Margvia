@@ -3,7 +3,10 @@
 from typing import Any
 
 import httpx
+import pytest
 from fastapi import FastAPI
+from margvia_agents.runner import _every_action_plan_was_removed
+from margvia_domain import CandidatePlan, PlanStep, PolicyResult, VerificationPolicy
 from margvia_platform.ports import Platform
 
 from .conftest import (
@@ -244,3 +247,91 @@ async def test_all_candidates_blocked_marks_incident_policy_blocked(
     # A NO_ACTION candidate passes the gate but scores 0 -> never selected (PRD 16.4).
     zero_step = [plan for plan in plans if not plan["steps"]]
     assert zero_step and all(plan["policy"]["allowed"] for plan in zero_step)
+
+
+async def test_deliberate_no_action_is_not_labeled_policy_blocked(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    """Nothing was forbidden — the agent simply judged no action worth taking.
+
+    The merchant's lever differs from a real gate rejection ("loosen your
+    constraints" vs. "accept this, or disagree with it"), so the two outcomes
+    must not share a terminal status.
+    """
+    signal_id = await _seed_margin_signal(platform, locked_sku=None)
+    # The signal's eligible actions include no margin corrective the planner
+    # would propose, so it returns only zero-step candidates: nothing to block.
+    await platform.store.patch("signals", signal_id, {"eligible_actions": ["request_restock"]})
+
+    response = await client.post(
+        "/internal/agent-runs", json=_trigger(signal_id, "inc_margin000001"), headers=AUTH
+    )
+    assert response.status_code == 200
+    summary = response.json()
+    assert summary["status"] == "NO_ACTION"
+    assert summary["selected_plan_id"] is None
+    assert summary["tool_call_count"] == 0
+
+    incident = await platform.store.get("incidents", "inc_margin000001")
+    assert incident is not None
+    assert incident["status"] == "NO_ACTION"
+
+    # The distinguishing evidence: the gate rejected nothing.
+    plans = await platform.store.query(
+        "plans", [("workflow_run_id", "==", summary["workflow_run_id"])]
+    )
+    assert plans
+    assert all(plan["policy"]["allowed"] for plan in plans)
+    assert all(plan["policy"]["reason_codes"] == [] for plan in plans)
+
+
+def _plan(plan_id: str, *, steps: int) -> CandidatePlan:
+    return CandidatePlan(
+        plan_id=plan_id,
+        incident_id="inc_margin000001",
+        hypothesis="test candidate",
+        steps=[
+            PlanStep(step=index + 1, tool="update_product_price", parameters={})
+            for index in range(steps)
+        ],
+        verification=VerificationPolicy(
+            primary_metric="gross_margin_pct",
+            expected_direction="increase",
+            success_threshold=0.30,
+            window_type="hours",
+            window_value=6,
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("candidates", "allowed", "audit_blocked", "expected"),
+    [
+        # Only the planner's own zero-step candidate: nothing was ever blocked.
+        pytest.param(["hold"], {"hold"}, set(), False, id="no-action-plan-proposed"),
+        # Action plans existed and survived; ranking scored none above zero.
+        pytest.param(
+            ["hold", "act"], {"hold", "act"}, set(), False, id="permitted-but-not-worth-taking"
+        ),
+        # One of two action plans survived: still a judgement, not a block.
+        pytest.param(
+            ["act_a", "act_b"], {"act_b"}, set(), False, id="partially-rejected"
+        ),
+        # Every action plan rejected by the gate — a genuine block.
+        pytest.param(["hold", "act"], {"hold"}, set(), True, id="gate-rejected-all"),
+        # Every action plan removed by the auditor — also nothing left to run.
+        pytest.param(
+            ["hold", "act"], {"hold", "act"}, {"act"}, True, id="auditor-removed-all"
+        ),
+    ],
+)
+def test_block_discriminator(
+    candidates: list[str], allowed: set[str], audit_blocked: set[str], expected: bool
+) -> None:
+    """``hold`` is the zero-step NO_ACTION candidate; every other id has steps."""
+    plans = [_plan(plan_id, steps=0 if plan_id == "hold" else 1) for plan_id in candidates]
+    policies = {
+        plan_id: PolicyResult(plan_id=plan_id, allowed=plan_id in allowed)
+        for plan_id in candidates
+    }
+    assert _every_action_plan_was_removed(plans, policies, audit_blocked) is expected
