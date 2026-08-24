@@ -816,6 +816,15 @@ def test_weekly_revenue_beats_baseline_by_5_percent(weekly: ScenarioResult) -> N
     assert realized >= required, f"realized {realized:.2f} < required {required:.2f}"
 
 
+def test_weekly_dashboard_baseline_is_frozen_at_activation(weekly: ScenarioResult) -> None:
+    """The dashboard's no-action baseline is the projection frozen at goal activation."""
+    baseline = float(weekly.activation_snapshot["projected_weekly_revenue"])
+    assert weekly.dashboard["baseline_forecast"] == pytest.approx(baseline)
+    assert weekly.dashboard["revenue_lift"] == pytest.approx(
+        weekly.dashboard["current_forecast"] - baseline
+    )
+
+
 def test_weekly_complete_causal_trail(weekly: ScenarioResult) -> None:
     """Complete event -> detector -> signal -> plan -> action -> verification trail."""
     for incident in weekly.incidents:

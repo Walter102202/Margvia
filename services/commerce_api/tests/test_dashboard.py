@@ -51,7 +51,6 @@ async def dashboard_fixture(platform, client):
         "checkout": {"started": 40, "completed": 30},
         "campaigns": {},
         "extras": {
-            "baseline_weekly_revenue": 1400.0,
             "projected_gross_margin_pct": 0.40,
         },
         "schema_version": 1,
@@ -61,6 +60,10 @@ async def dashboard_fixture(platform, client):
     goal_response = await client.post("/v1/goals", json=make_contract())
     goal = goal_response.json()
     await client.post(f"/v1/goals/{goal['goal_id']}/activate")
+    # The signal worker freezes the no-action baseline on the goal when it
+    # ingests goal.activated (see margvia_signals.ingest); these unit tests
+    # have no worker, so stamp the frozen value directly.
+    await _freeze_baseline(platform, goal["goal_id"], 1400.0)
 
     await platform.store.put(
         "incidents",
@@ -129,6 +132,60 @@ async def test_dashboard_math(client, dashboard_fixture):
     assert body["gross_margin_projected"] == pytest.approx(0.40)
     assert body["marketing_spend"] == 120.0
     assert body["remaining_budget"] == pytest.approx(180.0)  # 300 budget − 120 spent
+
+
+async def _freeze_baseline(platform, goal_id: str, value: float) -> None:
+    goal_doc = await platform.store.get("goals", goal_id)
+    await platform.store.patch(
+        "goals",
+        goal_id,
+        {"baseline_weekly_revenue": value},
+        expected_version=int(goal_doc["_version"]),
+    )
+
+
+async def test_lift_is_zero_when_the_projection_never_moved(client, platform):
+    """No agent effect: current equals the frozen baseline and the lift is 0."""
+    snapshot = {
+        "snapshot_id": "snap_flat",
+        "store_id": STORE_ID,
+        "projected_weekly_revenue": 2000.0,
+        "extras": {},
+    }
+    await platform.store.put("business_snapshots", f"current_{STORE_ID}", snapshot)
+    goal = (await client.post("/v1/goals", json=make_contract())).json()
+    await client.post(f"/v1/goals/{goal['goal_id']}/activate")
+    await _freeze_baseline(platform, goal["goal_id"], 2000.0)
+
+    body = (await client.get("/v1/dashboard")).json()
+    assert body["baseline_forecast"] == 2000.0
+    assert body["current_forecast"] == 2000.0
+    assert body["revenue_lift"] == 0.0
+
+
+async def test_lift_diverges_once_actions_move_the_live_projection(client, platform):
+    """Executed actions move projected_weekly_revenue; the frozen baseline does not follow."""
+    snapshot = {
+        "snapshot_id": "snap_pre",
+        "store_id": STORE_ID,
+        "projected_weekly_revenue": 2000.0,
+        "extras": {},
+    }
+    await platform.store.put("business_snapshots", f"current_{STORE_ID}", snapshot)
+    goal = (await client.post("/v1/goals", json=make_contract())).json()
+    await client.post(f"/v1/goals/{goal['goal_id']}/activate")
+    await _freeze_baseline(platform, goal["goal_id"], 2000.0)
+
+    await platform.store.put(
+        "business_snapshots",
+        f"current_{STORE_ID}",
+        {**snapshot, "snapshot_id": "snap_post", "projected_weekly_revenue": 2150.5},
+    )
+
+    body = (await client.get("/v1/dashboard")).json()
+    assert body["baseline_forecast"] == 2000.0
+    assert body["current_forecast"] == 2150.5
+    assert body["revenue_lift"] == pytest.approx(150.5)
 
 
 async def test_dashboard_stockout_and_incidents(client, dashboard_fixture):

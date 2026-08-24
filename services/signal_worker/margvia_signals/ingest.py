@@ -77,6 +77,7 @@ MARKER_FIELD = "signal_worker"
 
 GOAL_ACTIVATED = "goal.activated"
 DAILY_REVIEW_DUE = "goal.daily_review_due"
+GOALS = "goals"
 
 
 @dataclass
@@ -160,6 +161,17 @@ async def handle(platform: Platform, event: RawEvent) -> IngestResult:
 
         # --- Routing -------------------------------------------------------------------
         if event.event_type == GOAL_ACTIVATED:
+            # Freeze the no-action baseline on the goal (PRD 10.2,
+            # comparison_baseline "forecast_no_action"): the projection just
+            # recomputed at activation business time, before any agent
+            # intervention. The dashboard's revenue lift compares the live
+            # projection against this frozen value.
+            frozen_goal_id = _goal_id_from_event(event)
+            if frozen_goal_id is not None:
+                goal_doc = await txn.get(GOALS, frozen_goal_id)
+                if goal_doc is not None and "baseline_weekly_revenue" not in goal_doc:
+                    goal_doc["baseline_weekly_revenue"] = snapshot.projected_weekly_revenue
+                    await txn.put(GOALS, frozen_goal_id, goal_doc)
             # Direct agent trigger; no detector evaluation is needed (WF3 addendum 1).
             payload, attributes = business_signal_message(
                 trigger_type="goal_activated",

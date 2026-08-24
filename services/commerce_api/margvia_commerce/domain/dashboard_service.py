@@ -349,9 +349,16 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
 
         revenue_realized = float(snapshot.get("rolling_7d_net_revenue", 0.0))
         current_forecast = float(snapshot.get("projected_weekly_revenue", 0.0))
-        baseline_forecast = float(
-            extras.get("baseline_weekly_revenue", current_forecast)
-        )
+        # No-action baseline: the projection frozen on the goal when the signal
+        # worker ingests goal.activated, so the lift only moves when the live
+        # projection diverges from the pre-intervention forecast.
+        goal_baseline = (goal or {}).get("baseline_weekly_revenue")
+        if goal_baseline is not None:
+            baseline_forecast = float(goal_baseline)
+        else:
+            baseline_forecast = float(
+                extras.get("baseline_weekly_revenue", current_forecast)
+            )
         margin_current = snapshot.get("rolling_7d_gross_margin_pct")
         margin_projected = extras.get("projected_gross_margin_pct", margin_current)
         spend = float(snapshot.get("marketing_spend_total", 0.0))

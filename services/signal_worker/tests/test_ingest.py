@@ -271,6 +271,35 @@ async def test_severity_increase_updates_existing_incident(platform):
     assert second_signal["incident_id"] == incident_id
 
 
+async def test_goal_activated_freezes_the_no_action_baseline_on_the_goal(platform):
+    """Ingesting goal.activated stamps the freshly recomputed projection on the goal."""
+    await seed_low_margin(platform)  # projected weekly revenue 1400 (see docstring)
+    goal_id = "goal_001"
+    event = make_event("goal.activated", payload={"goal_id": goal_id}, entity_ids=(goal_id,))
+
+    await handle(platform, event)
+
+    pointer = await platform.store.get("business_snapshots", pointer_doc_id(STORE_ID))
+    stored = await platform.store.get("goals", goal_id)
+    assert stored["baseline_weekly_revenue"] == pointer["projected_weekly_revenue"]
+    assert stored["baseline_weekly_revenue"] == pytest.approx(1400.0)
+
+
+async def test_goal_activated_never_overwrites_an_existing_baseline(platform):
+    await seed_low_margin(platform)
+    goal_doc = await platform.store.get("goals", "goal_001")
+    goal_doc["baseline_weekly_revenue"] = 999.0
+    await platform.store.put("goals", "goal_001", goal_doc)
+
+    await handle(
+        platform,
+        make_event("goal.activated", payload={"goal_id": "goal_001"}, entity_ids=("goal_001",)),
+    )
+
+    stored = await platform.store.get("goals", "goal_001")
+    assert stored["baseline_weekly_revenue"] == 999.0
+
+
 async def test_goal_activated_publishes_trigger_without_detectors(platform):
     goal = make_goal()
     await platform.store.put("goals", goal.goal_id, goal.model_dump(mode="json"))
