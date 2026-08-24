@@ -54,6 +54,32 @@ def to_response_format(schema: type[BaseModel]) -> dict[str, Any]:
     }
 
 
+def normalize_usage(response: LlmResponse) -> LlmResponse:
+    """Restate OpenAI token usage in the genai shape the cost catalog prices.
+
+    ``compute_cost_usd`` bills the genai contract, where ``candidates`` and
+    ``thoughts`` are disjoint buckets that sum into the total. OpenAI's are not:
+    ``reasoning_tokens`` is an itemization *inside* ``output_tokens``, billed at
+    the output rate — and ADK maps ``candidates_token_count`` from
+    ``completion_tokens`` while separately mapping ``thoughts_token_count`` from
+    ``completion_tokens_details.reasoning_tokens`` (``lite_llm.py``). Priced as
+    genai, every reasoning token is charged twice; with the ActionPlanner at
+    ``xhigh`` that is most of the output on the most expensive stage.
+
+    Subtracting the overlap here — rather than special-casing the provider in the
+    pricing math, which is correct for Gemini and must stay that way — leaves
+    ``prompt + candidates + thoughts`` equal to OpenAI's own total.
+    """
+    usage = response.usage_metadata
+    if usage is None:
+        return response
+    thoughts = usage.thoughts_token_count
+    candidates = usage.candidates_token_count
+    if thoughts and candidates and candidates >= thoughts:
+        usage.candidates_token_count = candidates - thoughts
+    return response
+
+
 def _find_stage(llm_request: LlmRequest) -> str | None:
     """The ``MARGVIA_STAGE:`` marker, if present (same convention as FakeGeminiLlm)."""
     system = llm_request.config.system_instruction if llm_request.config else None
@@ -87,12 +113,12 @@ class MargviaLiteLlm(LiteLlm):
         if effort is None:
             # No marker or unmapped stage: the provider's default effort.
             async for response in super().generate_content_async(llm_request, stream):
-                yield response
+                yield normalize_usage(response)
             return
         async for response in self._for_effort(effort).generate_content_async(
             llm_request, stream
         ):
-            yield response
+            yield normalize_usage(response)
 
     def _for_effort(self, effort: str) -> LiteLlm:
         delegate = self._effort_delegates.get(effort)

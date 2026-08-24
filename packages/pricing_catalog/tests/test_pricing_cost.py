@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 MODEL = "gemini-3.7-flash"
 AT_V1 = datetime(2026, 8, 19, 12, 0, tzinfo=UTC)  # pricing_v1 window
-AT_V2 = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)  # pricing_v2 window
+AT_V2 = datetime(2027, 2, 1, 12, 0, tzinfo=UTC)  # pricing_v2 window
 
 FULL_USAGE = UsageBreakdown(
     prompt_tokens=1_000_000,
@@ -21,14 +21,14 @@ FULL_USAGE = UsageBreakdown(
     total_tokens=1_340_000,  # genai total = prompt + candidates + tool_use + thoughts
 )
 
-# Hand-computed against the seeded demo prices. ``prompt_tokens`` already contains
+# Hand-computed against the seeded list prices. ``prompt_tokens`` already contains
 # the 0.4M cached tokens (genai contract), so only the 0.6M non-cached remainder is
 # billed at the prompt rate; the cached tokens are billed once, at the cached rate.
-# v1: 0.6M*0.30 + 0.2M*2.50 + 0.4M*0.075 + 0.1M*0.30 + 0.04M*2.50 (all per 1M)
-#   = 0.18 + 0.50 + 0.03 + 0.03 + 0.10 = 0.84
-# v2: 0.21 + 0.55 + 0.036 + 0.035 + 0.11 = 0.941
-EXPECTED_V1 = Decimal("0.84")
-EXPECTED_V2 = Decimal("0.941")
+# v1: 0.6M*0.75 + 0.2M*3.75 + 0.4M*0.075 + 0.1M*0.75 + 0.04M*3.75 (all per 1M)
+#   = 0.45 + 0.75 + 0.03 + 0.075 + 0.15 = 1.455
+# v2: 0.90 + 1.50 + 0.06 + 0.15 + 0.30 = 2.91
+EXPECTED_V1 = Decimal("1.455")
+EXPECTED_V2 = Decimal("2.91")
 
 
 @pytest.fixture(scope="module")
@@ -53,9 +53,9 @@ class TestOkPath:
     def test_partial_usage_none_categories_bill_as_zero(self, catalog: PricingCatalog):
         usage = UsageBreakdown(prompt_tokens=1234, candidate_tokens=567)
         result = estimate_cost(usage, MODEL, AT_V1, catalog)
-        # 1234*0.30/1M = 0.0003702 ; 567*2.50/1M = 0.0014175 ; sum = 0.0017877
+        # 1234*0.75/1M = 0.0009255 ; 567*3.75/1M = 0.00212625 ; sum = 0.00305175
         assert result.status == "OK"
-        assert result.estimated_cost_usd == Decimal("0.0017877")
+        assert result.estimated_cost_usd == Decimal("0.00305175")
 
     def test_tiny_cached_usage_keeps_full_precision(self, catalog: PricingCatalog):
         usage = UsageBreakdown(cached_content_tokens=1)
@@ -66,13 +66,13 @@ class TestOkPath:
     def test_cached_tokens_are_not_billed_twice(self, catalog: PricingCatalog):
         """PRD §24.7: cached tokens are inside prompt_tokens, so bill the remainder.
 
-        A naive additive formula would charge 1.0M*0.30 + 0.4M*0.075 = 0.33.
+        A naive additive formula would charge 1.0M*0.75 + 0.4M*0.075 = 0.78.
         """
         usage = UsageBreakdown(prompt_tokens=1_000_000, cached_content_tokens=400_000)
         result = estimate_cost(usage, MODEL, AT_V1, catalog)
-        # (1.0M - 0.4M)*0.30/1M + 0.4M*0.075/1M = 0.18 + 0.03 = 0.21
+        # (1.0M - 0.4M)*0.75/1M + 0.4M*0.075/1M = 0.45 + 0.03 = 0.48
         assert result.status == "OK"
-        assert result.estimated_cost_usd == Decimal("0.21")
+        assert result.estimated_cost_usd == Decimal("0.48")
 
     def test_cached_exceeding_prompt_clamps_billable_prompt_to_zero(
         self, catalog: PricingCatalog
@@ -103,6 +103,36 @@ class TestOkPath:
         second = estimate_cost(FULL_USAGE, MODEL, AT_V1, catalog)
         assert first == second
         assert first.model_dump() == second.model_dump()
+
+
+class TestLunaPricing:
+    """openai/gpt-5.6-luna via LiteLLM — catalog pricing_v3, OpenAI list prices."""
+
+    def test_hand_computed_cost_with_thought_tokens(self, catalog: PricingCatalog):
+        usage = UsageBreakdown(
+            prompt_tokens=100_000,  # includes the 20k cached tokens (provider contract)
+            candidate_tokens=8_000,
+            cached_content_tokens=20_000,
+            thought_tokens=30_000,
+            total_tokens=138_000,
+        )
+        result = estimate_cost(usage, "openai/gpt-5.6-luna", AT_V1, catalog)
+        # 80k*0.20/1M + 8k*1.20/1M + 20k*0.02/1M + 30k*1.20/1M
+        #   = 0.016 + 0.0096 + 0.0004 + 0.036 = 0.062
+        assert result.status == "OK"
+        assert result.pricing_catalog_version == "pricing_v3"
+        assert result.estimated_cost_usd == Decimal("0.062")
+
+    def test_thought_tokens_bill_at_the_output_rate(self, catalog: PricingCatalog):
+        """OpenAI bills reasoning tokens as output tokens (see the catalog note)."""
+        thought_only = estimate_cost(
+            UsageBreakdown(thought_tokens=1_000_000), "openai/gpt-5.6-luna", AT_V1, catalog
+        )
+        output_only = estimate_cost(
+            UsageBreakdown(candidate_tokens=1_000_000), "openai/gpt-5.6-luna", AT_V1, catalog
+        )
+        assert thought_only.estimated_cost_usd == output_only.estimated_cost_usd
+        assert thought_only.estimated_cost_usd == Decimal("1.20")
 
 
 class TestUsageUnavailable:

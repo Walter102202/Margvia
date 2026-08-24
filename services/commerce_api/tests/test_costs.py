@@ -151,7 +151,36 @@ async def test_call_without_usage_counts_but_adds_no_cost(client, cost_fixture):
     runs = {row["workflow_run_id"]: row for row in body["by_run"]}
     # run_2 has one costed call (0.003) and one USAGE_UNAVAILABLE call.
     assert runs["run_2"]["model_call_count"] == 2
+    assert runs["run_2"]["unpriced_call_count"] == 1
     assert Decimal(runs["run_2"]["estimated_cost_usd"]) == Decimal("0.003")
+    assert body["total"]["unpriced_call_count"] == 1
+
+
+async def test_all_calls_unpriced_reports_null_never_a_silent_zero(client, platform):
+    """A goal whose every call has no computable cost must expose null, not "$0"."""
+    goal_id = (await client.post("/v1/goals", json=make_contract())).json()["goal_id"]
+    for i in range(2):
+        # NO_PRICING shape: usage metadata present, but the model has no catalog entry.
+        call = _model_call(
+            f"llm_np_{i}",
+            run_id="run_np",
+            incident_id=None,
+            started_at=f"2026-08-19T09:0{i}:00+00:00",
+            cost="0.001",  # only to get usage populated; overridden below
+        )
+        call["goal_id"] = goal_id
+        call["model"] = "some-unknown-model"
+        call["estimated_cost_usd"] = None
+        call["pricing_catalog_version"] = None
+        await platform.store.put("model_calls", call["model_call_id"], call)
+
+    body = (await client.get(f"/v1/goals/{goal_id}/costs")).json()
+    total = body["total"]
+    assert total["model_call_count"] == 2
+    assert total["unpriced_call_count"] == 2
+    assert total["estimated_cost_usd"] is None
+    runs = {row["workflow_run_id"]: row for row in body["by_run"]}
+    assert runs["run_np"]["estimated_cost_usd"] is None
 
 
 async def test_costs_unknown_goal_404(client):

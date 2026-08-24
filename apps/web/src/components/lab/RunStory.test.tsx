@@ -56,7 +56,8 @@ function aggregate(patch: Partial<LabAggregate> = {}): LabAggregate {
       modelCallCount: 0,
       toolCallCount: 0,
       estimatedCostUsd: 0,
-      callsWithoutCost: 0,
+      callsWithoutUsage: 0,
+      callsWithoutPricing: 0,
       tokens: {
         prompt_tokens: 0,
         candidate_tokens: 0,

@@ -3,7 +3,8 @@
 The catalog holds one :class:`PricingVersion` per document. Each version applies to
 every model matching its ``model_pattern`` (``fnmatch`` glob) from ``effective_from``
 onward, until a later matching version takes effect. Prices are Decimal end-to-end;
-the shipped seed data contains clearly-marked demo prices, never real list prices.
+the shipped seed data carries the providers' real list prices, with source URLs and
+the retrieval date recorded in the catalog ``note``.
 """
 
 from __future__ import annotations

@@ -14,31 +14,50 @@ def catalog() -> PricingCatalog:
 
 
 class TestLoadDefault:
-    def test_two_seeded_versions_with_expected_ids_and_dates(self, catalog: PricingCatalog):
-        assert [v.pricing_version_id for v in catalog.versions] == ["pricing_v1", "pricing_v2"]
-        assert catalog.versions[0].effective_from == datetime(2026, 8, 1, tzinfo=UTC)
-        assert catalog.versions[1].effective_from == datetime(2026, 9, 15, tzinfo=UTC)
+    def test_seeded_versions_with_expected_ids_and_dates(self, catalog: PricingCatalog):
+        assert [v.pricing_version_id for v in catalog.versions] == [
+            "pricing_v1",
+            "pricing_v3",
+            "pricing_v2",
+        ]
+        by_id = {v.pricing_version_id: v for v in catalog.versions}
+        assert by_id["pricing_v1"].effective_from == datetime(2026, 8, 1, tzinfo=UTC)
+        assert by_id["pricing_v2"].effective_from == datetime(2027, 1, 1, tzinfo=UTC)
+        assert by_id["pricing_v3"].effective_from == datetime(2026, 8, 1, tzinfo=UTC)
 
     def test_seeded_prices_are_exact_decimals(self, catalog: PricingCatalog):
+        # Gemini API list prices (introductory window; see the catalog note for sources).
         v1 = catalog.versions[0].usd_per_1m
-        assert v1.prompt == Decimal("0.30")
-        assert v1.candidate == Decimal("2.50")
+        assert v1.prompt == Decimal("0.75")
+        assert v1.candidate == Decimal("3.75")
         assert v1.cached_content == Decimal("0.075")
-        assert v1.tool_use_prompt == Decimal("0.30")
-        assert v1.thought == Decimal("2.50")
+        assert v1.tool_use_prompt == Decimal("0.75")
+        assert v1.thought == Decimal("3.75")
         assert all(
             isinstance(p, Decimal)
             for p in (v1.prompt, v1.candidate, v1.cached_content, v1.tool_use_prompt, v1.thought)
         )
 
     def test_v2_prices_differ_from_v1(self, catalog: PricingCatalog):
-        v1, v2 = catalog.versions
+        by_id = {v.pricing_version_id: v for v in catalog.versions}
+        v1, v2 = by_id["pricing_v1"], by_id["pricing_v2"]
         assert v2.usd_per_1m != v1.usd_per_1m
-        assert v2.usd_per_1m.prompt == Decimal("0.35")
-        assert v2.usd_per_1m.candidate == Decimal("2.75")
+        assert v2.usd_per_1m.prompt == Decimal("1.50")
+        assert v2.usd_per_1m.candidate == Decimal("7.50")
 
-    def test_demo_note_is_present(self, catalog: PricingCatalog):
-        assert "DEMO" in catalog.note.upper()
+    def test_luna_prices_match_openai_list(self, catalog: PricingCatalog):
+        # OpenAI short-context list prices; reasoning (thought) bills as output.
+        by_id = {v.pricing_version_id: v for v in catalog.versions}
+        luna = by_id["pricing_v3"].usd_per_1m
+        assert luna.prompt == Decimal("0.20")
+        assert luna.candidate == Decimal("1.20")
+        assert luna.cached_content == Decimal("0.02")
+        assert luna.tool_use_prompt == Decimal("0.20")
+        assert luna.thought == Decimal("1.20")
+
+    def test_note_records_pricing_sources(self, catalog: PricingCatalog):
+        assert "ai.google.dev" in catalog.note
+        assert "developers.openai.com" in catalog.note
 
 
 class TestResolve:
@@ -47,20 +66,27 @@ class TestResolve:
         assert version.pricing_version_id == "pricing_v1"
 
     def test_resolves_v2_after_second_effective_date(self, catalog: PricingCatalog):
-        version = catalog.resolve("gemini-3.7-flash", datetime(2026, 10, 1, tzinfo=UTC))
+        version = catalog.resolve("gemini-3.7-flash", datetime(2027, 2, 1, tzinfo=UTC))
         assert version.pricing_version_id == "pricing_v2"
 
     def test_boundary_is_inclusive_on_effective_from(self, catalog: PricingCatalog):
         just_before = catalog.resolve(
-            "gemini-3.7-flash", datetime(2026, 9, 14, 23, 59, 59, tzinfo=UTC)
+            "gemini-3.7-flash", datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)
         )
-        exactly_at = catalog.resolve("gemini-3.7-flash", datetime(2026, 9, 15, 0, 0, 0, tzinfo=UTC))
+        exactly_at = catalog.resolve("gemini-3.7-flash", datetime(2027, 1, 1, 0, 0, 0, tzinfo=UTC))
         assert just_before.pricing_version_id == "pricing_v1"
         assert exactly_at.pricing_version_id == "pricing_v2"
 
     def test_fnmatch_pattern_covers_model_suffixes(self, catalog: PricingCatalog):
         version = catalog.resolve("gemini-3.7-flash-001", datetime(2026, 8, 19, tzinfo=UTC))
         assert version.pricing_version_id == "pricing_v1"
+
+    def test_resolves_luna_with_and_without_provider_prefix(self, catalog: PricingCatalog):
+        """LiteLLM reports the provider-prefixed id; the bare id must also resolve."""
+        at = datetime(2026, 8, 19, tzinfo=UTC)
+        prefixed = catalog.resolve("openai/gpt-5.6-luna", at)
+        bare = catalog.resolve("gpt-5.6-luna", at)
+        assert prefixed.pricing_version_id == bare.pricing_version_id == "pricing_v3"
 
     def test_unknown_model_raises(self, catalog: PricingCatalog):
         with pytest.raises(NoPricingError):
@@ -71,8 +97,8 @@ class TestResolve:
             catalog.resolve("gemini-3.7-flash", datetime(2026, 7, 1, tzinfo=UTC))
 
     def test_naive_datetime_is_treated_as_utc(self, catalog: PricingCatalog):
-        naive = catalog.resolve("gemini-3.7-flash", datetime(2026, 9, 15, 0, 0, 0))
-        aware = catalog.resolve("gemini-3.7-flash", datetime(2026, 9, 15, 0, 0, 0, tzinfo=UTC))
+        naive = catalog.resolve("gemini-3.7-flash", datetime(2027, 1, 1, 0, 0, 0))
+        aware = catalog.resolve("gemini-3.7-flash", datetime(2027, 1, 1, 0, 0, 0, tzinfo=UTC))
         assert naive.pricing_version_id == aware.pricing_version_id == "pricing_v2"
 
 

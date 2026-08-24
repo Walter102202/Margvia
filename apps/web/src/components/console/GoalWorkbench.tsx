@@ -167,6 +167,14 @@ function CurrentGoalCard({
                   {formatModelCost(costs.data.total.estimated_cost_usd)}
                 </span>
               </div>
+              {costs.data.total.unpriced_call_count > 0 && (
+                // Without this the total reads as the full cost of the goal when
+                // it is only a partial sum (PRD 25: no value is fabricated).
+                <p className="mt-1 text-sm text-amber-700">
+                  {formatInt(costs.data.total.unpriced_call_count)} of those calls could not
+                  be priced and are excluded from this total.
+                </p>
+              )}
             </div>
           )}
         </div>

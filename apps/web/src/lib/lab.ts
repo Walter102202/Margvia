@@ -160,8 +160,10 @@ export interface LabTotals {
   toolCallCount: number;
   /** Sum over model calls whose estimated_cost_usd is present, in USD. */
   estimatedCostUsd: number;
-  /** Calls with no usage metadata (cost status USAGE_UNAVAILABLE). */
-  callsWithoutCost: number;
+  /** Calls the provider reported no usage for (cost status USAGE_UNAVAILABLE). */
+  callsWithoutUsage: number;
+  /** Calls with usage the catalog could not price (cost status NO_PRICING). */
+  callsWithoutPricing: number;
   tokens: Record<UsageCategory, number>;
 }
 
@@ -555,13 +557,19 @@ export function aggregateTraces(
     modelCallCount: modelCalls.size,
     toolCallCount: actions.size,
     estimatedCostUsd: 0,
-    callsWithoutCost: 0,
+    callsWithoutUsage: 0,
+    callsWithoutPricing: 0,
     tokens: zeroTokens(),
   };
   for (const call of modelCalls.values()) {
     const cost = parseCost(call.estimated_cost_usd);
-    if (cost === null) totals.callsWithoutCost += 1;
-    else totals.estimatedCostUsd += cost;
+    if (cost === null) {
+      // ModelCallSummary persists no cost status (PRD 24.5 fixes its fields), but
+      // the two reasons are distinguishable: the provider reported no usage at
+      // all, or it did and the catalog had no price for the model.
+      if (call.usage === null || call.usage === undefined) totals.callsWithoutUsage += 1;
+      else totals.callsWithoutPricing += 1;
+    } else totals.estimatedCostUsd += cost;
     const usage = call.usage ?? {};
     for (const category of USAGE_CATEGORIES) {
       totals.tokens[category] += Number(usage[category] ?? 0) || 0;

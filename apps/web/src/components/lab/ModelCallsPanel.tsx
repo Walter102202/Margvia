@@ -82,10 +82,16 @@ export default function ModelCallsPanel({
           cached {formatInt(totals.tokens.cached_content_tokens)} · tool-use{" "}
           {formatInt(totals.tokens.tool_use_prompt_tokens)}
         </span>
-        {totals.callsWithoutCost > 0 && (
+        {totals.callsWithoutUsage > 0 && (
           <span className="text-amber-700">
-            {formatInt(totals.callsWithoutCost)} call(s) without usage metadata
+            {formatInt(totals.callsWithoutUsage)} call(s) without usage metadata
             (USAGE_UNAVAILABLE)
+          </span>
+        )}
+        {totals.callsWithoutPricing > 0 && (
+          <span className="text-amber-700">
+            {formatInt(totals.callsWithoutPricing)} call(s) with no catalog price
+            (NO_PRICING)
           </span>
         )}
       </div>

@@ -249,8 +249,10 @@ export type UsageCategory =
 
 export interface CostBucket {
   model_call_count: number;
-  /** Decimal serialized as string, USD. */
-  estimated_cost_usd: string;
+  /** Calls with no computable cost (unknown model or missing usage metadata). */
+  unpriced_call_count: number;
+  /** Decimal serialized as string, USD; null when no call in the bucket could be priced. */
+  estimated_cost_usd: string | null;
   tokens: Record<UsageCategory, number>;
 }
 
@@ -345,7 +347,8 @@ export interface Dashboard {
     horizon: Horizon;
   } | null;
   model_call_count: number;
-  estimated_model_cost_usd: string;
+  /** Null when model calls exist but none could be priced (never a silent "$0"). */
+  estimated_model_cost_usd: string | null;
   /** Live Scenario Lab run mirrored into the console (null when nothing is running). */
   lab: {
     scenario_run_id: string;

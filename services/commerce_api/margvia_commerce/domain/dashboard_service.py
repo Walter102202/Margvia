@@ -78,6 +78,7 @@ def business_as_of(snapshot: dict, fallback: datetime) -> datetime:
 def _zero_bucket() -> dict[str, Any]:
     return {
         "model_call_count": 0,
+        "unpriced_call_count": 0,
         "estimated_cost_usd": Decimal("0"),
         "tokens": dict.fromkeys(USAGE_CATEGORIES, 0),
     }
@@ -88,14 +89,28 @@ def _accumulate(bucket: dict[str, Any], call: dict) -> None:
     cost = call.get("estimated_cost_usd")
     if cost is not None:
         bucket["estimated_cost_usd"] += Decimal(str(cost))
+    else:
+        bucket["unpriced_call_count"] += 1
     usage = call.get("usage") or {}
     for category in USAGE_CATEGORIES:
         bucket["tokens"][category] += int(usage.get(category, 0) or 0)
 
 
 def _finalize(bucket: dict[str, Any]) -> dict[str, Any]:
+    """A bucket where NO call could be priced reports cost ``None``, not "0".
+
+    An unknown model (cost status ``NO_PRICING``) or missing usage metadata must
+    never masquerade as a genuinely free run — a silent $0.00 in the console reads
+    as a bug. Partially priced buckets still report the sum of the known costs,
+    with ``unpriced_call_count`` flagging the undercount.
+    """
     out = dict(bucket)
-    out["estimated_cost_usd"] = str(bucket["estimated_cost_usd"])
+    if bucket["model_call_count"] > 0 and bucket["unpriced_call_count"] == bucket[
+        "model_call_count"
+    ]:
+        out["estimated_cost_usd"] = None
+    else:
+        out["estimated_cost_usd"] = str(bucket["estimated_cost_usd"])
     return out
 
 
