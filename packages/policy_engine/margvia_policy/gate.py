@@ -8,7 +8,11 @@ a deterministic reason code plus ``{rule, limit, observed}`` in
 
 Boundary semantics follow the PRD wording exactly: "below the minimum" fails
 only when ``observed < limit`` (equality passes) and "exceeds" fails only when
-``observed > limit`` (equality passes).
+``observed > limit`` (equality passes). Because equality passes, every float
+comparison carries :data:`LIMIT_EPSILON`: a value that is AT the limit up to
+arithmetic noise is at the limit. Without it, a planner move that is exactly
+the allowed 8% ($32.00 -> $34.56) computes as 0.08000000000000007 and gets
+rejected for the representation error, not the plan.
 
 Typed step parameters inspected by the price/discount rules — kept consistent
 with the PRD 16.1 example style (explicit ids/values such as
@@ -67,11 +71,21 @@ __all__ = ["evaluate_plan"]
 #: stockout diagnostics (never a real SKU id).
 _STORE_WIDE = "__store__"
 
+#: Absolute tolerance for float limit comparisons. Equality passes every PRD
+#: 16.3 boundary, so a breach only counts beyond this epsilon — a value equal
+#: to the limit up to float representation noise IS at the limit (see the
+#: module docstring for the real 8%-exact rejection this prevents). Orders of
+#: magnitude below any business-meaningful difference in the compared units
+#: (fractions, probabilities, dollars).
+LIMIT_EPSILON = 1e-9
+
 #: Post-vs-baseline stockout probabilities are 500-draw Monte Carlo estimates;
 #: their standard error is up to ~0.022 (p=0.5), so an apparent worsening
 #: smaller than this is estimator noise, not evidence the plan created risk.
-#: The strict-improvement branch for the incident's own SKUs deliberately gets
-#: no tolerance: exact equality there is the no-op signature being rejected.
+#: Applies ONLY to the worsening comparison of an already-breaching SKU, never
+#: to the absolute ceiling; and the strict-improvement branch for the
+#: incident's own SKUs deliberately gets no tolerance: equality there is the
+#: no-op signature being rejected.
 STOCKOUT_NOISE_TOLERANCE = 0.01
 
 
@@ -105,11 +119,13 @@ def evaluate_plan(
     """
     # Each entry: (reason_code, limit, observed).
     failures: list[tuple[str, Any, Any]] = []
+    # Extra per-rule diagnostics merged into the reason's evaluated_values entry.
+    extras: dict[str, dict[str, Any]] = {}
     hard = goal.hard_constraints
     risk = goal.risk_constraints
 
     # Rule 1 — expected gross margin below the minimum.
-    if sim.expected_gross_margin_pct < hard.minimum_gross_margin_pct:
+    if sim.expected_gross_margin_pct < hard.minimum_gross_margin_pct - LIMIT_EPSILON:
         failures.append(
             (MARGIN_BELOW_MINIMUM, hard.minimum_gross_margin_pct, sim.expected_gross_margin_pct)
         )
@@ -140,53 +156,71 @@ def evaluate_plan(
     if discount_failed:
         failures.append((DISCOUNT_LIMIT, risk.maximum_discount_pct, discount_observed))
 
-    # Rule 4 — post-action stockout probability exceeds the maximum, PER SKU.
-    # The limit bounds the risk an action may CREATE or WORSEN (PRD 10.2 names it
-    # "maximum_stockout_probability_after_action"), and the comparison is made
-    # SKU BY SKU against that SKU's own baseline. Comparing the store-wide max
+    # Rule 4 — post-action stockout probability, PER SKU, relative to that SKU's
+    # own simulated baseline. The limit bounds the risk an action may CREATE or
+    # WORSEN (PRD 10.2 names it "maximum_stockout_probability_after_action"),
+    # and the comparison is made SKU BY SKU. Comparing the store-wide max
     # against the store-wide baseline max — as this rule once did — hides every
     # breach a plan creates on a SKU that is not the worst one in the store: a
     # plan driving sku_B from 0.02 to 0.85 while sku_A sits at 0.90 leaves the
     # max unchanged and used to pass with no reason code.
     #
-    # The carve-out is PRD 14.1 feasibility, now scoped to the individual SKU: a
-    # SKU whose baseline risk already exceeds the limit — exactly the condition
-    # an inventory incident is mitigating — may still exceed it afterwards as
-    # long as the plan does not make it worse (PRD 25 item 14). For the SKUs
-    # THIS incident is about (``strict_improvement_skus``) the bar is higher:
-    # equality is a breach, because a plan produced for that incident that
-    # leaves its at-risk SKU untouched is not mitigating anything — before the
-    # simulator's placement_demand_reallocation model the gate rubber-stamped
-    # exactly those no-ops (measured 1.00 -> 1.00). The strictness is scoped
-    # to the incident's own SKUs so a standing breach never blocks unrelated
-    # incidents from acting (a campaign pause is not required to fix the hair
-    # oil's stockout). A SKU with no baseline diagnostic is compared against
-    # 0.0, i.e. the plain literal rule (fail closed).
+    # Per SKU, the branch is chosen by where the BASELINE sits:
     #
-    # A plan with no steps takes no action, so there is no "after action" state to
-    # bound; NO_ACTION must stay selectable (PRD 16.1), exactly as rule 9 treats it.
+    # * baseline within the ceiling — the plain absolute rule: post must stay
+    #   within the ceiling too (post <= limit, up to LIMIT_EPSILON).
+    # * baseline already past the ceiling — exactly the condition an inventory
+    #   incident is mitigating — an absolute post-action ceiling would be
+    #   unsatisfiable (measured 0.998 baseline vs a 0.10 ceiling: no plan can
+    #   ever comply, and every variant was POLICY_BLOCKED). This branch is a
+    #   DELIBERATE DIVERGENCE from PRD 16.3, which states rule 4 absolutely and
+    #   grants no exemption: read literally it paralyses the agent in the one
+    #   situation the constraint exists to resolve. Until PRD v3 settles it,
+    #   the gate bounds what the action DOES rather than where it lands: the
+    #   plan must not make that SKU worse, and for the SKUs THIS incident is about
+    #   (``strict_improvement_skus``) it must strictly improve them — a plan
+    #   produced for that incident that leaves its at-risk SKU untouched is
+    #   not mitigating anything (before the simulator's
+    #   placement_demand_reallocation model the gate rubber-stamped exactly
+    #   those no-ops, measured 1.00 -> 1.00). The strictness is scoped to the
+    #   incident's own SKUs so a standing breach never blocks unrelated
+    #   incidents from acting (a campaign pause is not required to fix the
+    #   hair oil's stockout).
+    #
+    # A SKU with no baseline diagnostic is compared against 0.0, i.e. the plain
+    # literal rule (fail closed). A plan with no steps takes no action, so there
+    # is no "after action" state to bound; NO_ACTION must stay selectable
+    # (PRD 16.1), exactly as rule 9 treats it.
     stockout_limit = risk.maximum_stockout_probability_after_action
     strict_skus = strict_improvement_skus or frozenset()
     if plan.steps:
         post_by_sku, baseline_by_sku = _stockout_by_sku(sim)
-        breaching = [
-            value
-            for sku, value in post_by_sku.items()
-            if value > stockout_limit
-            and (
-                value > baseline_by_sku.get(sku, 0.0) + STOCKOUT_NOISE_TOLERANCE
-                or (sku in strict_skus and value >= baseline_by_sku.get(sku, 0.0))
-            )
-        ]
+        breaching: list[tuple[float, float]] = []
+        for sku, post in post_by_sku.items():
+            baseline = baseline_by_sku.get(sku, 0.0)
+            if baseline > stockout_limit + LIMIT_EPSILON:
+                if sku in strict_skus:
+                    breached = not (post < baseline - LIMIT_EPSILON)
+                else:
+                    breached = post > baseline + STOCKOUT_NOISE_TOLERANCE
+            else:
+                breached = post > stockout_limit + LIMIT_EPSILON
+            if breached:
+                breaching.append((post, baseline))
         if breaching:
-            failures.append((STOCKOUT_RISK_LIMIT, stockout_limit, max(breaching)))
+            worst_post, worst_baseline = max(breaching)
+            failures.append((STOCKOUT_RISK_LIMIT, stockout_limit, worst_post))
+            # Baseline + post make the verdict auditable from the trace: without
+            # them a relative rejection is indistinguishable from the absolute
+            # ceiling (the 0.998-baseline block read as "0.998 > 0.1").
+            extras[STOCKOUT_RISK_LIMIT] = {"baseline": worst_baseline, "post": worst_post}
 
     # Rule 5 — expected downside exceeds the merchant's limit.
-    if sim.expected_downside > risk.maximum_expected_downside:
+    if sim.expected_downside > risk.maximum_expected_downside + LIMIT_EPSILON:
         failures.append((DOWNSIDE_LIMIT, risk.maximum_expected_downside, sim.expected_downside))
 
     # Rule 6 — confidence below the minimum.
-    if sim.confidence < risk.minimum_plan_confidence:
+    if sim.confidence < risk.minimum_plan_confidence - LIMIT_EPSILON:
         failures.append((CONFIDENCE_BELOW_MINIMUM, risk.minimum_plan_confidence, sim.confidence))
 
     # Rule 7 — a requested tool is not allowed (by the goal contract or the registry).
@@ -218,7 +252,12 @@ def evaluate_plan(
         allowed=not failures,
         reason_codes=[code for code, _limit, _observed in failures],
         evaluated_values={
-            code: {"rule": RULE_DESCRIPTIONS[code], "limit": limit, "observed": observed}
+            code: {
+                "rule": RULE_DESCRIPTIONS[code],
+                "limit": limit,
+                "observed": observed,
+                **extras.get(code, {}),
+            }
             for code, limit, observed in failures
         },
     )
@@ -312,7 +351,8 @@ def _step_limit_breached(
 
     * no matching step → ``(False, None)`` — the rule passes vacuously;
     * any matching step unmeasurable → ``(True, None)`` — fail closed;
-    * otherwise → ``(max_fraction > limit, max_fraction)``.
+    * otherwise → ``(max_fraction > limit + LIMIT_EPSILON, max_fraction)`` —
+      at-the-limit passes even when the division carries float noise.
     """
     fractions = [extract(step.parameters) for step in plan.steps if step.tool == tool]
     if not fractions:
@@ -320,7 +360,7 @@ def _step_limit_breached(
     if any(fraction is None for fraction in fractions):
         return True, None
     observed = max(fraction for fraction in fractions if fraction is not None)
-    return observed > limit, observed
+    return observed > limit + LIMIT_EPSILON, observed
 
 
 def _string_values(value: Any) -> Iterator[str]:

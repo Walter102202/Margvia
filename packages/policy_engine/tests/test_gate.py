@@ -22,7 +22,7 @@ def _assert_single_failure(result, code, *, limit, observed):
     assert result.allowed is False
     assert result.reason_codes == [code]
     entry = result.evaluated_values[code]
-    assert set(entry) == {"rule", "limit", "observed"}
+    assert {"rule", "limit", "observed"} <= set(entry)
     assert entry["limit"] == limit
     assert entry["observed"] == observed
     assert isinstance(entry["rule"], str) and entry["rule"]
@@ -77,6 +77,19 @@ class TestPriceChangeRule:
     def test_change_at_limit_passes(self, run_gate, make_plan):
         plan = _price_plan(make_plan, sku="sku_A", new_price=108.0)
         assert run_gate(plan=plan).allowed is True
+
+    def test_change_exactly_at_limit_with_float_noise_passes(self, run_gate, make_plan):
+        """$32.00 -> $34.56 IS exactly 8% — the weekly_autopilot trace case.
+
+        In binary floating point ``(34.56 - 32.0) / 32.0`` evaluates to
+        0.08000000000000007, and a bare ``> limit`` comparison rejected the
+        only in-limit mitigation plan. At-the-limit passes (PRD 16.3 boundary
+        semantics), so the comparison must absorb arithmetic noise.
+        """
+        plan = _price_plan(make_plan, sku="sku_A", new_price=34.56)
+        result = run_gate(plan=plan, current_prices={"sku_A": 32.0})
+        assert result.allowed is True
+        assert result.reason_codes == []
 
     def test_change_above_limit_fails(self, run_gate, make_plan):
         plan = _price_plan(make_plan, sku="sku_A", new_price=110.0)
@@ -297,6 +310,84 @@ class TestStockoutRule:
         _assert_single_failure(
             run_gate(sim=sim), STOCKOUT_RISK_LIMIT, limit=0.10, observed=0.55
         )
+
+    def test_improving_the_incident_sku_passes_even_far_above_the_ceiling(
+        self, run_gate, make_sim
+    ):
+        """The weekly_autopilot trace case: baseline 0.998 is already far past the
+        0.10 ceiling, so an absolute post-action ceiling is unsatisfiable — no
+        demand-side plan can ever reach 0.10. A plan that strictly improves the
+        incident's SKU (0.998 -> 0.986) must stay selectable (PRD 14.1 feasibility).
+        """
+        sim = make_sim(
+            stockout_probability=0.986,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.998},
+                "stockout_by_sku": {"sku_A": 0.986},
+                "baseline_stockout_by_sku": {"sku_A": 0.998},
+            },
+        )
+        assert run_gate(sim=sim, strict_improvement_skus={"sku_A"}).allowed is True
+
+    def test_incident_sku_not_improved_blocks_and_reports_baseline_and_post(
+        self, run_gate, make_sim
+    ):
+        """0.998 -> 0.998 mitigates nothing; the failure entry must expose both
+        the simulated baseline and the post value so a trace reader can see the
+        verdict was relative, not the absolute ceiling."""
+        sim = make_sim(
+            stockout_probability=0.998,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.998},
+                "stockout_by_sku": {"sku_A": 0.998},
+                "baseline_stockout_by_sku": {"sku_A": 0.998},
+            },
+        )
+        result = run_gate(sim=sim, strict_improvement_skus={"sku_A"})
+        _assert_single_failure(result, STOCKOUT_RISK_LIMIT, limit=0.10, observed=0.998)
+        entry = result.evaluated_values[STOCKOUT_RISK_LIMIT]
+        assert entry["baseline"] == 0.998
+        assert entry["post"] == 0.998
+
+    def test_within_ceiling_baseline_keeps_the_absolute_ceiling(self, run_gate, make_sim):
+        """A healthy baseline (0.05) leaves no carve-out: driving the SKU to 0.20
+        breaches the absolute 0.10 ceiling regardless of any noise tolerance."""
+        sim = make_sim(
+            stockout_probability=0.20,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.05},
+                "stockout_by_sku": {"sku_A": 0.20},
+                "baseline_stockout_by_sku": {"sku_A": 0.05},
+            },
+        )
+        result = run_gate(sim=sim)
+        _assert_single_failure(result, STOCKOUT_RISK_LIMIT, limit=0.10, observed=0.20)
+        entry = result.evaluated_values[STOCKOUT_RISK_LIMIT]
+        assert entry["baseline"] == 0.05
+        assert entry["post"] == 0.20
+
+    def test_noise_tolerance_never_stretches_the_absolute_ceiling(self, run_gate, make_sim):
+        """The Monte-Carlo noise tolerance belongs to the worsening comparison of an
+        already-breaching SKU only; a within-ceiling baseline (0.095) never lets a
+        post value clear the ceiling by hiding inside baseline + tolerance."""
+        sim = make_sim(
+            stockout_probability=0.104,
+            constraint_results={
+                "baseline": {"stockout_probability": 0.095},
+                "stockout_by_sku": {"sku_A": 0.104},
+                "baseline_stockout_by_sku": {"sku_A": 0.095},
+            },
+        )
+        _assert_single_failure(
+            run_gate(sim=sim), STOCKOUT_RISK_LIMIT, limit=0.10, observed=0.104
+        )
+
+    def test_scalar_fallback_reports_baseline_and_post(self, run_gate, make_sim):
+        """Hand-built sims without per-SKU diagnostics still expose both values."""
+        result = run_gate(sim=make_sim(stockout_probability=0.1001))
+        entry = result.evaluated_values[STOCKOUT_RISK_LIMIT]
+        assert entry["baseline"] == 0.0
+        assert entry["post"] == 0.1001
 
     def test_no_action_plan_is_never_rejected_for_standing_risk(
         self, run_gate, make_sim, make_plan
