@@ -29,6 +29,13 @@ def test_defaults_are_local_first():
     assert settings.tasks_service_account_email is None
     assert settings.internal_token == "local-dev-token"
     assert settings.full_content_capture is False
+    assert settings.shopify_enabled is False
+    assert not hasattr(settings, "shopify_write_enabled")
+    assert not hasattr(settings, "approval_required")
+    assert settings.shopify_shop_domain is None
+    assert settings.shopify_admin_token is None
+    assert settings.shopify_webhook_secret is None
+    assert settings.shopify_location_id is None
 
 
 def test_env_prefix_margvia_overrides(monkeypatch):
@@ -92,3 +99,55 @@ def test_full_content_capture_forbidden_outside_local_mode():
 def test_full_content_capture_allowed_in_local_mode():
     settings = Settings(_env_file=None, mode="local", full_content_capture=True)
     assert settings.full_content_capture is True
+
+
+def test_shopify_enabled_requires_complete_connection():
+    required = (
+        "shopify_shop_domain",
+        "shopify_admin_token",
+        "shopify_webhook_secret",
+        "shopify_location_id",
+    )
+    for missing in required:
+        values = {
+            "shopify_enabled": True,
+            "shopify_shop_domain": "demo.myshopify.com",
+            "shopify_admin_token": "test-token",
+            "shopify_webhook_secret": "test-secret",
+            "shopify_location_id": "gid://shopify/Location/42",
+        }
+        values[missing] = None
+        with pytest.raises(ValidationError, match=missing):
+            Settings(_env_file=None, **values)
+
+    blank_domain = {
+        "shopify_enabled": True,
+        "shopify_shop_domain": "   ",
+        "shopify_admin_token": "test-token",
+        "shopify_webhook_secret": "test-secret",
+        "shopify_location_id": "gid://shopify/Location/42",
+    }
+    with pytest.raises(ValidationError, match="shopify_shop_domain"):
+        Settings(_env_file=None, **blank_domain)
+
+
+def test_shopify_enabled_normalizes_domain():
+    settings = Settings(
+        _env_file=None,
+        shopify_enabled=True,
+        shopify_shop_domain=" Demo.MyShopify.com ",
+        shopify_admin_token="test-token",
+        shopify_webhook_secret="test-secret",
+        shopify_location_id="gid://shopify/Location/42",
+    )
+    assert settings.shopify_shop_domain == "demo.myshopify.com"
+
+    with pytest.raises(ValidationError, match="shopify_shop_domain"):
+        Settings(
+            _env_file=None,
+            shopify_enabled=True,
+            shopify_shop_domain="attacker.example",
+            shopify_admin_token="test-token",
+            shopify_webhook_secret="test-secret",
+            shopify_location_id="gid://shopify/Location/42",
+        )

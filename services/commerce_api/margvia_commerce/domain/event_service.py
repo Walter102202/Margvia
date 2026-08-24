@@ -129,6 +129,15 @@ class InventoryAdjustmentIn(EventEnvelopeIn):
     reason: str = Field(default="adjustment", max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
 
 
+class InventorySnapshotIn(EventEnvelopeIn):
+    """An absolute inventory fact from an authoritative external system."""
+
+    sku: str = Field(min_length=1)
+    on_hand: int = Field(ge=0)
+    source_updated_at: datetime
+    location_id: str = Field(min_length=1)
+
+
 class InventoryInboundIn(EventEnvelopeIn):
     sku: str = Field(min_length=1)
     quantity: int = Field(gt=0)
@@ -341,15 +350,15 @@ class EventService:
 
     # -- POST /v1/orders ----------------------------------------------------
 
-    async def ingest_order(self, body: OrderIn) -> dict:
+    async def ingest_order(self, body: OrderIn, *, adjust_inventory: bool = True) -> dict:
         with business_span(
             "commerce.ingest_order", {"store_id": self._settings.store_id}
         ):
             if body.status == "cancelled":
-                return await self._cancel_order(body)
-            return await self._create_order(body)
+                return await self._cancel_order(body, adjust_inventory=adjust_inventory)
+            return await self._create_order(body, adjust_inventory=adjust_inventory)
 
-    async def _create_order(self, body: OrderIn) -> dict:
+    async def _create_order(self, body: OrderIn, *, adjust_inventory: bool) -> dict:
         if not body.items:
             raise EventIngestError(422, "an order.created payload requires at least one item")
         replay = await self._deduplicated(body)
@@ -374,8 +383,9 @@ class EventService:
             status="created",
         )
         await self._store.put(ORDERS, order_id, order.model_dump(mode="json"))
-        for item in items:
-            await self._shift_on_hand(item.sku, -item.quantity)
+        if adjust_inventory:
+            for item in items:
+                await self._shift_on_hand(item.sku, -item.quantity)
         if body.session_id:
             await self._mark_session_converted(body.session_id, order_id)
 
@@ -395,7 +405,7 @@ class EventService:
         )
         return {"order_id": order_id, "event_id": event.event_id, "deduplicated": False}
 
-    async def _cancel_order(self, body: OrderIn) -> dict:
+    async def _cancel_order(self, body: OrderIn, *, adjust_inventory: bool) -> dict:
         if body.order_id is None:
             raise EventIngestError(422, "an order.cancelled payload requires order_id")
         replay = await self._deduplicated(body)
@@ -407,8 +417,9 @@ class EventService:
         if order.get("status") == "cancelled":
             return {"order_id": body.order_id, "event_id": None, "deduplicated": True}
         await self._store.patch(ORDERS, body.order_id, {"status": "cancelled"})
-        for item in order.get("items", []):
-            await self._shift_on_hand(str(item["sku"]), int(item["quantity"]))
+        if adjust_inventory:
+            for item in order.get("items", []):
+                await self._shift_on_hand(str(item["sku"]), int(item["quantity"]))
         event = await self._record(
             body,
             "order.cancelled",
@@ -502,6 +513,83 @@ class EventService:
                 },
             )
             return {"sku": body.sku, "event_id": event.event_id, "deduplicated": False}
+
+    async def ingest_inventory_snapshot(self, body: InventorySnapshotIn) -> dict:
+        """Apply a monotonic absolute inventory snapshot and emit its derived delta."""
+        replay = await self._deduplicated(body)
+        if replay is not None:
+            return {"sku": body.sku, "applied": False, **replay}
+
+        source_updated_at = body.source_updated_at
+        if source_updated_at.tzinfo is None:
+            source_updated_at = source_updated_at.replace(tzinfo=UTC)
+        source_updated_at = source_updated_at.astimezone(UTC)
+
+        async def apply_snapshot(txn) -> tuple[int, int, bool]:
+            doc = await txn.get(INVENTORY, body.sku)
+            if doc is None:
+                raise EventIngestError(404, f"inventory sku {body.sku!r} does not exist")
+            before = int(doc.get("on_hand", 0))
+            stored_raw = doc.get("shopify_updated_at")
+            stored_updated_at = datetime.fromisoformat(str(stored_raw)) if stored_raw else None
+            if stored_updated_at is not None:
+                if stored_updated_at.tzinfo is None:
+                    stored_updated_at = stored_updated_at.replace(tzinfo=UTC)
+                stored_updated_at = stored_updated_at.astimezone(UTC)
+                if source_updated_at <= stored_updated_at:
+                    return before, before, False
+
+            metadata = {
+                "shopify_updated_at": source_updated_at.isoformat(),
+                "shopify_location_id": body.location_id,
+            }
+            if before == body.on_hand:
+                await txn.patch(
+                    INVENTORY,
+                    body.sku,
+                    metadata,
+                    expected_version=int(doc["_version"]),
+                )
+                return before, before, False
+            await txn.patch(
+                INVENTORY,
+                body.sku,
+                {"on_hand": body.on_hand, **metadata},
+                expected_version=int(doc["_version"]),
+            )
+            return before, body.on_hand, True
+
+        before, after, applied = await self._store.run_transaction(apply_snapshot)
+        if not applied:
+            return {
+                "sku": body.sku,
+                "applied": False,
+                "event_id": None,
+                "deduplicated": False,
+                "before": before,
+                "after": after,
+            }
+
+        event = await self._record(
+            body,
+            "inventory.adjusted",
+            [body.sku],
+            {
+                "sku": body.sku,
+                "delta": after - before,
+                "reason": "shopify_snapshot",
+                "on_hand_before": before,
+                "on_hand_after": after,
+            },
+        )
+        return {
+            "sku": body.sku,
+            "applied": True,
+            "event_id": event.event_id,
+            "deduplicated": False,
+            "before": before,
+            "after": after,
+        }
 
     # -- POST /v1/inventory/inbound -------------------------------------------
 

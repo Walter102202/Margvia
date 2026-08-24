@@ -43,6 +43,14 @@ class Settings(BaseSettings):
     tasks_service_account_email: str | None = None
     internal_token: str = "local-dev-token"  # demo-only signed token, local mode (PRD §21)
     full_content_capture: bool = False  # PRD §24.8; may only be true when mode == "local"
+    # ---- Shopify real-store mode (flag-gated deviation from PRD non-goals; see
+    # docs/shopify-connection.md). All default off: with these flags unset the
+    # simulated-store demo path is bit-for-bit unchanged. ----
+    shopify_enabled: bool = False  # inbound webhooks + catalog sync
+    shopify_shop_domain: str | None = None  # e.g. margvia-dev.myshopify.com
+    shopify_admin_token: str | None = None  # custom-app Admin API token; never commit
+    shopify_webhook_secret: str | None = None  # webhook HMAC signing secret
+    shopify_location_id: str | None = None  # inventory location GID
     # extra="ignore": the .env also carries secrets for other tools (e.g.
     # OPENAI_API_KEY, read by LiteLLM itself) that must not break Settings.
     model_config = SettingsConfigDict(env_prefix="MARGVIA_", env_file=".env", extra="ignore")
@@ -54,4 +62,36 @@ class Settings(BaseSettings):
             raise ValueError(
                 "full_content_capture may only be enabled when mode == 'local' (PRD 24.8)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _shopify_enabled_requires_connection(self) -> "Settings":
+        """The enabled bridge requires one complete store/location connection."""
+        if not self.shopify_enabled:
+            return self
+        required = (
+            "shopify_shop_domain",
+            "shopify_admin_token",
+            "shopify_webhook_secret",
+            "shopify_location_id",
+        )
+        missing = [
+            name
+            for name in required
+            if not str(getattr(self, name) or "").strip()
+        ]
+        if missing:
+            raise ValueError(f"shopify_enabled requires {', '.join(missing)}")
+        assert self.shopify_shop_domain is not None
+        domain = self.shopify_shop_domain.strip().lower()
+        suffix = ".myshopify.com"
+        subdomain = domain.removesuffix(suffix)
+        if (
+            not domain.endswith(suffix)
+            or not subdomain
+            or "." in subdomain
+            or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789-" for char in subdomain)
+        ):
+            raise ValueError("shopify_shop_domain must be a *.myshopify.com hostname")
+        self.shopify_shop_domain = domain
         return self

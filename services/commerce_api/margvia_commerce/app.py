@@ -92,7 +92,22 @@ def create_app(
             bind_log_context(store_id=settings.store_id)
         except Exception:
             logger.exception("observability bootstrap failed; continuing without it")
-        yield
+        owns_shopify_client = False
+        if settings.shopify_enabled and getattr(app.state, "shopify_client", None) is None:
+            assert settings.shopify_shop_domain is not None
+            assert settings.shopify_admin_token is not None
+            from margvia_platform.shopify.client import ShopifyClient
+
+            app.state.shopify_client = ShopifyClient(
+                settings.shopify_shop_domain,
+                settings.shopify_admin_token,
+            )
+            owns_shopify_client = True
+        try:
+            yield
+        finally:
+            if owns_shopify_client:
+                await app.state.shopify_client.aclose()
 
     app = FastAPI(title="Margvia Commerce API", version=PRODUCER_VERSION, lifespan=lifespan)
     app.add_middleware(
@@ -126,6 +141,13 @@ def create_app(
     app.include_router(storefront.router)
     app.include_router(internal_actions.router)
     app.include_router(internal_reviews.router)
+    if settings.shopify_enabled:
+        # Flag-gated real-store mode (docs/shopify-connection.md): with the flag
+        # off the module is never imported and these routes do not exist.
+        from .routes import shopify_webhooks
+
+        app.include_router(shopify_webhooks.router)
+        app.include_router(shopify_webhooks.internal_router)
 
     @app.get("/healthz", tags=["health"])
     async def healthz() -> dict:

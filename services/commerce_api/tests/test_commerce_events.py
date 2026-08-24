@@ -1,6 +1,13 @@
 """Commerce-event endpoints: mutation + causal envelope + publish + idempotent replay."""
 
+from datetime import UTC, datetime
+
 import pytest
+from margvia_commerce.domain.event_service import (
+    InventorySnapshotIn,
+    OrderIn,
+    OrderItemIn,
+)
 
 from .conftest import STORE_ID, seed_commerce
 
@@ -126,6 +133,38 @@ async def test_order_cancellation_restores_inventory(client, seeded):
     await _single_event(seeded, "order.cancelled")
 
 
+async def test_shopify_order_seam_records_without_mutating_inventory(app, seeded):
+    events = app.state.event_service
+    created = OrderIn(
+        event_id="evt_shop_create",
+        order_id="ord_shop_1",
+        source="shopify",
+        items=[
+            OrderItemIn(
+                sku="SKU-1",
+                quantity=4,
+                unit_price=20.0,
+                unit_cost=8.0,
+            )
+        ],
+    )
+
+    await events.ingest_order(created, adjust_inventory=False)
+    assert (await seeded.store.get("inventory", "SKU-1"))["on_hand"] == 50
+
+    await events.ingest_order(
+        OrderIn(
+            event_id="evt_shop_cancel",
+            order_id="ord_shop_1",
+            status="cancelled",
+            source="shopify",
+        ),
+        adjust_inventory=False,
+    )
+    assert (await seeded.store.get("inventory", "SKU-1"))["on_hand"] == 50
+    assert (await seeded.store.get("orders", "ord_shop_1"))["status"] == "cancelled"
+
+
 # --- causal envelope --------------------------------------------------------------------------
 
 
@@ -175,6 +214,50 @@ async def test_inventory_adjustment_replay_is_idempotent(client, seeded):
     assert replay.json()["deduplicated"] is True
     inventory = await seeded.store.get("inventory", "SKU-1")
     assert inventory["on_hand"] == 40  # applied once
+
+
+async def test_inventory_snapshot_is_absolute_monotonic_and_eventful_once(app, seeded):
+    events = app.state.event_service
+    first = await events.ingest_inventory_snapshot(
+        InventorySnapshotIn(
+            event_id="evt_snapshot_1",
+            sku="SKU-1",
+            on_hand=38,
+            source_updated_at=datetime(2026, 8, 23, 12, 0, tzinfo=UTC),
+            location_id="gid://shopify/Location/42",
+            source="shopify",
+        )
+    )
+    same_newer = await events.ingest_inventory_snapshot(
+        InventorySnapshotIn(
+            event_id="evt_snapshot_2",
+            sku="SKU-1",
+            on_hand=38,
+            source_updated_at=datetime(2026, 8, 23, 12, 1, tzinfo=UTC),
+            location_id="gid://shopify/Location/42",
+            source="shopify",
+        )
+    )
+    stale = await events.ingest_inventory_snapshot(
+        InventorySnapshotIn(
+            event_id="evt_snapshot_3",
+            sku="SKU-1",
+            on_hand=39,
+            source_updated_at=datetime(2026, 8, 23, 12, 0, 30, tzinfo=UTC),
+            location_id="gid://shopify/Location/42",
+            source="shopify",
+        )
+    )
+
+    inventory = await seeded.store.get("inventory", "SKU-1")
+    adjusted = await seeded.store.query("events", [("event_type", "==", "inventory.adjusted")])
+    assert first["applied"] is True
+    assert same_newer["applied"] is False
+    assert stale["applied"] is False
+    assert inventory["on_hand"] == 38
+    assert inventory["shopify_updated_at"] == "2026-08-23T12:01:00+00:00"
+    assert len(adjusted) == 1
+    assert adjusted[0]["payload"]["delta"] == -12
 
 
 async def test_inventory_inbound_appends_lot(client, seeded):

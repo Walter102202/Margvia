@@ -112,8 +112,17 @@ POST /v1/scenarios/{id}/continue
 GET  /v1/sandbox/perturbations    POST /v1/sandbox/perturbations/{recipe_id}
 POST /internal/actions/rollback   POST /internal/actions/{tool_name}
 POST /internal/plans/execute      POST /internal/reviews/daily-due
+POST /v1/shopify/webhooks         POST /internal/shopify/sync-catalog
 GET  /healthz
 ```
+
+The two `shopify` routes exist only when `MARGVIA_SHOPIFY_ENABLED=true`
+(flag-gated real-store mode, docs/shopify-connection.md): the webhook route is
+authenticated by the Shopify HMAC over the raw body rather than the internal
+token, then restricted to the configured shop and single inventory location;
+the sync route is a normal `/internal` route. Only paid Shopify orders become
+realized revenue, and Shopify inventory snapshots—not order deltas—own real-store
+`on_hand`.
 
 `POST /v1/scenarios/{id}/continue` resumes the business clock past a completed
 timeline → run status `extended` (see "The business clock" below).

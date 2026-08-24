@@ -5,7 +5,7 @@ authentication behavior of the whole system.
 """
 
 import pytest
-from margvia_platform.security import internal_request_allowed
+from margvia_platform.security import internal_request_allowed, verify_shopify_webhook
 from margvia_platform.settings import Settings
 
 TOKEN = "shared-secret"
@@ -39,3 +39,35 @@ def test_internal_request_allowed(
     mode: str, internal_token: str | None, authorization: str | None, allowed: bool
 ) -> None:
     assert internal_request_allowed(make_settings(mode), internal_token, authorization) is allowed
+
+
+class TestVerifyShopifyWebhook:
+    """HMAC-SHA256 over the raw body, base64, constant-time compare."""
+
+    SECRET = "shpss_webhook_secret"
+    BODY = b'{"id": 820982911946154508, "topic": "orders/create"}'
+
+    @staticmethod
+    def sign(body: bytes, secret: str) -> str:
+        import base64
+        import hashlib
+        import hmac
+
+        return base64.b64encode(hmac.new(secret.encode(), body, hashlib.sha256).digest()).decode()
+
+    def test_valid_signature_accepted(self):
+        header = self.sign(self.BODY, self.SECRET)
+        assert verify_shopify_webhook(self.BODY, self.SECRET, header) is True
+
+    def test_tampered_body_rejected(self):
+        header = self.sign(self.BODY, self.SECRET)
+        assert verify_shopify_webhook(self.BODY + b" ", self.SECRET, header) is False
+
+    def test_wrong_secret_rejected(self):
+        header = self.sign(self.BODY, "other-secret")
+        assert verify_shopify_webhook(self.BODY, self.SECRET, header) is False
+
+    def test_missing_or_garbage_header_rejected(self):
+        assert verify_shopify_webhook(self.BODY, self.SECRET, None) is False
+        assert verify_shopify_webhook(self.BODY, self.SECRET, "") is False
+        assert verify_shopify_webhook(self.BODY, self.SECRET, "not-base64!!") is False
