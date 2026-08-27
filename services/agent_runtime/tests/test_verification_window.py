@@ -99,10 +99,19 @@ def test_a_naive_horizon_does_not_raise_against_an_aware_clock() -> None:
 # ---------------------------------------------------------------- integration
 
 
+#: How far before the frozen business clock the goal is made to start. The
+#: shared fixture anchors ``start_at`` to the REAL clock, and a horizon end
+#: pinned to ``VIRTUAL_NOW`` drifts past it as calendar days go by, until the
+#: contract's 3-14 day span rule rejects the goal outright. Pinning both ends
+#: to the frozen clock keeps every span below inside that rule on any date.
+_HORIZON_LEAD = timedelta(days=4)
+
+
 async def _shrink_horizon_to(platform: Platform, *, hours: float) -> None:
     """Leave the active goal exactly ``hours`` of business time to run."""
     goal = await platform.store.get("goals", GOAL_ID)
     horizon = dict(goal["horizon"])
+    horizon["start_at"] = (VIRTUAL_NOW - _HORIZON_LEAD).isoformat()
     horizon["end_at"] = (VIRTUAL_NOW + timedelta(hours=hours)).isoformat()
     await platform.store.patch("goals", GOAL_ID, {"horizon": horizon})
 
