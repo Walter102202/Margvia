@@ -79,13 +79,17 @@ _STORE_WIDE = "__store__"
 #: (fractions, probabilities, dollars).
 LIMIT_EPSILON = 1e-9
 
-#: Post-vs-baseline stockout probabilities are 500-draw Monte Carlo estimates;
-#: their standard error is up to ~0.022 (p=0.5), so an apparent worsening
-#: smaller than this is estimator noise, not evidence the plan created risk.
-#: Applies ONLY to the worsening comparison of an already-breaching SKU, never
-#: to the absolute ceiling; and the strict-improvement branch for the
-#: incident's own SKUs deliberately gets no tolerance: equality there is the
-#: no-op signature being rejected.
+#: Post-vs-baseline stockout probabilities are 500-draw Monte Carlo estimates
+#: sharing one seed AND common random numbers (margvia_forecasting.montecarlo):
+#: a SKU whose demand a plan does not change reproduces the identical estimate,
+#: and a lower demand can never read as a higher risk. What remains between
+#: two estimates of slightly different demand is the step of a few runs
+#: crossing the threshold, so an apparent worsening smaller than this is that
+#: granularity, not evidence the plan created risk. Applies ONLY to the
+#: worsening comparison of an already-breaching SKU, never to the absolute
+#: ceiling; and the strict-improvement branch for the incident's own SKUs
+#: deliberately gets no tolerance: equality there is the no-op signature
+#: being rejected.
 STOCKOUT_NOISE_TOLERANCE = 0.01
 
 

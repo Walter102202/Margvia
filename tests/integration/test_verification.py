@@ -69,7 +69,7 @@ async def test_verification_document_carries_prd_244_content(chain: Chain) -> No
 async def test_verification_metric_reads_are_deterministic_state_reads(chain: Chain) -> None:
     """Baseline captured in-crisis at scheduling; observation re-read at evaluation."""
     verification = await incident_verification(chain)
-    # At scheduling time the SKU was in crisis (the detector observed 0.972).
+    # At scheduling time the SKU was in crisis (the detector observed 0.988).
     assert verification["baseline_value"] > ACTIVATION_THRESHOLD
     # The deferred read happens against the CURRENT snapshot pointer, not the
     # scheduling-time state: the mitigation's storefront.layout_changed events

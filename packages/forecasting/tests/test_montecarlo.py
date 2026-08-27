@@ -5,7 +5,7 @@ from margvia_forecasting.montecarlo import stockout_probability
 
 # The documented anchor fixture from the montecarlo module docstring:
 # 7 days at lambda=5.0/day, available 40, safety stock 5 ⇒ usable 35,
-# expected total demand 35 ⇒ probability near 0.5; seed 42 gives exactly 0.444.
+# expected total demand 35 ⇒ probability near 0.5; seed 42 gives exactly 0.452.
 ANCHOR_FORECASTS = [5.0] * 7
 ANCHOR_AVAILABLE = 40
 ANCHOR_SAFETY = 5
@@ -14,7 +14,7 @@ ANCHOR_SAFETY = 5
 class TestDeterminism:
     def test_documented_value_for_seed_42(self):
         result = stockout_probability(ANCHOR_FORECASTS, ANCHOR_AVAILABLE, ANCHOR_SAFETY, seed=42)
-        assert result == 0.444
+        assert result == 0.452
 
     def test_same_seed_same_probability(self):
         first = stockout_probability(ANCHOR_FORECASTS, ANCHOR_AVAILABLE, ANCHOR_SAFETY, seed=42)
@@ -25,7 +25,7 @@ class TestDeterminism:
         other = stockout_probability(ANCHOR_FORECASTS, ANCHOR_AVAILABLE, ANCHOR_SAFETY, seed=7)
         assert 0.0 <= other <= 1.0
         # Not asserting inequality per-seed in general — but this pair is known to differ.
-        assert other == 0.496
+        assert other == 0.478
 
     def test_result_is_multiple_of_one_over_draws(self):
         result = stockout_probability(ANCHOR_FORECASTS, ANCHOR_AVAILABLE, ANCHOR_SAFETY, seed=42)
@@ -64,8 +64,8 @@ class TestInboundCrediting:
         )
 
     def test_no_inbound_reproduces_the_documented_anchor_bit_for_bit(self):
-        assert self.anchor(inbound=None) == 0.444
-        assert self.anchor(inbound=[]) == 0.444
+        assert self.anchor(inbound=None) == 0.452
+        assert self.anchor(inbound=[]) == 0.452
 
     def test_day_zero_lot_equals_the_same_units_already_available(self):
         # Same seed, same demand paths: only the threshold differs, so a lot
@@ -89,11 +89,11 @@ class TestInboundCrediting:
         assert 0.1 < mid < base
 
     def test_lot_past_the_horizon_never_helps(self):
-        assert self.anchor(inbound=[(7, 1_000)]) == 0.444
-        assert self.anchor(inbound=[(50, 1_000)]) == 0.444
+        assert self.anchor(inbound=[(7, 1_000)]) == 0.452
+        assert self.anchor(inbound=[(50, 1_000)]) == 0.452
 
     def test_non_positive_quantities_are_ignored(self):
-        assert self.anchor(inbound=[(0, 0), (2, -5)]) == 0.444
+        assert self.anchor(inbound=[(0, 0), (2, -5)]) == 0.452
 
 
 class TestValidation:
@@ -104,3 +104,39 @@ class TestValidation:
     def test_non_positive_draws_raises(self):
         with pytest.raises(ValueError):
             stockout_probability(ANCHOR_FORECASTS, 40, 5, seed=42, draws=0)
+
+
+class TestCommonRandomNumbers:
+    """Before/after comparisons must be exact, never sampling noise (policy rule 4)."""
+
+    def test_same_forecast_reproduces_the_identical_estimate(self):
+        a = stockout_probability([4.0, 6.0, 5.0, 5.0, 7.0, 3.0, 5.0], 38, 4, seed=11)
+        b = stockout_probability([4.0, 6.0, 5.0, 5.0, 7.0, 3.0, 5.0], 38, 4, seed=11)
+        assert a == b
+
+    @pytest.mark.parametrize("delta", [0.05, 0.1, 0.3, 1.0])
+    def test_a_lower_forecast_never_raises_the_estimate(self, delta):
+        base = [5.0] * 7
+        lower = [5.0 - delta] * 7
+        higher = [5.0 + delta] * 7
+        for seed in (1, 2, 3, 42, 1234):
+            mid = stockout_probability(base, 40, 5, seed=seed)
+            assert stockout_probability(lower, 40, 5, seed=seed) <= mid
+            assert stockout_probability(higher, 40, 5, seed=seed) >= mid
+
+    def test_a_single_untouched_day_cancels_bit_for_bit(self):
+        # Changing one day's forecast leaves every other day's sample untouched:
+        # the estimate moves by the one day, monotonically.
+        base = [5.0] * 7
+        bumped = [5.0] * 3 + [9.0] + [5.0] * 3
+        assert stockout_probability(bumped, 40, 5, seed=42) >= stockout_probability(base, 40, 5, seed=42)
+
+    def test_large_forecasts_are_exact_not_an_underflow(self):
+        # 900/day for 3 days ~ N(2700, 52): 3000 on hand is ~5.8 sigma of cover,
+        # 2600 is ~1.9 sigma short. An underflowing CDF would report 1.0 for both.
+        assert stockout_probability([900.0] * 3, 3000, 0, seed=5) < 0.01
+        assert stockout_probability([900.0] * 3, 2600, 0, seed=5) > 0.9
+        # and still monotone with the same seed
+        assert stockout_probability([880.0] * 3, 2600, 0, seed=5) <= stockout_probability(
+            [900.0] * 3, 2600, 0, seed=5
+        )

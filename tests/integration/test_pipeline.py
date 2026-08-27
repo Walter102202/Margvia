@@ -152,9 +152,9 @@ async def test_signal_matches_scenario_trigger_arithmetic(chain: Chain) -> None:
     assert signal["root_trigger_id"] == chain.adjustment_event_id
     evidence = signal["evidence"]
     assert evidence["available_inventory"] == AVAILABLE_AFTER_CHAIN
-    # Fixed detector Monte Carlo seed (20260819) makes this exact: 0.9720.
-    assert evidence["stockout_probability"] == pytest.approx(0.972, abs=1e-3)
-    assert signal["severity"] == "critical"  # 0.972 >= critical threshold 0.9
+    # Fixed detector Monte Carlo seed (20260819) makes this exact: 0.9880.
+    assert evidence["stockout_probability"] == pytest.approx(0.988, abs=1e-3)
+    assert signal["severity"] == "critical"  # 0.988 >= critical threshold 0.9
     assert signal["input_state_version"] > 0
     assert set(signal["eligible_actions"]) >= {"update_product_price", "reorder_storefront"}
 

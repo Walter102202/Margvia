@@ -104,12 +104,12 @@
         "delta": -8,
         "reason": "damaged_shipment"
       },
-      "note": "Trigger arithmetic (PRD 14.1, computed against the committed seed at the anchor): available = 58 on_hand - 26 burst units - 8 damaged = 24; sellable = available - safety_stock 6 = 18. Recent velocity = (11 seed + 26 burst) / 7 = 5.2857/day; adjusted forecast = 0.70 x 5.2857 + 0.30 x 1.0000 = 4.0000/day (PRD 11). stockout_probability([4.0000] x 7, available=24, safety=6, seed=20260819, draws=500) = 0.9720 > 0.65 activation threshold. Estimated impact = max(7-day demand 28.00 - sellable 18, 0) x $32.00 = $320.00 >= $100 materiality gate."
+      "note": "Trigger arithmetic (PRD 14.1, computed against the committed seed at the anchor): available = 58 on_hand - 26 burst units - 8 damaged = 24; sellable = available - safety_stock 6 = 18. Recent velocity = (11 seed + 26 burst) / 7 = 5.2857/day; adjusted forecast = 0.70 x 5.2857 + 0.30 x 1.0000 = 4.0000/day (PRD 11). stockout_probability([4.0000] x 7, available=24, safety=6, seed=20260819, draws=500) = 0.9880 > 0.65 activation threshold. Estimated impact = max(7-day demand 28.00 - sellable 18, 0) x $32.00 = $320.00 >= $100 materiality gate."
     },
     {
       "kind": "expect",
       "at_offset_s": 900,
-      "note": "Expected: inventory_plan_at_risk signal on HAIR-OIL-100 with stockout_probability ~0.97, an incident, and a mitigation plan (pause exposure / raise price within limits / promote a substitute)."
+      "note": "Expected: inventory_plan_at_risk signal on HAIR-OIL-100 with stockout_probability ~0.99, an incident, and a mitigation plan (pause exposure / raise price within limits / promote a substitute)."
     },
     {
       "kind": "advance_day",
@@ -128,7 +128,7 @@
     "trigger": {
       "metric": "stockout_probability",
       "threshold": 0.65,
-      "expected_observed": 0.972
+      "expected_observed": 0.988
     }
   }
 }
