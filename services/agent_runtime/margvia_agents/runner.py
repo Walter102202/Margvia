@@ -185,6 +185,39 @@ class TriggerPayload:
         )
 
 
+def simulation_seed_key(trigger: TriggerPayload, ctx: RunContext) -> str:
+    """Business identity of a bounded run, for the simulation seed.
+
+    Store, trigger type, the signal type and entity ids the run responds to,
+    the goal version and the incident's replan count: everything that makes
+    two runs "the same decision", and nothing minted per delivery (run,
+    signal and incident ids are uuids). The same decision in another process
+    draws the same Monte-Carlo samples and reaches the same verdict.
+    """
+    signal_type = ""
+    entity_ids: list[str] = []
+    replan_count = 0
+    if ctx.signal is not None:
+        signal_type = str(getattr(ctx.signal.type, "value", ctx.signal.type))
+        entity_ids = [str(entity) for entity in ctx.signal.entity_ids]
+    if ctx.incident is not None:
+        signal_type = signal_type or str(
+            getattr(ctx.incident.signal_type, "value", ctx.incident.signal_type)
+        )
+        entity_ids = entity_ids or [str(entity) for entity in ctx.incident.entity_ids]
+        replan_count = int(ctx.incident.replan_count)
+    return ":".join(
+        [
+            ctx.goal.store_id,
+            trigger.trigger_type,
+            signal_type,
+            ",".join(sorted(entity_ids)),
+            str(ctx.goal.version),
+            str(replan_count),
+        ]
+    )
+
+
 class BoundedRunEngine:
     """Executes bounded agent workflow runs against a Platform + model backend."""
 
@@ -214,9 +247,16 @@ class BoundedRunEngine:
         return new_id("run")
 
     @staticmethod
-    def derive_seed(workflow_run_id: str) -> int:
-        """Deterministic simulation seed derived from the workflow run id."""
-        return int(hashlib.sha256(workflow_run_id.encode("utf-8")).hexdigest()[:8], 16)
+    def derive_seed(key: str) -> int:
+        """Deterministic simulation seed derived from ``key``.
+
+        ``key`` must be business identity (:func:`simulation_seed_key`), never
+        a freshly minted id: run ids are uuids, and a seed hashed from one made
+        the Monte-Carlo stockout estimate — and with it policy rule 4 on a
+        borderline plan — differ between two runs of the same scenario. The
+        evals pass their case-derived run id here on purpose (deterministic).
+        """
+        return int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16)
 
     # -------------------------------------------------------------------- run
 
@@ -409,7 +449,7 @@ class BoundedRunEngine:
         incident: Incident,
         plan: CandidatePlan,
     ) -> str:
-        seed = self.derive_seed(recorder.workflow_run_id)
+        seed = self.derive_seed(simulation_seed_key(trigger, ctx))
         simulation = simulate_plan(plan, ctx.snapshot, ctx.goal, ctx.sim_config, seed=seed)
         recorder.record_stage("DeterministicSimulation")
         strict_skus = (
@@ -584,8 +624,9 @@ class BoundedRunEngine:
             ]
         logger.info("candidate_plan.generated")
 
-        # DeterministicSimulation, per candidate, seeded from the run id.
-        seed = self.derive_seed(recorder.workflow_run_id)
+        # DeterministicSimulation, per candidate, seeded from the decision's
+        # business identity (never the run id: see simulation_seed_key).
+        seed = self.derive_seed(simulation_seed_key(trigger, ctx))
         simulations: dict[str, SimulationResult] = {}
         with business_span(
             "simulation", {"workflow_run_id": recorder.workflow_run_id, "seed": seed}
@@ -1041,7 +1082,7 @@ class BoundedRunEngine:
         entity_ids = list(ctx.signal.entity_ids) if ctx.signal else []
         if not entity_ids and ctx.incident is not None:
             entity_ids = list(ctx.incident.entity_ids)
-        seed = self.derive_seed(recorder.workflow_run_id)
+        seed = self.derive_seed(simulation_seed_key(trigger, ctx))
         baseline = read_metric(
             policy.primary_metric,
             snapshot=ctx.snapshot,
@@ -1101,6 +1142,10 @@ class BoundedRunEngine:
                 **verification.model_dump(mode="json"),
                 "entity_ids": entity_ids,
                 "action_ids": action_ids,
+                # The verifier reads the metric with the SAME seed as this
+                # baseline, so the Monte-Carlo draws cancel and the outcome
+                # reflects the store's state, not the sampling.
+                "simulation_seed": seed,
                 # DISPLAY stamps (PRD 22.3): the merchant sees the verification
                 # on the business timeline; ``scheduled_for`` and the metric
                 # reads stay on the real clock (deterministic).

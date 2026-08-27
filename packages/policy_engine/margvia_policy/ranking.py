@@ -55,8 +55,9 @@ class Ranking(BaseModel):
     """Full deterministic ordering plus the selection (PRD 16.4).
 
     ``ordered`` lists every candidate — feasible plans first by descending
-    score, then infeasible plans by descending score; ties break on
-    ``plan_id`` so the ordering is fully deterministic. ``selected is None``
+    score, then infeasible plans by descending score; ties break on the
+    candidate's position in the planner's output so the ordering is fully
+    deterministic (``plan_id`` derives from the run id, a uuid). ``selected is None``
     means ``NO_ACTION``.
     """
 
@@ -100,7 +101,16 @@ def rank_plans(
             )
         )
 
-    entries.sort(key=lambda entry: (not entry.feasible, -entry.risk_adjusted_score, entry.plan.plan_id))
+    # Ties break on the candidate's position in the planner's output — never
+    # on plan_id, which derives from the run id (a uuid) and would order equal
+    # scores at random between two runs of the same decision.
+    entries = [
+        entry
+        for _, entry in sorted(
+            enumerate(entries),
+            key=lambda item: (not item[1].feasible, -item[1].risk_adjusted_score, item[0]),
+        )
+    ]
 
     selected: CandidatePlan | None = None
     if entries and entries[0].feasible and entries[0].risk_adjusted_score > 0:

@@ -26,6 +26,7 @@ does not join the originating trace; it links back through ``goal_id``,
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -241,6 +242,34 @@ def decide_outcome(
     return VerificationOutcome.UNDERPERFORMING
 
 
+def verification_seed(
+    doc: Mapping[str, Any], verification: VerificationRun, derive: Callable[[str], int]
+) -> int:
+    """The Monte-Carlo seed of a verification read.
+
+    The baseline was read with a seed the runner persisted on the document
+    (``simulation_seed``); reading the metric with the same seed makes the
+    draws cancel between baseline and observation. A document written before
+    the field existed falls back to the verification's business identity —
+    never to the run id, which is a uuid.
+    """
+    persisted = doc.get("simulation_seed")
+    if isinstance(persisted, int) and not isinstance(persisted, bool):
+        return persisted
+    return derive(
+        ":".join(
+            [
+                verification.store_id,
+                str(verification.primary_metric),
+                str(verification.expected_direction),
+                str(verification.planned_goal_version),
+                str(verification.window_type),
+                str(verification.window_value),
+            ]
+        )
+    )
+
+
 class VerificationEngine:
     """Runs one deferred verification as its own bounded workflow run."""
 
@@ -331,7 +360,7 @@ class VerificationEngine:
             ):
                 await recorder.start()
                 recorder.record_stage("VerificationMetricRead")
-                seed = self._run_engine.derive_seed(recorder.workflow_run_id)
+                seed = verification_seed(doc, verification, self._run_engine.derive_seed)
                 # Inventory metrics are read over the REMAINING goal horizon at
                 # the evaluation instant: stockout risk after an action means
                 # "before the horizon ends", and already-elapsed days cannot

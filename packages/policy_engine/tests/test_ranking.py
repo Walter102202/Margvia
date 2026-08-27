@@ -168,7 +168,8 @@ class TestOrderingAndSelection:
         assert ranking.ordered[1].feasible is False
         assert ranking.selected is plan_b
 
-    def test_ties_break_deterministically_on_plan_id(self, make_plan, make_sim):
+    def test_ties_break_on_the_planner_order_never_on_plan_id(self, make_plan, make_sim):
+        """plan_id derives from the run id (a uuid): ordering ties on it would be random."""
         plan_x = make_plan(plan_id="plan_x")
         plan_y = make_plan(plan_id="plan_y")
         sim = {"expected_incremental_revenue": 100.0, "confidence": 0.9, "expected_downside": 0.0}
@@ -178,8 +179,15 @@ class TestOrderingAndSelection:
                 (plan_x, make_sim(plan_id="plan_x", **sim), _allowed("plan_x")),
             ]
         )
-        assert [entry.plan.plan_id for entry in ranking.ordered] == ["plan_x", "plan_y"]
-        assert ranking.selected is plan_x
+        assert [entry.plan.plan_id for entry in ranking.ordered] == ["plan_y", "plan_x"]
+        assert ranking.selected is plan_y
+        reversed_ranking = rank_plans(
+            [
+                (plan_x, make_sim(plan_id="plan_x", **sim), _allowed("plan_x")),
+                (plan_y, make_sim(plan_id="plan_y", **sim), _allowed("plan_y")),
+            ]
+        )
+        assert [entry.plan.plan_id for entry in reversed_ranking.ordered] == ["plan_x", "plan_y"]
 
 
 class TestNoAction:
