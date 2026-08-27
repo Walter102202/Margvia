@@ -29,6 +29,8 @@ class FakeDocumentRef:
         self.id = doc_id
 
     async def get(self, transaction: Any = None) -> FakeSnapshot:
+        if transaction is not None and transaction.wrote:
+            raise RuntimeError("Firestore transactions require all reads before writes")
         data = self._db.data.get(self.collection_id, {}).get(self.id)
         return FakeSnapshot(copy.deepcopy(data) if data is not None else None)
 
@@ -75,11 +77,14 @@ class FakeCollection(FakeQuery):
 class FakeTransaction:
     def __init__(self) -> None:
         self.writes: list[tuple[str, FakeDocumentRef, dict]] = []
+        self.wrote = False
 
     def set(self, ref: FakeDocumentRef, doc: dict) -> None:
+        self.wrote = True
         self.writes.append(("set", ref, copy.deepcopy(doc)))
 
     def update(self, ref: FakeDocumentRef, fields: dict) -> None:
+        self.wrote = True
         self.writes.append(("update", ref, copy.deepcopy(fields)))
 
 
@@ -238,6 +243,34 @@ async def test_run_transaction_reads_own_writes_and_patch(store, fake_client):
     stored = fake_client.data["goals"]["g1"]
     assert stored["status"] == "active"
     assert stored["budget"] == 100
+
+
+async def test_run_transaction_reuses_explicit_reads_after_first_write(store, fake_client):
+    await store.put("inventory", "sku1", {"on_hand": 10})
+
+    async def txn_fn(txn):
+        inventory = await txn.get("inventory", "sku1")
+        assert await txn.get("orders", "ord_1") is None
+        assert await txn.get("events", "evt_1") is None
+
+        await txn.put("orders", "ord_1", {"sku": "sku1"}, expected_version=0)
+        await txn.patch(
+            "inventory",
+            "sku1",
+            {"on_hand": 8},
+            expected_version=inventory["_version"],
+        )
+        return await txn.put(
+            "events",
+            "evt_1",
+            {"event_type": "order.created"},
+            expected_version=0,
+        )
+
+    assert await store.run_transaction(txn_fn) == 1
+    assert fake_client.data["orders"]["ord_1"]["sku"] == "sku1"
+    assert fake_client.data["inventory"]["sku1"]["on_hand"] == 8
+    assert fake_client.data["events"]["evt_1"]["event_type"] == "order.created"
 
 
 async def test_txn_expected_version_conflict(store, fake_client):

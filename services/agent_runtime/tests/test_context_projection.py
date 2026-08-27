@@ -145,3 +145,30 @@ async def test_planner_context_never_carries_injected_abandon_reason(platform) -
     assert context["signal"]["evidence"]["abandon_reasons"] == {"shipping_cost": 12}
     # Deterministic evidence still reaches the planner untouched.
     assert context["signal"]["evidence"]["conversion_rate"] == 0.03
+
+
+async def test_agent_catalog_uses_business_time_stock_projection(platform) -> None:
+    snapshot = await platform.store.get("business_snapshots", f"current_{STORE_ID}")
+    await platform.store.patch(
+        "inventory",
+        "SKU-SHAMPOO",
+        {
+            "inbound": [
+                {
+                    "eta": str(snapshot["as_of"])[:10],
+                    "quantity": 50,
+                }
+            ]
+        },
+    )
+
+    ctx = await load_run_context(
+        platform,
+        store_id=STORE_ID,
+        goal_id=GOAL_ID,
+        signal_id=SIGNAL_ID,
+        incident_id=INCIDENT_ID,
+    )
+
+    shampoo = next(item for item in ctx.catalog if item["sku"] == "SKU-SHAMPOO")
+    assert shampoo["available"] == 145

@@ -141,7 +141,13 @@ async def handle(platform: Platform, event: RawEvent) -> IngestResult:
             pointer = await txn.get(BUSINESS_SNAPSHOTS, pointer_id)
             state_version = int((pointer or {}).get("state_version", 0)) + 1
             snapshot = compute_snapshot(
-                source, store_id=store_id, state_version=state_version, now=now
+                source,
+                store_id=store_id,
+                state_version=state_version,
+                now=now,
+                inventory_authority=(
+                    "shopify" if settings.shopify_enabled else "simulated"
+                ),
             )
             snapshot_doc = snapshot.model_dump(mode="json")
             await txn.put(BUSINESS_SNAPSHOTS, snapshot.snapshot_id, snapshot_doc)

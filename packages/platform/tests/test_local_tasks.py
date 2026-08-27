@@ -3,9 +3,20 @@
 import logging
 import time
 
-from margvia_platform.local.tasks import LocalTaskQueue
+from margvia_platform.local.tasks import LocalTaskQueue, _default_client_factory
 
 from .conftest import ASGIRecorder, asgi_client_factory
+
+
+async def test_default_delivery_client_allows_bounded_verification_latency():
+    client = _default_client_factory()
+    try:
+        assert client.timeout.connect == 5.0
+        assert client.timeout.read == 120.0
+        assert client.timeout.write == 120.0
+        assert client.timeout.pool == 120.0
+    finally:
+        await client.aclose()
 
 
 async def test_enqueue_returns_task_id_and_registers(settings):

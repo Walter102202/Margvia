@@ -16,12 +16,13 @@ from uuid import uuid4
 import httpx
 
 from ..settings import Settings
+from ._http import LOCAL_DELIVERY_TIMEOUT
 
 logger = logging.getLogger(__name__)
 
 
 def _default_client_factory() -> httpx.AsyncClient:
-    return httpx.AsyncClient()
+    return httpx.AsyncClient(timeout=LOCAL_DELIVERY_TIMEOUT)
 
 
 class LocalTaskQueue:

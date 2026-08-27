@@ -14,6 +14,7 @@ legitimately changed (a ``replace_bundle_product`` component swap, for
 instance) survive the rollback.
 """
 
+from margvia_domain.business_clock import business_now
 from margvia_domain.entities import Bundle
 from margvia_domain.ids import new_id
 
@@ -47,10 +48,16 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
 
     total_unit_cost = 0.0
     stock_by_sku: dict[str, int] = {}
+    as_of = await business_now(inp.store, inp.store_id, inp.clock.now())
     for sku in params.product_skus:
         product = await require_active_product_by_sku(inp.store, inp.store_id, sku)
         total_unit_cost += float(product["unit_cost"])
-        stock = await available_stock(inp.store, sku)
+        stock = await available_stock(
+            inp.store,
+            sku,
+            as_of=as_of,
+            authority=inp.inventory_authority,
+        )
         stock_by_sku[sku] = stock
         require(
             stock > 0,

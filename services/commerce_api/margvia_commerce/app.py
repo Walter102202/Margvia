@@ -28,6 +28,7 @@ from .domain.event_service import EventService
 from .domain.goal_service import GoalService
 from .domain.sandbox_service import SandboxService
 from .domain.scenario_engine import ScenarioEngine
+from .domain.storefront_purchase_service import StorefrontPurchaseService
 from .idtoken import GoogleIdTokenProvider
 from .routes import (
     actions,
@@ -121,6 +122,10 @@ def create_app(
     app.state.platform = platform
     app.state.gateway = ToolGateway(platform, PRODUCER_VERSION)
     app.state.event_service = event_service
+    app.state.storefront_purchase_service = StorefrontPurchaseService(
+        platform,
+        event_service,
+    )
     app.state.goal_service = GoalService(
         platform, PRODUCER_VERSION, client_factory, id_token_provider=id_token_provider
     )

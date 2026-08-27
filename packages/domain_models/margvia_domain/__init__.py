@@ -67,6 +67,14 @@ from .incident import (
     Incident,
     ReplanLimitExceededError,
 )
+from .inventory import (
+    InsufficientInventoryError,
+    InventoryAuthority,
+    InventoryProjection,
+    apply_inventory_delta,
+    consume_inventory,
+    project_inventory,
+)
 from .plan import (
     MAX_PLAN_STEPS,
     CandidatePlan,
@@ -152,6 +160,9 @@ __all__ = [
     "IncidentPriority",
     "IncidentStatus",
     "InventoryItem",
+    "InventoryAuthority",
+    "InventoryProjection",
+    "InsufficientInventoryError",
     "ModelCallSummary",
     "ModelUsage",
     "NextDecision",
@@ -180,8 +191,11 @@ __all__ = [
     "WebSession",
     "WindowType",
     "default_next_decision",
+    "apply_inventory_delta",
+    "consume_inventory",
     "goal_relevance_wording",
     "new_id",
     "prefix_for",
+    "project_inventory",
     "validate_contract",
 ]

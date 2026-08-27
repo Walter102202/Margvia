@@ -174,13 +174,19 @@ class _FirestoreTxn:
         self._store = store
         self._transaction = transaction
         self._buffer: dict[tuple[str, str], dict] = {}
+        self._reads: dict[tuple[str, str], dict | None] = {}
 
     async def _read(self, collection: str, doc_id: str) -> dict | None:
         key = (collection, doc_id)
         if key in self._buffer:
             return dict(self._buffer[key])
+        if key in self._reads:
+            cached = self._reads[key]
+            return dict(cached) if cached is not None else None
         ref = self._store._ref(collection, doc_id)
-        return await FirestoreDocumentStore._read_in_txn(ref, self._transaction)
+        value = await FirestoreDocumentStore._read_in_txn(ref, self._transaction)
+        self._reads[key] = dict(value) if value is not None else None
+        return dict(value) if value is not None else None
 
     async def get(self, collection: str, doc_id: str) -> dict | None:
         return await self._read(collection, doc_id)

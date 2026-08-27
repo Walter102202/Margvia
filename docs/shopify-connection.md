@@ -21,6 +21,10 @@ Real when enabled:
 - A complete paginated catalog reconciliation that preserves Margvia-owned operational fields
   and uses stable variant identity across missing, duplicate, or renamed SKUs.
 - Shopify redelivery idempotency through `X-Shopify-Webhook-Id` and natural resource keys.
+- Shopper-visible stock from synchronized `on_hand - reserved`. Local Margvia inbound lots are
+  not credited because Shopify remains authoritative.
+- A read-only simulation boundary: storefront purchase controls are hidden, and public simulated
+  order/inventory, Scenario Lab playback and sandbox mutation routes answer a deterministic 409.
 
 Explicitly not implemented in this PR:
 
@@ -31,6 +35,7 @@ Explicitly not implemented in this PR:
 - Shopify session/product-view/cart telemetry; real-data conversion and checkout-friction
   detection therefore remains partial.
 - OAuth/App Store distribution or production merchant data. Development stores only.
+- Simulated storefront purchases or Scenario Lab mutations while Shopify mode is enabled.
 
 ## Configuration
 
@@ -93,6 +98,7 @@ The platform building blocks are:
    - the paid order appears once with `source="shopify"`;
    - the location's inventory snapshot converges independently of webhook order;
    - dashboard realized revenue and detector evaluations reflect the sale;
+   - storefront stock reflects the synchronized location and has no simulated `Buy now` control;
    - redelivery reports deduplicated and causes no second mutation.
 
 The current demo stops there. It does not claim that approving a Margvia plan writes back to

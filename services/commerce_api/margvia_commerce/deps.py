@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from .domain.goal_service import GoalService
     from .domain.sandbox_service import SandboxService
     from .domain.scenario_engine import ScenarioEngine
+    from .domain.storefront_purchase_service import StorefrontPurchaseService
 
 
 def get_platform(request: Request) -> Platform:
@@ -43,3 +44,7 @@ def get_scenario_engine(request: Request) -> ScenarioEngine:
 
 def get_sandbox_service(request: Request) -> SandboxService:
     return request.app.state.sandbox_service
+
+
+def get_storefront_purchase_service(request: Request) -> StorefrontPurchaseService:
+    return request.app.state.storefront_purchase_service

@@ -32,6 +32,7 @@ from margvia_domain.entities import (
     WebSession,
 )
 from margvia_domain.ids import new_id
+from margvia_domain.inventory import apply_inventory_delta
 from margvia_events.envelope import RawEvent
 from margvia_events.factory import (
     envelope_attributes,
@@ -42,7 +43,7 @@ from margvia_events.types import EventType
 from margvia_forecasting import net_revenue
 from margvia_obs import attrs_inject, bind_log_context, business_span
 from margvia_platform.ports import Platform
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -282,6 +283,56 @@ class EventService:
             update["source_context"] = dict(env.source_context)
         return event.model_copy(update=update) if update else event
 
+    def build_root_event(
+        self,
+        event_type: EventType,
+        entity_ids: list[str],
+        payload: dict[str, Any],
+        *,
+        occurred_at: datetime,
+        source: str,
+        source_context: dict[str, Any] | None = None,
+        event_id: str | None = None,
+        correlation_id: str | None = None,
+    ) -> RawEvent:
+        """Build one server-owned root event with optional pre-minted causal IDs."""
+        event = new_root_event(
+            event_type,
+            self._settings.store_id,
+            entity_ids,
+            payload,
+            source=source,
+            producer_service=PRODUCER_SERVICE,
+            producer_version=self._producer_version,
+            occurred_at=occurred_at,
+        )
+        update: dict[str, Any] = {}
+        if event_id is not None:
+            update.update({"event_id": event_id, "root_trigger_id": event_id})
+        if correlation_id is not None:
+            update["correlation_id"] = correlation_id
+        if source_context:
+            update["source_context"] = dict(source_context)
+        return event.model_copy(update=update) if update else event
+
+    async def publish_event(
+        self,
+        event: RawEvent,
+        *,
+        attributes: dict[str, str] | None = None,
+    ) -> None:
+        """Publish an already-persisted event using captured or current trace attributes."""
+        publish_attributes = (
+            dict(attributes)
+            if attributes is not None
+            else attrs_inject(envelope_attributes(event))
+        )
+        await self._platform.bus.publish(
+            self._settings.topic_commerce_events,
+            event.model_dump(mode="json"),
+            publish_attributes,
+        )
+
     async def _record(
         self,
         env: EventEnvelopeIn,
@@ -385,7 +436,7 @@ class EventService:
         await self._store.put(ORDERS, order_id, order.model_dump(mode="json"))
         if adjust_inventory:
             for item in items:
-                await self._shift_on_hand(item.sku, -item.quantity)
+                await self._shift_on_hand(item.sku, -item.quantity, occurred_at)
         if body.session_id:
             await self._mark_session_converted(body.session_id, order_id)
 
@@ -416,15 +467,21 @@ class EventService:
             raise EventIngestError(404, f"order {body.order_id!r} does not exist")
         if order.get("status") == "cancelled":
             return {"order_id": body.order_id, "event_id": None, "deduplicated": True}
+        occurred_at = await self._occurred_at(body)
         await self._store.patch(ORDERS, body.order_id, {"status": "cancelled"})
         if adjust_inventory:
             for item in order.get("items", []):
-                await self._shift_on_hand(str(item["sku"]), int(item["quantity"]))
+                await self._shift_on_hand(
+                    str(item["sku"]),
+                    int(item["quantity"]),
+                    occurred_at,
+                )
         event = await self._record(
             body,
             "order.cancelled",
             [body.order_id],
             {"order_id": body.order_id},
+            occurred_at=occurred_at,
         )
         return {"order_id": body.order_id, "event_id": event.event_id, "deduplicated": False}
 
@@ -458,14 +515,27 @@ class EventService:
             item_discount=item.item_discount,
         )
 
-    async def _shift_on_hand(self, sku: str, delta: int) -> None:
-        """Adjust ``inventory/{sku}.on_hand`` by ``delta`` (floored at 0), if the doc exists."""
+    async def _shift_on_hand(self, sku: str, delta: int, as_of: datetime) -> None:
+        """Apply a simulated stock delta without materializing matured inbound."""
         doc = await self._store.get(INVENTORY, sku)
         if doc is None:
             return
-        on_hand = max(0, int(doc.get("on_hand", 0)) + delta)
+        allowed = InventoryItem.model_fields.keys()
+        try:
+            item = InventoryItem.model_validate(
+                {key: value for key, value in doc.items() if key in allowed}
+            )
+        except ValidationError:
+            return
+        changed = apply_inventory_delta(item, delta=delta, as_of=as_of)
         await self._store.patch(
-            INVENTORY, sku, {"on_hand": on_hand}, expected_version=int(doc["_version"])
+            INVENTORY,
+            sku,
+            {
+                "on_hand": changed.on_hand,
+                "inbound": [lot.model_dump(mode="json") for lot in changed.inbound],
+            },
+            expected_version=int(doc["_version"]),
         )
 
     async def _mark_session_converted(self, session_id: str, order_id: str) -> None:
@@ -485,19 +555,41 @@ class EventService:
             replay = await self._deduplicated(body)
             if replay is not None:
                 return replay
+            occurred_at = await self._occurred_at(body)
             doc = await self._store.get(INVENTORY, body.sku)
             before = int(doc.get("on_hand", 0)) if doc else 0
-            after = max(0, before + body.delta)
             if doc is None:
+                after = max(0, body.delta)
                 item = InventoryItem(
                     sku=body.sku, store_id=self._settings.store_id, on_hand=after
                 )
                 await self._store.put(INVENTORY, body.sku, item.model_dump(mode="json"))
             else:
+                allowed = InventoryItem.model_fields.keys()
+                try:
+                    item = InventoryItem.model_validate(
+                        {key: value for key, value in doc.items() if key in allowed}
+                    )
+                except ValidationError as exc:
+                    raise EventIngestError(
+                        422,
+                        f"inventory sku {body.sku!r} is invalid",
+                    ) from exc
+                changed = apply_inventory_delta(
+                    item,
+                    delta=body.delta,
+                    as_of=occurred_at,
+                )
+                after = changed.on_hand
                 await self._store.patch(
                     INVENTORY,
                     body.sku,
-                    {"on_hand": after},
+                    {
+                        "on_hand": after,
+                        "inbound": [
+                            lot.model_dump(mode="json") for lot in changed.inbound
+                        ],
+                    },
                     expected_version=int(doc["_version"]),
                 )
             event = await self._record(
@@ -511,6 +603,7 @@ class EventService:
                     "on_hand_before": before,
                     "on_hand_after": after,
                 },
+                occurred_at=occurred_at,
             )
             return {"sku": body.sku, "event_id": event.event_id, "deduplicated": False}
 

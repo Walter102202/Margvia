@@ -11,6 +11,8 @@ inverse operation restores ``product_skus`` only, so fields other actions
 legitimately change before a late rollback survive it.
 """
 
+from margvia_domain.business_clock import business_now
+
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
 from ..params import ReplaceBundleProductParams
 from .common import (
@@ -56,7 +58,13 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         new_sku=params.new_sku,
     )
     await require_active_product_by_sku(inp.store, inp.store_id, params.new_sku)
-    stock = await available_stock(inp.store, params.new_sku)
+    as_of = await business_now(inp.store, inp.store_id, inp.clock.now())
+    stock = await available_stock(
+        inp.store,
+        params.new_sku,
+        as_of=as_of,
+        authority=inp.inventory_authority,
+    )
     require(
         stock > 0,
         "SUBSTITUTE_STOCKED",

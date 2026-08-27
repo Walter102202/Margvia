@@ -60,6 +60,35 @@ async def test_create_bundle_out_of_stock_sku_fails(gateway):
     assert result.error_code == "PRECONDITION_FAILED"
 
 
+async def test_create_bundle_credits_inbound_matured_in_business_time(gateway, platform):
+    await platform.store.patch(
+        "inventory",
+        "SKU-SOAP",
+        {
+            "inbound": [
+                {
+                    "eta": platform.clock.now().date().isoformat(),
+                    "quantity": 2,
+                }
+            ]
+        },
+    )
+    req = make_request(
+        "create_bundle",
+        {
+            "product_skus": ["SKU-SHAMPOO", "SKU-SOAP"],
+            "bundle_price": 18.0,
+            "title": "Arrived stock",
+        },
+    )
+
+    result = await gateway.execute(req)
+
+    assert result.status == "SUCCESS"
+    action = await platform.store.get("actions", req.action_id)
+    assert action["constraint_evaluation"]["products_active_and_stocked"]["SKU-SOAP"] == 2
+
+
 async def test_create_bundle_price_below_cost_fails(gateway):
     req = make_request(
         "create_bundle",

@@ -31,8 +31,14 @@ export default function StorefrontHome() {
   return (
     <div className="flex flex-1 flex-col">
       <ShippingBanner threshold={config.free_shipping_threshold} />
-      {hero && <FeaturedHero product={hero} />}
-      <ProductGrid products={products} config={config} />
+      {hero && (
+        <FeaturedHero product={hero} inventoryBySku={data.inventory_by_sku} />
+      )}
+      <ProductGrid
+        products={products}
+        config={config}
+        inventoryBySku={data.inventory_by_sku}
+      />
       <Reveal className="mt-16">
         <BundleShelf bundles={activeBundles} products={data.products} />
       </Reveal>

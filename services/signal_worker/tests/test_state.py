@@ -123,8 +123,14 @@ def full_source() -> SourceDocs:
     )
 
 
-def snap(source: SourceDocs, state_version: int = 1):
-    return compute_snapshot(source, store_id=STORE_ID, state_version=state_version, now=NOW)
+def snap(source: SourceDocs, state_version: int = 1, *, inventory_authority="simulated"):
+    return compute_snapshot(
+        source,
+        store_id=STORE_ID,
+        state_version=state_version,
+        now=NOW,
+        inventory_authority=inventory_authority,
+    )
 
 
 def test_rolling_revenue_cogs_margin_hand_computed():
@@ -253,6 +259,25 @@ def test_inbound_maturing_exactly_now_counts_as_arrived():
     )
     stock = snap(source).stock["sku_a"]
     assert stock.on_hand == 15
+    assert stock.inbound == []
+
+
+def test_shopify_inventory_authority_does_not_credit_local_inbound():
+    source = SourceDocs(
+        inventory=[
+            inventory_doc(
+                "sku_a",
+                on_hand=10,
+                reserved=2,
+                inbound=[{"eta": NOW.date(), "quantity": 50}],
+            ),
+        ],
+    )
+
+    stock = snap(source, inventory_authority="shopify").stock["sku_a"]
+
+    assert stock.on_hand == 10
+    assert stock.available == 8
     assert stock.inbound == []
 
 

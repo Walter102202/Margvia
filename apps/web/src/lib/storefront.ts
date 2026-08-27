@@ -5,7 +5,24 @@
  * the persisted documents the agent's tools mutate — nothing is invented here.
  */
 
-import type { Bundle, Product, StorefrontConfig } from "./types";
+import type {
+  Bundle,
+  Product,
+  StockLevelView,
+  StorefrontConfig,
+} from "./types";
+
+export const OUT_OF_STOCK: StockLevelView = {
+  available: 0,
+  status: "out_of_stock",
+};
+
+export function stockForProduct(
+  product: Product,
+  inventoryBySku: Record<string, StockLevelView>,
+): StockLevelView {
+  return inventoryBySku[product.sku] ?? OUT_OF_STOCK;
+}
 
 /** Active products in `storefront.product_order`; unlisted actives keep their seed order after. */
 export function orderProducts(products: Product[], config: StorefrontConfig): Product[] {

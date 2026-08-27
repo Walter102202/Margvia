@@ -5,19 +5,21 @@
 
 import Link from "next/link";
 
-import type { Product } from "@/lib/types";
+import type { Product, StockLevelView } from "@/lib/types";
 import { discountLabel, hasDiscount } from "@/lib/storefront";
 import PriceTag from "./PriceTag";
 import ProductTile from "./ProductTile";
+import StockLevel from "./StockLevel";
 
 interface ProductCardProps {
   product: Product;
   promoted: boolean;
   /** 1-based shelf position, straight from storefront.product_order. */
   position: number;
+  stock: StockLevelView;
 }
 
-export default function ProductCard({ product, promoted, position }: ProductCardProps) {
+export default function ProductCard({ product, promoted, position, stock }: ProductCardProps) {
   return (
     <div data-flip-id={product.product_id} className="min-w-0">
       <Link
@@ -52,6 +54,7 @@ export default function ProductCard({ product, promoted, position }: ProductCard
           </h3>
           <PriceTag product={product} className="shrink-0" />
         </div>
+        <StockLevel stock={stock} />
       </Link>
     </div>
   );

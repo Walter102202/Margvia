@@ -110,6 +110,11 @@ export interface CustomerSegment {
   size: number;
 }
 
+export interface StockLevelView {
+  available: number;
+  status: "in_stock" | "out_of_stock";
+}
+
 /**
  * Aggregate storefront read used by the shop UI.
  *
@@ -122,7 +127,25 @@ export interface StorefrontView {
   storefront: StorefrontConfig;
   products: Product[];
   bundles: Bundle[];
-  as_of?: string;
+  inventory_by_sku: Record<string, StockLevelView>;
+  purchases_enabled: boolean;
+  as_of: string;
+}
+
+export interface StorefrontPurchaseIn {
+  purchase_id: string;
+  product_id: string;
+  quantity: number;
+}
+
+export interface StorefrontPurchaseResult extends StorefrontPurchaseIn {
+  order_id: string;
+  event_id: string;
+  sku: string;
+  unit_price: number;
+  total: number;
+  available_after: number;
+  deduplicated: boolean;
 }
 
 // --------------------------------------------------------------------------

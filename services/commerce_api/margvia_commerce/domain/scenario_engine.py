@@ -557,8 +557,9 @@ class ScenarioEngine:
 
         The run doc tracks only playback-injected event ids; sandbox palette
         injections (PRD 23) never touch the run doc (its playback task patches
-        it concurrently), so this READ path additionally merges the store's
-        ``source == "sandbox"`` events to keep the run event log complete.
+        it concurrently), and storefront purchases are independently committed
+        shopper facts. This read path merges both kinds inside this run's
+        business-time interval without relabeling either source.
         """
         run = await self.get_run(run_id)
         if run is None:
@@ -570,14 +571,35 @@ class ScenarioEngine:
             if event is not None and event.get("store_id") == self._settings.store_id:
                 events.append(event)
                 seen.add(str(event_id))
-        # Single equality filter (GCP-compat: no composite index); the source
-        # check happens in Python over the store's own events.
+        start = datetime.fromisoformat(str(run["virtual_start"]))
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=UTC)
+        end = business_now_from_run(run, self._clock.now())
+
+        # Single equality filter (GCP-compat: no composite index); source,
+        # surface and business-time checks happen in Python.
         for event in await self._store.query(
             "events", [("store_id", "==", self._settings.store_id)]
         ):
-            if event.get("source") == "sandbox" and str(event.get("event_id")) not in seen:
+            event_id = str(event.get("event_id"))
+            if event_id in seen:
+                continue
+            source_context = event.get("source_context") or {}
+            include_source = event.get("source") == "sandbox" or (
+                event.get("source") == "storefront"
+                and source_context.get("surface") == "product_detail"
+            )
+            if not include_source:
+                continue
+            try:
+                occurred_at = datetime.fromisoformat(str(event.get("occurred_at")))
+            except ValueError:
+                continue
+            if occurred_at.tzinfo is None:
+                occurred_at = occurred_at.replace(tzinfo=UTC)
+            if start <= occurred_at <= end:
                 events.append(event)
-                seen.add(str(event.get("event_id")))
+                seen.add(event_id)
         events.sort(key=lambda event: str(event.get("occurred_at") or ""))
         return events
 

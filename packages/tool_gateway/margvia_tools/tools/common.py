@@ -56,10 +56,12 @@ service reads the same shapes)
 """
 
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Any
 
+from margvia_domain import InventoryAuthority, InventoryItem, project_inventory
 from margvia_platform.ports import Clock, DocumentStore
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 PRODUCTS = "products"
 INVENTORY = "inventory"
@@ -114,6 +116,7 @@ class ApplyInput:
     store_id: str
     params: BaseModel
     expected_resource_version: int | None = None
+    inventory_authority: InventoryAuthority = "simulated"
 
 
 @dataclass
@@ -175,12 +178,25 @@ async def require_active_product_by_sku(
     return product
 
 
-async def available_stock(store: DocumentStore, sku: str) -> int:
-    """Available units for ``sku``: ``on_hand - reserved`` (0 for a missing doc)."""
+async def available_stock(
+    store: DocumentStore,
+    sku: str,
+    *,
+    as_of: date | datetime,
+    authority: InventoryAuthority = "simulated",
+) -> int:
+    """Projected available units for ``sku`` (0 for missing or invalid data)."""
     inventory = await store.get(INVENTORY, sku)
     if inventory is None:
         return 0
-    return int(inventory.get("on_hand", 0)) - int(inventory.get("reserved", 0))
+    allowed = InventoryItem.model_fields.keys()
+    try:
+        item = InventoryItem.model_validate(
+            {key: value for key, value in inventory.items() if key in allowed}
+        )
+    except ValidationError:
+        return 0
+    return project_inventory(item, as_of, authority=authority).available
 
 
 def default_storefront() -> dict[str, Any]:

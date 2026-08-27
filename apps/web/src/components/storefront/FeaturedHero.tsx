@@ -17,23 +17,36 @@ import {
   usePrefersReducedMotion,
 } from "@/components/motion/motion";
 import MargviaGraph from "@/components/brand/MargviaGraph";
-import type { Product } from "@/lib/types";
-import { categoryLine, hasDiscount, discountLabel } from "@/lib/storefront";
+import type { Product, StockLevelView } from "@/lib/types";
+import {
+  categoryLine,
+  hasDiscount,
+  discountLabel,
+  stockForProduct,
+} from "@/lib/storefront";
 import LiveRail from "./LiveRail";
 import PriceTag from "./PriceTag";
 import ProductTile from "./ProductTile";
+import StockLevel from "./StockLevel";
 
 function heroSignature(product: Product): string {
   return `${product.product_id}:${product.price}:${product.discount_pct}:${product.name}`;
 }
 
-export default function FeaturedHero({ product }: { product: Product }) {
+export default function FeaturedHero({
+  product,
+  inventoryBySku,
+}: {
+  product: Product;
+  inventoryBySku: Record<string, StockLevelView>;
+}) {
   const reducedMotion = usePrefersReducedMotion();
   const [current, setCurrent] = useState(product);
   const sectionRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const swapping = useRef(false);
   const mounted = useRef(false);
+  const currentStock = stockForProduct(current, inventoryBySku);
 
   // Reduced motion: adopt the new hero instantly (render-phase adjustment).
   if (reducedMotion && heroSignature(product) !== heroSignature(current)) {
@@ -137,6 +150,7 @@ export default function FeaturedHero({ product }: { product: Product }) {
           </p>
           <div data-hero-reveal className="mt-8 flex flex-wrap items-center gap-5">
             <PriceTag product={current} className="text-2xl" />
+            <StockLevel stock={currentStock} />
             {hasDiscount(current) && (
               <span className="rounded-[1px] bg-brass px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.16em] text-paper">
                 {discountLabel(current)}

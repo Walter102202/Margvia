@@ -8,22 +8,24 @@
 import { useCallback, useRef } from "react";
 
 import { useFlipList } from "@/components/motion/useFlipList";
-import type { Product, StorefrontConfig } from "@/lib/types";
-import { isPromoted } from "@/lib/storefront";
+import type { Product, StockLevelView, StorefrontConfig } from "@/lib/types";
+import { isPromoted, stockForProduct } from "@/lib/storefront";
 import ProductCard from "./ProductCard";
 
 interface ProductGridProps {
   products: Product[];
   config: StorefrontConfig;
+  inventoryBySku: Record<string, StockLevelView>;
 }
 
-export default function ProductGrid({ products, config }: ProductGridProps) {
+export default function ProductGrid({ products, config, inventoryBySku }: ProductGridProps) {
   const gridRef = useRef<HTMLDivElement>(null);
 
   const keyOf = useCallback((p: Product) => p.product_id, []);
   const signatureOf = useCallback(
-    (p: Product) => `${p.product_id}:${p.price}:${p.discount_pct}:${p.name}:${p.active}`,
-    [],
+    (p: Product) =>
+      `${p.product_id}:${p.price}:${p.discount_pct}:${p.name}:${p.active}:${stockForProduct(p, inventoryBySku).available}`,
+    [inventoryBySku],
   );
 
   const rendered = useFlipList(products, gridRef, keyOf, signatureOf);
@@ -48,6 +50,7 @@ export default function ProductGrid({ products, config }: ProductGridProps) {
             product={product}
             promoted={isPromoted(product, config)}
             position={index + 1}
+            stock={stockForProduct(product, inventoryBySku)}
           />
         ))}
       </div>

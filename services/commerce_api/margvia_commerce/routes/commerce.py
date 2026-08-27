@@ -8,8 +8,9 @@ topic — see :mod:`margvia_commerce.domain.event_service`.
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
+from margvia_platform.ports import Platform
 
-from ..deps import get_event_service
+from ..deps import get_event_service, get_platform
 from ..domain.event_service import (
     CampaignMetricsIn,
     CheckoutIn,
@@ -21,10 +22,12 @@ from ..domain.event_service import (
     OrderIn,
     SessionIn,
 )
+from .authority import require_simulated_store
 
 router = APIRouter(prefix="/v1", tags=["commerce-events"])
 
 Events = Annotated[EventService, Depends(get_event_service)]
+PlatformDep = Annotated[Platform, Depends(get_platform)]
 
 
 def _http(exc: EventIngestError) -> HTTPException:
@@ -32,7 +35,8 @@ def _http(exc: EventIngestError) -> HTTPException:
 
 
 @router.post("/orders")
-async def post_order(body: OrderIn, events: Events) -> dict:
+async def post_order(body: OrderIn, events: Events, platform: PlatformDep) -> dict:
+    require_simulated_store(platform)
     try:
         return await events.ingest_order(body)
     except EventIngestError as exc:
@@ -40,7 +44,12 @@ async def post_order(body: OrderIn, events: Events) -> dict:
 
 
 @router.post("/inventory/adjustments")
-async def post_inventory_adjustment(body: InventoryAdjustmentIn, events: Events) -> dict:
+async def post_inventory_adjustment(
+    body: InventoryAdjustmentIn,
+    events: Events,
+    platform: PlatformDep,
+) -> dict:
+    require_simulated_store(platform)
     try:
         return await events.ingest_inventory_adjustment(body)
     except EventIngestError as exc:
@@ -48,7 +57,12 @@ async def post_inventory_adjustment(body: InventoryAdjustmentIn, events: Events)
 
 
 @router.post("/inventory/inbound")
-async def post_inventory_inbound(body: InventoryInboundIn, events: Events) -> dict:
+async def post_inventory_inbound(
+    body: InventoryInboundIn,
+    events: Events,
+    platform: PlatformDep,
+) -> dict:
+    require_simulated_store(platform)
     try:
         return await events.ingest_inventory_inbound(body)
     except EventIngestError as exc:

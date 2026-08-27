@@ -107,6 +107,35 @@ async def test_order_derives_prices_from_product(client, seeded):
     assert item["unit_cost"] == pytest.approx(2.0)
 
 
+async def test_order_consumes_matured_inbound_without_materializing_it(client, seeded):
+    await seeded.store.patch(
+        "inventory",
+        "SKU-1",
+        {
+            "on_hand": 5,
+            "reserved": 5,
+            "inbound": [
+                {
+                    "eta": seeded.clock.now().date().isoformat(),
+                    "quantity": 10,
+                }
+            ],
+        },
+    )
+
+    response = await client.post(
+        "/v1/orders",
+        json={"order_id": "ord_inbound", "items": [{"sku": "SKU-1", "quantity": 4}]},
+    )
+
+    assert response.status_code == 200
+    inventory = await seeded.store.get("inventory", "SKU-1")
+    assert inventory["on_hand"] == 5
+    assert inventory["inbound"] == [
+        {"eta": seeded.clock.now().date().isoformat(), "quantity": 6}
+    ]
+
+
 async def test_order_unknown_sku_without_prices_rejected(client, seeded):
     response = await client.post(
         "/v1/orders", json={"items": [{"sku": "SKU-NOPE", "quantity": 1}]}
@@ -214,6 +243,37 @@ async def test_inventory_adjustment_replay_is_idempotent(client, seeded):
     assert replay.json()["deduplicated"] is True
     inventory = await seeded.store.get("inventory", "SKU-1")
     assert inventory["on_hand"] == 40  # applied once
+
+
+async def test_negative_adjustment_consumes_matured_inbound_without_materializing_it(
+    client, seeded
+):
+    await seeded.store.patch(
+        "inventory",
+        "SKU-1",
+        {
+            "on_hand": 5,
+            "reserved": 5,
+            "inbound": [
+                {
+                    "eta": seeded.clock.now().date().isoformat(),
+                    "quantity": 10,
+                }
+            ],
+        },
+    )
+
+    response = await client.post(
+        "/v1/inventory/adjustments",
+        json={"sku": "SKU-1", "delta": -4, "reason": "damage"},
+    )
+
+    assert response.status_code == 200
+    inventory = await seeded.store.get("inventory", "SKU-1")
+    assert inventory["on_hand"] == 5
+    assert inventory["inbound"] == [
+        {"eta": seeded.clock.now().date().isoformat(), "quantity": 6}
+    ]
 
 
 async def test_inventory_snapshot_is_absolute_monotonic_and_eventful_once(app, seeded):

@@ -51,15 +51,16 @@ from margvia_domain import (
     ConversionWindow,
     GoalContract,
     GoalStatus,
-    InboundLot,
     Incident,
+    InventoryAuthority,
+    InventoryItem,
     OrderItem,
     SkuStock,
     SkuVelocity,
     new_id,
+    project_inventory,
 )
 from margvia_forecasting import (
-    available_inventory,
     campaign_incremental_profit,
     checkout_completion_rate,
     cogs,
@@ -206,7 +207,12 @@ def _parsed_orders(source: SourceDocs) -> list[tuple[datetime, list[OrderItem]]]
 
 
 def compute_snapshot(
-    source: SourceDocs, *, store_id: str, state_version: int, now: datetime
+    source: SourceDocs,
+    *,
+    store_id: str,
+    state_version: int,
+    now: datetime,
+    inventory_authority: InventoryAuthority = "simulated",
 ) -> BusinessSnapshot:
     """Compute the full deterministic aggregate snapshot at instant ``now``.
 
@@ -269,29 +275,19 @@ def compute_snapshot(
         sku = doc.get("sku")
         if not sku:
             continue
-        on_hand = _as_int(doc.get("on_hand"))
-        reserved = _as_int(doc.get("reserved"))
-        stocked_at = as_utc(doc.get("stocked_at"))
-        age_days = max((now.date() - stocked_at.date()).days, 0) if stocked_at else 0
         try:
-            inbound = [parse_model(InboundLot, lot) for lot in doc.get("inbound") or []]
+            item = parse_model(InventoryItem, doc)
         except ValidationError:
-            inbound = []
-        # Matured lots (ETA at or before the evaluation instant) have arrived
-        # in business time: fold them into the stock position and keep only
-        # future lots as inbound, so detectors/verifier see the replenishment
-        # land the day its lead time elapses. Derived at read time — the
-        # inventory document itself is never mutated, so replays stay
-        # idempotent.
-        matured = sum(lot.quantity for lot in inbound if lot.eta <= now.date())
-        inbound = [lot for lot in inbound if lot.eta > now.date()]
-        on_hand += matured
+            continue
+        projection = project_inventory(item, now, authority=inventory_authority)
+        stocked_at = item.stocked_at
+        age_days = max((now.date() - stocked_at.date()).days, 0) if stocked_at else 0
         stock[sku] = SkuStock(
-            on_hand=on_hand,
-            reserved=reserved,
-            available=available_inventory(on_hand, reserved),
-            safety_stock=_as_int(doc.get("safety_stock")),
-            inbound=inbound,
+            on_hand=projection.effective_on_hand,
+            reserved=projection.reserved,
+            available=projection.available,
+            safety_stock=projection.safety_stock,
+            inbound=list(projection.future_inbound),
             age_days=age_days,
         )
 

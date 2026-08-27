@@ -19,9 +19,11 @@ import {
   formatUsdWhole,
   hasDiscount,
   isPromoted,
+  stockForProduct,
 } from "@/lib/storefront";
 import PriceTag from "./PriceTag";
 import ProductTile from "./ProductTile";
+import PurchaseForm from "./PurchaseForm";
 import StorefrontFallback from "./StorefrontFallback";
 
 function NotOnShelf() {
@@ -47,7 +49,7 @@ function NotOnShelf() {
 }
 
 export default function ProductDetail({ productId }: { productId: string }) {
-  const { data, error } = useStorefront();
+  const { data, error, mutate } = useStorefront();
 
   if (!data) {
     return <StorefrontFallback error={error} />;
@@ -64,6 +66,7 @@ export default function ProductDetail({ productId }: { productId: string }) {
   const bundles = bundlesWithProduct(product, data.bundles);
   const featuredHere =
     config.featured_product_id === product.product_id || isPromoted(product, config);
+  const stock = stockForProduct(product, data.inventory_by_sku);
 
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-5 pb-20 sm:px-8">
@@ -104,6 +107,12 @@ export default function ProductDetail({ productId }: { productId: string }) {
               Ships free on orders over {formatUsdWhole(config.free_shipping_threshold)}.
             </p>
           )}
+          <PurchaseForm
+            product={product}
+            stock={stock}
+            enabled={data.purchases_enabled}
+            onStockChanged={() => mutate()}
+          />
           <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-6 font-mono text-[11px] uppercase tracking-[0.16em]">
             <div>
               <dt className="text-moss">SKU</dt>

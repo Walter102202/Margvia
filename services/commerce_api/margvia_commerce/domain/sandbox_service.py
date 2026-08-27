@@ -54,10 +54,15 @@ import math
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from margvia_domain.business_clock import business_now_from_run, latest_scenario_run
+from margvia_domain import InventoryItem, project_inventory
+from margvia_domain.business_clock import (
+    business_now,
+    business_now_from_run,
+    latest_scenario_run,
+)
 from margvia_obs import business_span
 from margvia_platform.ports import Platform
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from .event_service import (
     CampaignMetricsIn,
@@ -293,11 +298,16 @@ class SandboxService:
                 INVENTORY, [("store_id", "==", self._settings.store_id)]
             )
         }
+        as_of = await business_now(
+            self._store,
+            self._settings.store_id,
+            self._clock.now(),
+        )
         targets = []
         for product in products:
             sku = str(product.get("sku", ""))
             stock = inventory.get(sku, {})
-            available = max(_as_int(stock.get("on_hand")) - _as_int(stock.get("reserved")), 0)
+            available = self._available(stock, as_of)
             price = _as_float(product.get("price")) * (
                 1.0 - _as_float(product.get("discount_pct"))
             )
@@ -309,6 +319,22 @@ class SandboxService:
                 }
             )
         return targets
+
+    def _available(self, stock: dict, as_of: datetime) -> int:
+        if not stock:
+            return 0
+        allowed = InventoryItem.model_fields.keys()
+        try:
+            item = InventoryItem.model_validate(
+                {key: value for key, value in stock.items() if key in allowed}
+            )
+        except ValidationError:
+            return 0
+        return project_inventory(
+            item,
+            as_of,
+            authority=("shopify" if self._settings.shopify_enabled else "simulated"),
+        ).available
 
     async def _campaign_targets(self) -> list[dict[str, str]]:
         campaigns = await self._store.query(
@@ -392,7 +418,12 @@ class SandboxService:
         product, stock = await self._require_product(body)
         sku = str(product.get("sku"))
         name = str(product.get("name", sku))
-        available = max(_as_int(stock.get("on_hand")) - _as_int(stock.get("reserved")), 0)
+        as_of = await business_now(
+            self._store,
+            self._settings.store_id,
+            self._clock.now(),
+        )
+        available = self._available(stock, as_of)
         if available <= 0:
             raise SandboxError(
                 422, f"{name} is already out of stock — restock it or pick another product."
@@ -426,7 +457,8 @@ class SandboxService:
         product, stock = await self._require_product(body)
         sku = str(product.get("sku"))
         name = str(product.get("name", sku))
-        available = max(_as_int(stock.get("on_hand")) - _as_int(stock.get("reserved")), 0)
+        as_of = business_now_from_run(run, self._clock.now())
+        available = self._available(stock, as_of)
         if available <= 0:
             raise SandboxError(
                 422, f"{name} is already out of stock — restock it or pick another product."

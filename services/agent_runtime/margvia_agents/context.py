@@ -22,6 +22,8 @@ from margvia_domain import (
     GoalContract,
     Incident,
     IncidentStatus,
+    InventoryItem,
+    project_inventory,
 )
 from margvia_platform.ports import Platform
 from margvia_sim import SimulationConfig
@@ -180,9 +182,18 @@ async def load_run_context(
         inventory_doc = await store.get(INVENTORY, sku)
         available = 0
         if inventory_doc is not None:
-            available = int(inventory_doc.get("on_hand", 0)) - int(
-                inventory_doc.get("reserved", 0)
-            )
+            try:
+                inventory = parse_model(InventoryItem, inventory_doc)
+                projection = project_inventory(
+                    inventory,
+                    snapshot.as_of,
+                    authority=(
+                        "shopify" if platform.settings.shopify_enabled else "simulated"
+                    ),
+                )
+                available = projection.available
+            except ValidationError:
+                available = 0
         velocity = snapshot.sku_velocity.get(sku)
         catalog.append(
             {

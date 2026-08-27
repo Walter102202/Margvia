@@ -469,8 +469,17 @@ Marketing spend is a separate constraint and is not subtracted when calculating 
 ### Available inventory
 
 ```text
-available_inventory = on_hand − reserved
+simulated_effective_on_hand = on_hand + Σ(inbound.quantity where inbound.eta ≤ business_date)
+simulated_available_inventory = max(simulated_effective_on_hand − reserved, 0)
+shopify_available_inventory = max(on_hand − reserved, 0)
 ```
+
+The shared inventory projection uses the Scenario Lab business date. In simulated-store mode,
+confirmed inbound whose ETA has arrived becomes sellable without being silently moved into
+`on_hand`; Shopify mode treats synchronized `on_hand` as authoritative and does not credit local
+inbound. Consumption reduces unreserved stored `on_hand` first, then matured inbound lots, and
+never changes future lots, `reserved`, or `safety_stock`. Safety stock remains sellable inventory;
+crossing it is an internal planning signal rather than hidden shopper unavailability.
 
 ### Demand forecast
 
@@ -500,6 +509,9 @@ The coefficients are configurable and stored in the scenario seed.
 projected_stockout_date = first future date where
 cumulative_forecast_demand > available_inventory + confirmed_inbound − safety_stock
 ```
+
+Here `confirmed_inbound` means future lots only; lots already matured are present exactly once in
+the business-time availability projection.
 
 ### Stockout probability
 
@@ -625,6 +637,13 @@ A detector may aggregate multiple events. In that case it records all relevant `
 - Every event is connected to its direct cause when one exists (`causation_ref`).
 - Every event is connected to its root business trigger (`root_trigger_id`).
 - Every event is traceable to the service and code version that produced it (`producer`).
+- A storefront purchase commits its order, inventory consumption and root `order.created` event
+  atomically before publication.
+- The browser's UUID purchase key deterministically derives canonical `ord_`/`evt_` IDs. An exact
+  replay returns the original result; changed reuse conflicts. If the committed event has no
+  Signal Worker marker, replay may republish it; the worker's marker prevents duplicate effects.
+- Purchase publication runs after the HTTP response is prepared. Delivery failure never rolls
+  back the commerce fact. This is bounded retry recovery, not a durable outbox.
 
 ### 12.5 Tool-generated events
 
@@ -1474,7 +1493,16 @@ POST   /v1/products/{product_id}/cost
 POST   /v1/sessions
 POST   /v1/checkouts
 POST   /v1/campaigns/{campaign_id}/metrics
+GET    /v1/storefront
+POST   /v1/storefront/purchases
 ```
+
+`GET /v1/storefront` returns products, bundles, layout, business-time `as_of`, exact
+`inventory_by_sku` availability and `purchases_enabled`. `POST /v1/storefront/purchases` accepts
+only `{purchase_id: UUID, product_id, quantity}` with quantity 1–5. The server resolves active
+product, price, cost and stock; creation answers 201, exact replay 200, and product, stock,
+idempotency or capability failures use stable 404/409 codes. The response confirms the order and
+remaining stock only; it never claims that a detector, incident or agent run occurred.
 
 ### Scenario Lab
 
@@ -1484,8 +1512,12 @@ POST   /v1/scenarios/{scenario_id}/reset
 POST   /v1/scenarios/{scenario_id}/run
 POST   /v1/scenarios/{scenario_id}/step
 POST   /v1/scenarios/{scenario_id}/pause
+POST   /v1/scenarios/{scenario_id}/continue
 GET    /v1/scenarios/runs/{run_id}
 GET    /v1/scenarios/runs/{run_id}/events
+GET    /v1/scenarios/runs/{run_id}/causal-feed
+GET    /v1/sandbox/perturbations
+POST   /v1/sandbox/perturbations/{recipe_id}
 ```
 
 ### Internal
@@ -1658,11 +1690,22 @@ Must visibly reflect real state changes made by tools:
 - Featured products.
 - Product order.
 - Shipping threshold and checkout message.
+- Exact available stock for every product on the shelf and detail page, and for the featured
+  product in the hero. Stock follows business time and updates through the existing live poll.
+- A product-detail purchase simulation for 1–5 units when `purchases_enabled` is true, with
+  pending, success, stock-conflict and out-of-stock states. The form sends no client-owned price,
+  cost, source, event or causal fields.
 
 A successful decision links to `/product/{product_id}` when the changed entity has a
 product route and to `/` for storefront-wide, checkout, campaign or bundle changes.
 Failed actions do not display a storefront proof link. The shopper-facing storefront
 must not expose decision, detector, signal, model or trace copy.
+
+With `MARGVIA_SHOPIFY_ENABLED=true`, synchronized Shopify stock remains visible but the purchase
+form is absent. The purchase endpoint returns `PURCHASES_DISABLED`; public simulated orders,
+inventory adjustments/inbound, Scenario Lab reset/run/step/continue and sandbox injection return
+`SHOPIFY_AUTHORITATIVE_MODE`. Verified Shopify webhooks still call the domain service directly.
+This boundary does not implement Shopify Admin writes or make `request_restock` a remote action.
 
 ---
 
@@ -1820,6 +1863,10 @@ activation threshold (each proven by an integration test):
 below materiality); `large` is unmistakable. The run page renders the palette beside
 the run controls and disables it outside a live run with the same explanation the
 API's 409 carries.
+
+`GET /v1/scenarios/runs/{run_id}/events` merges timeline events with sandbox activity and
+product-detail purchases committed inside the run's business-time interval. Storefront purchases
+keep `source = "storefront"` and are never labeled as merchant sandbox injection.
 
 ### The causal feed (deterministic operations journal)
 

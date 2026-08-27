@@ -8,6 +8,7 @@ from margvia_platform.ports import Platform
 from ..deps import get_platform, get_scenario_engine
 from ..domain.causal_feed_service import assemble_causal_feed
 from ..domain.scenario_engine import ScenarioEngine, ScenarioError
+from .authority import require_simulated_store
 
 router = APIRouter(prefix="/v1/scenarios", tags=["scenario-lab"])
 
@@ -26,7 +27,12 @@ async def list_scenarios(engine: Engine) -> dict:
 
 
 @router.post("/{scenario_id}/reset")
-async def reset_scenario(scenario_id: str, engine: Engine) -> dict:
+async def reset_scenario(
+    scenario_id: str,
+    engine: Engine,
+    platform: PlatformDep,
+) -> dict:
+    require_simulated_store(platform)
     try:
         return engine.with_clock(await engine.reset(scenario_id))
     except ScenarioError as exc:
@@ -37,8 +43,10 @@ async def reset_scenario(scenario_id: str, engine: Engine) -> dict:
 async def run_scenario(
     scenario_id: str,
     engine: Engine,
+    platform: PlatformDep,
     allow_without_goal: Annotated[bool, Query()] = False,
 ) -> dict:
+    require_simulated_store(platform)
     try:
         return engine.with_clock(
             await engine.run(scenario_id, allow_without_goal=allow_without_goal)
@@ -51,8 +59,10 @@ async def run_scenario(
 async def step_scenario(
     scenario_id: str,
     engine: Engine,
+    platform: PlatformDep,
     allow_without_goal: Annotated[bool, Query()] = False,
 ) -> dict:
+    require_simulated_store(platform)
     try:
         return engine.with_clock(
             await engine.step(scenario_id, allow_without_goal=allow_without_goal)
@@ -70,8 +80,13 @@ async def pause_scenario(scenario_id: str, engine: Engine) -> dict:
 
 
 @router.post("/{scenario_id}/continue")
-async def continue_scenario(scenario_id: str, engine: Engine) -> dict:
+async def continue_scenario(
+    scenario_id: str,
+    engine: Engine,
+    platform: PlatformDep,
+) -> dict:
     """Resume the business clock past a completed timeline (PRD 23 controls)."""
+    require_simulated_store(platform)
     try:
         return engine.with_clock(await engine.continue_run(scenario_id))
     except ScenarioError as exc:

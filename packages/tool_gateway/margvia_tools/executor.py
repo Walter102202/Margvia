@@ -231,6 +231,11 @@ class ToolGateway:
                             store_id=self._settings.store_id,
                             params=params,
                             expected_resource_version=req.expected_resource_version,
+                            inventory_authority=(
+                                "shopify"
+                                if self._settings.shopify_enabled
+                                else "simulated"
+                            ),
                         )
                     )
                 constraint_evaluation = out.constraint_evaluation

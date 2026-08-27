@@ -92,6 +92,30 @@ async def test_catalog_reports_run_and_goal_state(client, platform):
     assert second["goal_active"] is True
 
 
+async def test_catalog_product_targets_credit_inbound_matured_in_business_time(
+    client, platform
+):
+    await seed_commerce(platform.store)
+    await platform.store.patch(
+        "inventory",
+        "SKU-1",
+        {
+            "inbound": [
+                {
+                    "eta": platform.clock.now().date().isoformat(),
+                    "quantity": 10,
+                }
+            ]
+        },
+    )
+
+    catalog = (await client.get("/v1/sandbox/perturbations")).json()
+
+    spike = next(item for item in catalog["recipes"] if item["recipe_id"] == "demand_spike")
+    shampoo = next(item for item in spike["targets"] if item["target_id"] == "p_shampoo")
+    assert shampoo["detail"] == "55 in stock · $20.00"
+
+
 # --- guards ---------------------------------------------------------------------------
 
 

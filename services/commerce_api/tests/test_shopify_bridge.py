@@ -171,6 +171,63 @@ async def test_catalog_sync_writes_seedloader_shapes(client, app, platform):
     assert link["inventory_item_gid"] == "gid://shopify/InventoryItem/3001"
 
 
+async def test_storefront_shows_authoritative_stock_and_disables_simulated_purchase(
+    client, app, platform
+):
+    await run_sync(client, app)
+    await platform.store.patch(
+        "inventory",
+        "ALOE-SERUM-30",
+        {
+            "reserved": 2,
+            "inbound": [
+                {
+                    "eta": platform.clock.now().date().isoformat(),
+                    "quantity": 100,
+                }
+            ],
+        },
+    )
+
+    storefront = (await client.get("/v1/storefront")).json()
+    purchase = await client.post(
+        "/v1/storefront/purchases",
+        json={
+            "purchase_id": "9664b9e4-2a85-4c66-a1eb-3427146b0564",
+            "product_id": "prod_shop_2001",
+            "quantity": 1,
+        },
+    )
+
+    assert storefront["inventory_by_sku"]["ALOE-SERUM-30"] == {
+        "available": 38,
+        "status": "in_stock",
+    }
+    assert storefront["purchases_enabled"] is False
+    assert purchase.status_code == 409
+    assert purchase.json()["detail"]["code"] == "PURCHASES_DISABLED"
+
+
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        ("/v1/orders", {"items": [{"sku": "ALOE-SERUM-30", "quantity": 1}]}),
+        ("/v1/inventory/adjustments", {"sku": "ALOE-SERUM-30", "delta": -1}),
+        ("/v1/inventory/inbound", {"sku": "ALOE-SERUM-30", "quantity": 1}),
+        ("/v1/scenarios/weekly_autopilot/reset", {}),
+        ("/v1/scenarios/weekly_autopilot/run", {}),
+        ("/v1/scenarios/weekly_autopilot/step", {}),
+        ("/v1/scenarios/weekly_autopilot/continue", {}),
+        ("/v1/sandbox/perturbations/inventory_shock", {"intensity": "small"}),
+    ],
+)
+async def test_shopify_mode_rejects_public_simulated_mutations(client, path, payload):
+    response = await client.post(path, json=payload)
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "SHOPIFY_AUTHORITATIVE_MODE"
+
+
 async def test_sync_requires_internal_token(client):
     response = await client.post("/internal/shopify/sync-catalog")
     assert response.status_code in (401, 403)

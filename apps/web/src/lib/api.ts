@@ -45,6 +45,8 @@ import type {
   ScenarioSummary,
   SessionIn,
   StorefrontView,
+  StorefrontPurchaseIn,
+  StorefrontPurchaseResult,
   ToolCallRequest,
   ToolCallResult,
 } from "./types";
@@ -268,6 +270,8 @@ export const api = {
    * `packages/tool_gateway/margvia_tools/tools/common.py`.
    */
   storefront: () => get<StorefrontView>("/v1/storefront"),
+  purchaseProduct: (body: StorefrontPurchaseIn) =>
+    post<StorefrontPurchaseResult>("/v1/storefront/purchases", body),
 
   // -- Internal (PRD 21 "Internal"; demo-only token auth in local mode) -------
   /** POST /internal/actions/{tool_name} through the ToolGateway. */

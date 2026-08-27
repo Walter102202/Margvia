@@ -499,6 +499,32 @@ async def test_run_events_returns_every_injected_raw_event(client, scenario_file
     assert body["events"][0]["event_type"] == "order.created"
 
 
+async def test_run_events_include_product_detail_purchase_without_sandbox_label(
+    client, scenario_files
+):
+    run = await _reset(client)
+    purchase = await client.post(
+        "/v1/storefront/purchases",
+        json={
+            "purchase_id": "9664b9e4-2a85-4c66-a1eb-3427146b0564",
+            "product_id": "p_s1",
+            "quantity": 1,
+        },
+    )
+    assert purchase.status_code == 201
+
+    response = await client.get(
+        f"/v1/scenarios/runs/{run['scenario_run_id']}/events"
+    )
+
+    assert response.status_code == 200
+    events = response.json()["events"]
+    clicked = next(event for event in events if event["event_id"] == purchase.json()["event_id"])
+    assert clicked["source"] == "storefront"
+    assert clicked["source_context"]["surface"] == "product_detail"
+    assert clicked["source_context"].get("sandbox") is not True
+
+
 async def test_unknown_run_events_404(client, scenario_files):
     response = await client.get("/v1/scenarios/runs/scn_missing/events")
     assert response.status_code == 404

@@ -103,6 +103,7 @@ POST /v1/orders                   POST /v1/sessions
 POST /v1/checkouts                POST /v1/inventory/adjustments
 POST /v1/inventory/inbound        POST /v1/products/{id}/cost
 POST /v1/campaigns/{id}/metrics   GET  /v1/storefront
+POST /v1/storefront/purchases
 GET  /v1/scenarios                GET  /v1/scenarios/runs/{run_id}
 GET  /v1/scenarios/runs/{run_id}/events
 GET  /v1/scenarios/runs/{run_id}/causal-feed
@@ -124,6 +125,19 @@ the sync route is a normal `/internal` route. Only paid Shopify orders become
 realized revenue, and Shopify inventory snapshots—not order deltas—own real-store
 `on_hand`.
 
+`GET /v1/storefront` includes business-time `as_of`, `purchases_enabled`, and
+`inventory_by_sku` (`available` plus `in_stock`/`out_of_stock`). Simulated mode credits inbound
+lots whose ETA has arrived without materializing them into `on_hand`; Shopify mode exposes only
+authoritative synchronized `on_hand - reserved`. `POST /v1/storefront/purchases` accepts a UUID,
+product ID and quantity 1–5. It commits order + inventory + root event atomically, answers 201 (or
+200 for an exact replay), and publishes after the shopper response is prepared. A retry with an
+unprocessed event republishes it; the Signal Worker marker prevents duplicate downstream work.
+
+When Shopify is enabled the storefront still shows stock but returns `PURCHASES_DISABLED` and
+hides purchase controls. Public simulated orders, inventory adjustment/inbound, Scenario Lab
+reset/run/step/continue and sandbox injection return `SHOPIFY_AUTHORITATIVE_MODE`; verified
+Shopify webhooks bypass that public-route guard. None of these paths is a Shopify Admin write.
+
 `POST /v1/scenarios/{id}/continue` resumes the business clock past a completed
 timeline → run status `extended` (see "The business clock" below).
 
@@ -141,9 +155,11 @@ per-day quiet aggregate; the `daily_review_gate` outcome is pinned to the day
 it reviewed (the event's `payload.virtual_day`, not its midnight `occurred_at`).
 Sandbox-injected cycles are labeled merchant-caused. A pure read model over the
 audit collections (single-equality store queries, aggregated in memory) — the
-route that bypasses the 500-row cap of `/v1/detector-runs`. The sibling
-`/events` read additionally merges `source == "sandbox"` events into the
-playback log, since sandbox injections never touch the run doc.
+route that bypasses the 500-row cap of `/v1/detector-runs`. The sibling `/events` read
+additionally merges `source == "sandbox"` events and
+`source_context.surface == "product_detail"` storefront purchases from the run's business-time
+interval into the playback log. Purchases retain `source == "storefront"` and are not labeled as
+sandbox injection.
 
 `POST /internal/reviews/daily-due` is Cloud Scheduler's daily-review entry
 point (PRD 9.3): it emits the `goal.daily_review_due` root event through the
@@ -179,7 +195,8 @@ status drives the mode (`running` advances capped at the next entry, `paused`/`f
 overshoot the server clock and jump backwards on the next poll; every other mode
 carries `until: null`. Business time stamps tool-gateway
 effect events, commerce-event defaults, `goal.activated` and replan triggers, and sets
-the compiled goal horizon; agent artifacts additionally carry merchant-facing
+the compiled goal horizon; it also determines inbound-lot maturity for storefront, detector,
+sandbox, agent-context and tool stock reads. Agent artifacts additionally carry merchant-facing
 `business_*` display stamps (`business_started_at`, `business_created_at`,
 `business_scheduled_for`, `business_evaluated_at`, `business_resolved_at`) that the
 incident trace prefers, while their real-clock twins stay untouched.
