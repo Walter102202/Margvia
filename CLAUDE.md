@@ -39,8 +39,9 @@ pnpm --dir apps/web dev                # Next.js app on :3000 (/ storefront, /co
 # the running store starts EMPTY — seed it once the stack is up:
 #   curl -X POST localhost:8001/v1/scenarios/weekly_autopilot/reset
 
-uv run python scripts/check.py         # ALL gates in one command (= what CI runs); --py-only/--web-only/--skip-build
-uv run pytest                          # full battery (packages + services + tests/)
+uv run python scripts/check.py         # ALL gates in one command (= what CI runs); Python and web lanes run concurrently; --py-only/--web-only/--skip-build
+uv run pytest                          # full battery (packages + services + tests/), serial
+uv run pytest -n 8                     # same battery on 8 xdist workers (~85s; what check.py runs on 8+ cores) — a single test is faster without -n
 uv run pytest -m "not slow"            # quick loop (~50s): skips e2e + the evals subprocess
 uv run pytest packages/platform/tests  # one package's tests
 uv run pytest packages/platform/tests/test_settings.py::test_name   # single test

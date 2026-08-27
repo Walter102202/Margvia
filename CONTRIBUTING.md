@@ -122,7 +122,7 @@ Before committing, run the gate battery — one command, the same list CI runs
 on every pull request (`.github/workflows/ci.yml`):
 
 ```bash
-uv run python scripts/check.py   # ruff + pytest (incl. evals) + web lint/test/build
+uv run python scripts/check.py   # ruff + pytest (incl. evals) + web lint/test/build, ~1.5 min
 ```
 
 Narrow loops while iterating are fine (`--py-only`, `--web-only`, `--skip-build`,

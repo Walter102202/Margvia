@@ -86,13 +86,14 @@ The whole gate battery is one command — the same list CI runs on every pull
 request (`.github/workflows/ci.yml`):
 
 ```bash
-uv run python scripts/check.py         # ruff + pytest (incl. evals) + web lint/test/build
+uv run python scripts/check.py         # ruff + pytest (incl. evals) + web lint/test/build, ~1.5 min
 ```
 
 The individual pieces, for narrow loops:
 
 ```bash
 uv run pytest                          # the full pytest battery (unit + service + scenario tests)
+uv run pytest -n 8                     # the same battery on 8 workers (what check.py runs on 8+ cores)
 uv run pytest packages/platform/tests  # one package's tests (same pattern per package/service)
 uv run ruff check .                    # lint
 pnpm --dir apps/web lint               # web lint
