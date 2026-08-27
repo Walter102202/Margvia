@@ -137,7 +137,7 @@ Raw events → state update → DetectorRun → Signal → Incident
   → Scheduled verification → maintain / replan / rollback → cost summary
 ```
 
-The model is stateless (one ADK session per bounded run); the action ledger is the memory. Every run reads the goal's prior action outcomes per entity — verdict, observed delta, rollback — and a deterministic guard removes any plan that would repeat a call the goal already verified as harmful on the same entity (`docs/architecture.md`, "State & memory").
+The model is stateless (one ADK session per bounded run); the action ledger is the memory. Every run reads the goal's prior action outcomes per entity — verdict, observed delta, rollback — and a deterministic guard removes any plan that would repeat a call the goal already verified as harmful on the same entity (`docs/architecture.md`, "State & memory"). Every rollback is also a natural experiment: one post-rollback read of the same metric tells whether the harm was the change's (`attribution: action`, still barred) or the environment's (`environment`, repeatable).
 
 ## Connecting Google Cloud
 

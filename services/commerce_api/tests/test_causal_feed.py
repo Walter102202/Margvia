@@ -376,6 +376,34 @@ async def test_full_mixed_day(client, platform):
         "outcome": "SUCCESS",
         "business_at": _iso(T0 + timedelta(hours=7)),
     }
+    # A post-rollback read (PRD 9.5 natural experiment) of the same cycle,
+    # evaluated LATER than the verdict, must never become the cycle's verdict.
+    await store.put(
+        "verifications",
+        "ver_1:post_rollback",
+        {
+            "verification_run_id": "ver_1:post_rollback",
+            "kind": "post_rollback",
+            "source_verification_id": "ver_1",
+            "store_id": STORE_ID,
+            "correlation_id": "c1",
+            "primary_metric": "stockout_probability",
+            "baseline_value": 0.72,
+            "observed_value": 0.70,
+            "outcome": None,
+            "attribution": "action",
+            "scheduled_for": "2026-08-22T09:00:00+00:00",
+            "evaluated_at": "2026-08-22T15:00:00+00:00",
+            "business_scheduled_for": _iso(T0 + timedelta(hours=8)),
+            "business_evaluated_at": _iso(T0 + timedelta(hours=14)),
+        },
+    )
+    again = await _feed(client)
+    cycle_again = next(
+        c for d in again["days"] for c in d["cycles"] if c["correlation_id"] == "c1"
+    )
+    assert cycle_again["verification"] == cycle["verification"]
+    assert again["totals"]["cycles"] == 3, "the read adds no cycle of its own"
     assert cycle["resolved_at"] == _iso(T0 + timedelta(hours=5))
 
     # NO_MATERIAL_CHANGE cycles collapse into the day's quiet aggregate.

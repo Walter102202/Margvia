@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import monotonic
@@ -592,8 +593,51 @@ def _enrich_decision_story(
     return story
 
 
+#: Verification kind of the post-rollback read (PRD 9.5 natural experiment); a
+#: document without ``kind`` is an outcome verification.
+_POST_ROLLBACK_KIND = "post_rollback"
+
+_ATTRIBUTION_TOKEN_RE = re.compile(r"\[attribution=(pending|action|environment)\]")
+
+
+def _post_rollback_read(verification: dict, docs: list[dict]) -> dict | None:
+    """The post-rollback read that belongs to ``verification``, if one exists."""
+    ver_id = verification.get("verification_run_id")
+    for doc in docs:
+        if doc.get("kind") != _POST_ROLLBACK_KIND:
+            continue
+        if doc.get("source_verification_id") == ver_id:
+            return doc
+    return None
+
+
+def _post_rollback_sentence(verification: dict, docs: list[dict], subject: str) -> str:
+    """What the rollback experiment said, in merchant words (numbers from the doc)."""
+    read = _post_rollback_read(verification, docs)
+    if read is None:
+        return ""
+    attribution = str(read.get("attribution") or "pending")
+    if not read.get("evaluated_at") or attribution == "pending":
+        return (
+            f" Margvia is now measuring whether {subject} recovers with the change undone,"
+            " to learn whether the change itself was the cause."
+        )
+    if attribution == "action":
+        return (
+            f" Once it was undone, {subject} recovered, so the change itself was the cause"
+            " and Margvia will not repeat it."
+        )
+    return (
+        f" Once it was undone, {subject} did not recover, so the decline came from elsewhere;"
+        " the change is not blamed and may be tried again."
+    )
+
+
 def _verification_outcome(trace: dict) -> tuple[str | None, str | None]:
-    verifications = list(trace["artifacts"].get("verifications") or [])
+    docs = list(trace["artifacts"].get("verifications") or [])
+    # Only outcome verifications carry a PRD 9.5 verdict; a post-rollback read
+    # is folded into the sentence of the verdict it explains.
+    verifications = [doc for doc in docs if doc.get("kind") != _POST_ROLLBACK_KIND]
     if not verifications:
         return None, None
     verification = max(
@@ -613,6 +657,7 @@ def _verification_outcome(trace: dict) -> tuple[str | None, str | None]:
             result += " The change met its target."
         elif outcome in {"HARMFUL", "POLICY_BREACH"}:
             result += " The harmful change was reversed."
+            result += _post_rollback_sentence(verification, docs, "stockout risk")
         return result, None
     if outcome:
         metric_labels = {
@@ -649,6 +694,9 @@ def _verification_outcome(trace: dict) -> tuple[str | None, str | None]:
             result += " The result was below target, so Margvia adjusted its strategy."
         elif outcome in {"HARMFUL", "POLICY_BREACH"}:
             result += " The harmful change was reversed."
+            result += _post_rollback_sentence(
+                verification, docs, (label or "the selected metric").lower()
+            )
         elif outcome == "INCONCLUSIVE":
             result += " Margvia extended the observation window for more evidence."
         return result, None
@@ -696,18 +744,28 @@ def _reason_not_selected(plan: dict, policy: dict) -> str:
     if policy.get("allowed") is False:
         return "It did not satisfy the active goal boundaries."
     if plan.get("status") == "REJECTED_AUDIT":
-        # The outcome-memory guard's flag is machine-readable (PRD 15.4); the
-        # wording is deterministic, never the flag's prose.
-        repeats_harmful = any(
-            str(flag.get("concern") or "").startswith("REPEATS_HARMFUL_ACTION")
+        # The outcome-memory guard's flag is machine-readable (PRD 15.4): the
+        # REPEATS_HARMFUL_ACTION prefix plus, when the rollback experiment has
+        # a say, an ``[attribution=...]`` token. The wording is deterministic,
+        # never the flag's prose.
+        memory_flags = [
+            str(flag.get("concern") or "")
             for flag in plan.get("audit_flags") or []
             if isinstance(flag, dict)
-        )
-        if repeats_harmful:
-            return (
+            and str(flag.get("concern") or "").startswith("REPEATS_HARMFUL_ACTION")
+        ]
+        if memory_flags:
+            base = (
                 "The safety review stopped it: it would repeat a change this goal"
-                " already verified as harmful and rolled back."
+                " already verified as harmful and rolled back"
             )
+            match = _ATTRIBUTION_TOKEN_RE.search(memory_flags[0])
+            attribution = match.group(1) if match else None
+            if attribution == "action":
+                return f"{base}, and the metric recovered once that change was undone."
+            if attribution == "pending":
+                return f"{base}; whether the metric recovers without it is still being measured."
+            return f"{base}."
         return "The safety review stopped it."
     return "It produced a lower risk-adjusted result than the selected option."
 

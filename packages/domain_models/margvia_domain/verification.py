@@ -1,7 +1,7 @@
 """Verification runs and outcome-to-decision mapping (PRD sections 9.5 and 24.4)."""
 
 from datetime import datetime
-from typing import Final
+from typing import Final, Literal
 
 from pydantic import Field
 
@@ -21,6 +21,20 @@ OUTCOME_NEXT_DECISION: Final[dict[VerificationOutcome, NextDecision]] = {
 def default_next_decision(outcome: VerificationOutcome) -> NextDecision:
     """Return the PRD 9.5 next decision for a verification outcome."""
     return OUTCOME_NEXT_DECISION[outcome]
+
+
+#: ``outcome`` is the PRD 9.5 verification of an executed plan; ``post_rollback``
+#: is the read taken after a HARMFUL rollback to attribute the harm (the rollback
+#: is the "off" switch of a natural experiment). Documents written before the
+#: field existed carry no ``kind`` and are outcome verifications.
+VerificationKind = Literal["outcome", "post_rollback"]
+
+#: Post-rollback attribution of a HARMFUL verdict. ``action``: the metric came
+#: back to its pre-change baseline once the change was undone, so the change
+#: was the cause. ``environment``: it stayed down, so the decline came from
+#: elsewhere and the change is not to blame. ``pending``: the read has not
+#: landed (or could not observe the metric) — the memory treats it as a bar.
+RollbackAttribution = Literal["pending", "action", "environment"]
 
 
 class VerificationRun(DomainModel):
@@ -68,4 +82,19 @@ class VerificationRun(DomainModel):
     extension_count: int = Field(default=0, ge=0, le=1)
     trace_id: str | None = None
     span_id: str | None = None
+    #: ``outcome`` (default, also for documents written before the field
+    #: existed) or ``post_rollback``. A post-rollback read never carries an
+    #: ``outcome`` / ``next_decision``: the PRD 9.5 vocabulary is for outcome
+    #: verifications, and the read never rolls back, replans or transitions.
+    kind: VerificationKind = "outcome"
+    #: post_rollback only: the outcome verification whose HARMFUL verdict
+    #: triggered the rollback this read measures (its ``baseline_value`` is
+    #: copied, never re-read: the experiment compares against the value from
+    #: BEFORE the change).
+    source_verification_id: str | None = None
+    #: post_rollback only: the ``rollback_action`` ledger row that threw the
+    #: "off" switch (the first executed when a multi-step plan was reversed).
+    rollback_action_id: str | None = None
+    #: post_rollback only; ``pending`` from creation until the read lands.
+    attribution: RollbackAttribution | None = None
     schema_version: int = 1

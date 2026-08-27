@@ -114,6 +114,10 @@ class ToolCallResult:
     error_code: str | None = None
     trace_id: str | None = None
     span_id: str | None = None
+    #: The action-ledger row this call was filed under (``None`` when no row
+    #: was written, e.g. an unknown tool). Set for rollbacks so the caller can
+    #: link the compensating row without re-querying the ledger.
+    action_id: str | None = None
 
 
 @dataclass
@@ -526,7 +530,9 @@ class ToolGateway:
             expected_resource_version=None,
             goal_version=int(original.get("goal_version", 1)),
         )
-        result, _ = await self._execute(req, actor=requested_by)
+        result, ledger_action_id = await self._execute(req, actor=requested_by)
+        # The verifier's post-rollback read hangs off this row (its causation).
+        result.action_id = ledger_action_id
         return result
 
     # ----------------------------------------------------------------- helpers

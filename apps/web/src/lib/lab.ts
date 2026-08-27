@@ -131,6 +131,10 @@ export interface ModelCallDoc {
 export interface VerificationDoc {
   verification_run_id: string;
   incident_id?: string | null;
+  /** ``post_rollback`` for the read scheduled after a HARMFUL rollback; absent = outcome. */
+  kind?: string | null;
+  /** post_rollback only: pending | action | environment. */
+  attribution?: string | null;
   metric?: string;
   outcome?: string | null;
   next_decision?: string | null;
@@ -882,6 +886,18 @@ export function actionStatusTone(status: string): ChipTone {
       return "amber";
     default:
       return status.startsWith("FAILED") ? "red" : "neutral";
+  }
+}
+
+/** Tone of a post-rollback read's attribution: the change (alert) or the environment (fine). */
+export function attributionTone(attribution: string | null | undefined): ChipTone {
+  switch (attribution) {
+    case "action":
+      return "red";
+    case "environment":
+      return "moss";
+    default:
+      return "neutral";
   }
 }
 

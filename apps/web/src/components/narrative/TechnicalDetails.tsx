@@ -1,8 +1,51 @@
 import type { ReactNode } from "react";
 
+import { formatFloat, isPostRollbackRead, num, postRollbackLine, str } from "@/lib/console";
+import type { LooseDoc } from "@/lib/console";
 import type { IncidentTrace } from "@/lib/types";
 
 import { CloudTraceLink } from "../console/primitives";
+
+/**
+ * The verifications in one line each, the post-rollback read (PRD 9.5
+ * natural experiment) under the verification it belongs to. Numbers are read
+ * from the documents; the raw payload follows for the full detail.
+ */
+function VerificationLines({ verifications }: { verifications: LooseDoc[] }) {
+  const outcomes = verifications.filter((doc) => !isPostRollbackRead(doc));
+  const reads = verifications.filter(isPostRollbackRead);
+  if (outcomes.length === 0 && reads.length === 0) return null;
+  const readsFor = (id: string | null) =>
+    reads.filter((doc) => str(doc, "source_verification_id") === id);
+  const orphans = reads.filter(
+    (doc) => !outcomes.some((o) => str(o, "verification_run_id") === str(doc, "source_verification_id")),
+  );
+  return (
+    <ul className="mb-2 flex flex-col gap-1 text-[12px] text-ink">
+      {outcomes.map((doc) => {
+        const id = str(doc, "verification_run_id");
+        const metric = str(doc, "primary_metric") ?? "metric";
+        const outcome = str(doc, "outcome") ?? "pending";
+        return (
+          <li key={id ?? metric}>
+            <span className="font-mono text-[11px] text-moss">{id}</span>{" "}
+            {metric} {formatFloat(num(doc, "baseline_value"), 3)} → {formatFloat(num(doc, "observed_value"), 3)} · {outcome}
+            {readsFor(id).map((read) => (
+              <span key={str(read, "verification_run_id") ?? "read"} className="block pl-4 text-moss">
+                {postRollbackLine(read)}
+              </span>
+            ))}
+          </li>
+        );
+      })}
+      {orphans.map((read) => (
+        <li key={str(read, "verification_run_id") ?? "orphan"} className="text-moss">
+          {postRollbackLine(read)}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function TechnicalSection({
   title,
@@ -77,6 +120,7 @@ export default function TechnicalDetails({ evidence }: { evidence: IncidentTrace
         </TechnicalSection>
 
         <TechnicalSection title="Verification">
+          <VerificationLines verifications={artifacts.verifications as LooseDoc[]} />
           <Payload value={artifacts.verifications} />
         </TechnicalSection>
 

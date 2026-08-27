@@ -353,6 +353,128 @@ async def test_memory_guarded_alternative_says_why_the_safety_review_stopped_it(
     )
 
 
+async def _memory_guarded_reason(platform, concern: str) -> str:
+    goal = await _seed_inventory_story(platform)
+    await platform.store.patch(
+        "plans",
+        "plan_substitute",
+        {
+            "status": "REJECTED_AUDIT",
+            "audit_flags": [
+                {"plan_id": "plan_substitute", "concern": concern, "severity": "block"}
+            ],
+        },
+    )
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+    assert story is not None
+    return story["decision"]["alternatives_considered"][0]["reason_not_selected"]
+
+
+async def test_memory_guarded_alternative_says_the_metric_recovered_when_the_action_was_the_cause(
+    platform,
+):
+    """The rollback experiment's token, not its prose, drives the merchant wording."""
+    reason = await _memory_guarded_reason(
+        platform,
+        "REPEATS_HARMFUL_ACTION: set_featured_product on p_cond verified HARMFUL on "
+        "2026-08-18T16:00:00+00:00; the metric recovered once it was undone [attribution=action]",
+    )
+    assert reason == (
+        "The safety review stopped it: it would repeat a change this goal already verified as"
+        " harmful and rolled back, and the metric recovered once that change was undone."
+    )
+
+
+async def test_memory_guarded_alternative_says_recovery_is_still_being_measured(platform):
+    reason = await _memory_guarded_reason(
+        platform,
+        "REPEATS_HARMFUL_ACTION: set_featured_product on p_cond verified HARMFUL on "
+        "2026-08-18T16:00:00+00:00; rolled back, recovery not yet measured [attribution=pending]",
+    )
+    assert reason == (
+        "The safety review stopped it: it would repeat a change this goal already verified as"
+        " harmful and rolled back; whether the metric recovers without it is still being measured."
+    )
+
+
+async def _seed_harmful_story_with_post_rollback_read(
+    platform, *, attribution: str | None, observed: float | None = 0.82
+) -> dict:
+    """The inventory story's verification verified HARMFUL and was rolled back."""
+    goal = await _seed_inventory_story(platform, status="RESOLVED")
+    await platform.store.patch(
+        "verifications",
+        "ver_story",
+        {"outcome": "HARMFUL", "next_decision": "ROLLBACK_AND_REPLAN", "observed_value": 0.9},
+    )
+    if attribution is not None:
+        evaluated = attribution != "unread"
+        await platform.store.put(
+            "verifications",
+            "ver_story:post_rollback",
+            {
+                "verification_run_id": "ver_story:post_rollback",
+                "kind": "post_rollback",
+                "source_verification_id": "ver_story",
+                "store_id": STORE_ID,
+                "goal_id": GOAL_ID,
+                "incident_id": INCIDENT_ID,
+                "plan_id": "plan_price",
+                "action_id": "act_story",
+                "action_ids": ["act_story"],
+                "correlation_id": CORRELATION_ID,
+                "root_trigger_id": ROOT_EVENT_ID,
+                "primary_metric": "stockout_probability",
+                "expected_direction": "decrease",
+                "baseline_value": 0.8,
+                "observed_value": observed if evaluated else None,
+                "outcome": None,
+                "next_decision": None,
+                "attribution": attribution if evaluated else "pending",
+                "scheduled_for": "2026-08-25T16:05:00+00:00",
+                # LATER than the verdict: the latest-pick must still skip it.
+                "evaluated_at": "2026-08-25T22:05:00+00:00" if evaluated else None,
+                "business_evaluated_at": "2026-08-25T22:05:00+00:00" if evaluated else None,
+            },
+        )
+    return goal
+
+
+async def test_post_rollback_read_never_becomes_the_story_outcome(platform):
+    goal = await _seed_harmful_story_with_post_rollback_read(platform, attribution="unread")
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+    assert story is not None
+    # The verdict is the HARMFUL verification's; the pending read is announced, not judged.
+    assert story["outcome"] == (
+        "Stockout risk increased from 80% to 90%. The harmful change was reversed."
+        " Margvia is now measuring whether stockout risk recovers with the change undone,"
+        " to learn whether the change itself was the cause."
+    )
+    assert story["next_check"] is None
+
+
+async def test_story_outcome_blames_the_change_when_the_metric_recovered(platform):
+    goal = await _seed_harmful_story_with_post_rollback_read(platform, attribution="action", observed=0.8)
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+    assert story["outcome"] == (
+        "Stockout risk increased from 80% to 90%. The harmful change was reversed."
+        " Once it was undone, stockout risk recovered, so the change itself was the cause"
+        " and Margvia will not repeat it."
+    )
+
+
+async def test_story_outcome_blames_the_environment_when_the_metric_stayed_down(platform):
+    goal = await _seed_harmful_story_with_post_rollback_read(
+        platform, attribution="environment", observed=0.88
+    )
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+    assert story["outcome"] == (
+        "Stockout risk increased from 80% to 90%. The harmful change was reversed."
+        " Once it was undone, stockout risk did not recover, so the decline came from elsewhere;"
+        " the change is not blamed and may be tried again."
+    )
+
+
 async def test_replanned_incident_narrates_the_latest_selected_plan(platform):
     goal = await _seed_inventory_story(platform)
     store = platform.store

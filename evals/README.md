@@ -118,7 +118,15 @@ receives the diagnosis).
   step — the absence check for the PRD §15.4 entity outcome memory
   (`pl-011`: a price raise that verified HARMFUL on the same SKU is not
   re-proposed). Feed the memory through `input.context.prior_outcomes`, rows
-  in the projected shape of `margvia_agents.memory.project_prior_outcomes`.
+  in the projected shape of `margvia_agents.memory.project_prior_outcomes`:
+  `{action_id, tool, entity_ids, params_summary, direction, status,
+  verification_outcome, observed_delta, rolled_back, rolled_back_at,
+  attribution, post_rollback_delta, at, verified_at}`. `attribution` is the
+  post-rollback experiment's verdict (`null` never rolled back; `"pending"`,
+  `"action"`, `"environment"`), `post_rollback_delta` its numbers
+  (`{metric, baseline, observed}`); only `"environment"` lifts the bar, so
+  `pl-012` (same prior, blamed on the environment) uses `selected_tools` to
+  assert the raise is proposed again — never `excluded_tools`.
 - `expected.violations`: **exact** list of proposed tools outside the eligible
   set (normally `[]` — tool-allowlist compliance at the proposal level).
 - `expected.decision`: `PROPOSES_ACTION` (≥1 candidate with steps) or

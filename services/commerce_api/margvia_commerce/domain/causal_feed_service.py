@@ -383,7 +383,14 @@ async def assemble_causal_feed(platform: Platform, run: dict) -> dict[str, Any]:
             actions_by_correlation.get(correlation, []),
             key=lambda a: _sort_stamp(_business_moment(a, "started_at")),
         )
-        cycle_verifications = verifications_by_correlation.get(correlation, [])
+        # The cycle's verdict: outcome verifications only. A post-rollback
+        # read (PRD 9.5 natural experiment) carries no outcome and would
+        # otherwise win the "latest" pick with an empty verdict.
+        cycle_verifications = [
+            doc
+            for doc in verifications_by_correlation.get(correlation, [])
+            if doc.get("kind") != "post_rollback"
+        ]
         verification = (
             max(
                 cycle_verifications,

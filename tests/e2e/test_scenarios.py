@@ -11,7 +11,9 @@ on deterministic virtual time with every deferred task drained (see
 - ``weekly_autopilot`` is asserted against the PRD section 5 demo success
   goals (>= 3 materially different plans, >= 1 replan, >= 1 rollback, margin
   >= 0.30, marketing spend <= $300, no stockout, revenue >= baseline + 5%,
-  zero manual approvals after activation, complete causal trail).
+  zero manual approvals after activation, complete causal trail), plus the
+  rollback-as-experiment invariants (one post-rollback read per rollback, the
+  memory repeating a call only once the environment took the blame).
 """
 
 from __future__ import annotations
@@ -856,7 +858,93 @@ def test_weekly_rollback_reverses_a_real_change_and_the_replan_differs(
     assert checked >= weekly.expected["rollbacks_min"] == 1
 
 
-def test_weekly_never_repeats_a_rolled_back_call_anywhere_in_the_goal(
+def _successful_rollbacks(weekly: ScenarioResult) -> list[dict]:
+    return [
+        a for a in weekly.actions if a["tool"] == "rollback_action" and a["status"] == "SUCCESS"
+    ]
+
+
+def _post_rollback_reads(weekly: ScenarioResult) -> list[dict]:
+    return [v for v in weekly.verifications if v.get("kind") == "post_rollback"]
+
+
+def _read_for(weekly: ScenarioResult, target_action_id: str) -> dict:
+    reads = [
+        v for v in _post_rollback_reads(weekly) if target_action_id in (v.get("action_ids") or [])
+    ]
+    assert len(reads) == 1, f"exactly one post-rollback read for {target_action_id}: {len(reads)}"
+    return reads[0]
+
+
+def test_weekly_every_rollback_is_measured_as_a_natural_experiment(
+    weekly: ScenarioResult,
+) -> None:
+    """PRD 9.5: a HARMFUL verdict has no counterfactual; the rollback supplies one.
+
+    Every successful rollback schedules exactly one ``post_rollback`` read of
+    the same metric against the HARMFUL verification's own baseline. The read
+    lands inside the week, attributes the harm to the action or the
+    environment, and never acts: no outcome, no next decision, no tool call,
+    no model call.
+    """
+    actions_by_id = {a["action_id"]: a for a in weekly.actions}
+    verifications_by_id = {v["verification_run_id"]: v for v in weekly.verifications}
+    rollbacks = _successful_rollbacks(weekly)
+    reads = _post_rollback_reads(weekly)
+    assert len(rollbacks) >= weekly.expected["rollbacks_min"] == 1
+    assert len(reads) == len(rollbacks), "one experiment per rollback, no more"
+
+    attributions: dict[str, str] = {}
+    for rollback in rollbacks:
+        target = actions_by_id[str(rollback["parameters"]["action_id"])]
+        read = _read_for(weekly, target["action_id"])
+        harmful = verifications_by_id[str(read["source_verification_id"])]
+        assert harmful.get("kind", "outcome") == "outcome"
+        assert harmful["outcome"] == "HARMFUL"
+        assert target["action_id"] in harmful["action_ids"]
+        assert read["verification_run_id"] == f"{harmful['verification_run_id']}:post_rollback"
+        assert read["rollback_action_id"] == rollback["action_id"]
+        assert read["causation_ref"] == {"artifact_type": "action", "artifact_id": rollback["action_id"]}
+        # The control is the value from BEFORE the change, never re-read.
+        assert read["baseline_value"] == harmful["baseline_value"]
+        assert read["primary_metric"] == harmful["primary_metric"]
+        assert read["expected_direction"] == harmful["expected_direction"]
+        assert read["window_type"] == harmful["window_type"]
+        assert read["window_value"] == harmful["window_value"]
+        for key in ("goal_id", "incident_id", "plan_id", "correlation_id", "root_trigger_id"):
+            assert read[key] == harmful[key], key
+        assert str(read["scheduled_for"]) >= str(rollback["started_at"])
+        # It landed, decided, and never became a PRD 9.5 verdict.
+        assert read["evaluated_at"], "the read landed inside the week"
+        assert read["observed_value"] is not None
+        assert read["attribution"] in {"action", "environment"}
+        assert read["outcome"] is None
+        assert read["next_decision"] is None
+        # Its own bounded run: deterministic read only, no model, no tools.
+        runs = [r for r in weekly.agent_runs if r.get("trigger_ref") == read["verification_run_id"]]
+        assert len(runs) == 1
+        assert runs[0]["trigger_type"] == "verification"
+        assert runs[0]["status"] == "COMPLETED"
+        assert runs[0]["model_call_count"] == 0
+        assert runs[0]["tool_call_count"] == 0
+        assert f"PostRollbackAttributed:{read['attribution']}" in runs[0]["agents_visited"]
+        assert runs[0]["trace_id"] and TRACE_ID_RE.match(runs[0]["trace_id"])
+        deliveries = verification_deliveries(weekly, read["verification_run_id"])
+        assert len(deliveries) == 1, "delivered over the same deferred path, exactly once"
+        attributions[f"{target['tool']}:{json.dumps(target['parameters'], sort_keys=True)}"] = read[
+            "attribution"
+        ]
+
+    # The demo week's experiments, both ways (deterministic on the virtual clock):
+    # the day-5 review's storefront reorder did not stop 170 low-intent sessions
+    # (environment); the day-4 featured swap's metric was back once undone (action).
+    by_tool = {key.split(":", 1)[0]: value for key, value in attributions.items()}
+    assert by_tool == {"reorder_storefront": "environment", "set_featured_product": "action"}, (
+        attributions
+    )
+
+
+def test_weekly_repeats_a_rolled_back_call_only_when_the_environment_took_the_blame(
     weekly: ScenarioResult,
 ) -> None:
     """PRD 15.4 entity outcome memory, asserted across incidents and reviews.
@@ -864,17 +952,18 @@ def test_weekly_never_repeats_a_rolled_back_call_anywhere_in_the_goal(
     The replan test above proves the SAME incident does not re-issue the exact
     call it rolled back. Memory is wider: once a call verified HARMFUL and was
     rolled back, no later action of the GOAL — another incident, a daily
-    review — repeats its (tool, entity, direction); the opposite direction on
-    the same entity is a different call and stays allowed.
+    review — repeats its (tool, entity, direction) while the rollback is
+    attributed to the action or still pending. Once the post-rollback read
+    attributed the harm to the environment (the metric did not recover when
+    the change was undone), the call is not the cause and MAY be repeated —
+    and only from that moment on.
     """
     from margvia_agents.memory import outcome_fingerprints, project_prior_outcomes
 
     rows = project_prior_outcomes(weekly.actions, weekly.verifications, limit=0)
     by_id = {row["action_id"]: row for row in rows}
     actions_by_id = {a["action_id"]: a for a in weekly.actions}
-    rollbacks = [
-        a for a in weekly.actions if a["tool"] == "rollback_action" and a["status"] == "SUCCESS"
-    ]
+    rollbacks = _successful_rollbacks(weekly)
     assert rollbacks, "the week contains a rollback"
 
     def repeats(prior: tuple, later: tuple) -> bool:
@@ -882,12 +971,20 @@ def test_weekly_never_repeats_a_rolled_back_call_anywhere_in_the_goal(
         return same_call and (prior[2] is None or later[2] is None or prior[2] == later[2])
 
     checked = 0
+    repeated_after_environment = 0
     for rollback in rollbacks:
         target = actions_by_id[str(rollback["parameters"]["action_id"])]
         memory = by_id[target["action_id"]]
         assert memory["rolled_back"] is True
         assert memory["verification_outcome"] == "HARMFUL"
         assert memory["entity_ids"], "the memory row names the entity it acted on"
+        assert memory["attribution"] in {"action", "environment"}
+        read = _read_for(weekly, target["action_id"])
+        assert memory["post_rollback_delta"] == {
+            "metric": read["primary_metric"],
+            "baseline": read["baseline_value"],
+            "observed": read["observed_value"],
+        }
         barred = outcome_fingerprints(memory)
         later = [
             a
@@ -898,14 +995,81 @@ def test_weekly_never_repeats_a_rolled_back_call_anywhere_in_the_goal(
         ]
         assert later, "the goal kept operating after the rollback"
         for action in later:
-            for print_ in outcome_fingerprints(by_id[action["action_id"]]):
-                assert not any(repeats(prior, print_) for prior in barred), (
-                    f"{action['action_id']} ({action['tool']}, incident "
-                    f"{action.get('incident_id')}) repeats the rolled-back call "
-                    f"{sorted(barred)} of {target['action_id']}"
-                )
+            prints = outcome_fingerprints(by_id[action["action_id"]])
+            if not any(repeats(prior, print_) for prior in barred for print_ in prints):
+                continue
+            assert memory["attribution"] == "environment", (
+                f"{action['action_id']} ({action['tool']}, incident "
+                f"{action.get('incident_id')}) repeats the rolled-back call "
+                f"{sorted(barred)} of {target['action_id']}, attributed to "
+                f"{memory['attribution']}"
+            )
+            assert str(action["started_at"]) > str(read["evaluated_at"]), (
+                f"{action['action_id']} repeated {target['action_id']} before the "
+                "post-rollback read had lifted the bar"
+            )
+            repeated_after_environment += 1
         checked += 1
     assert checked >= weekly.expected["rollbacks_min"] == 1
+    assert repeated_after_environment >= 1, (
+        "the week blames one rollback on the environment and later repeats that call"
+    )
+
+
+def test_weekly_day_6_review_reorders_again_and_it_verifies_success(
+    weekly: ScenarioResult,
+) -> None:
+    """The point of the experiment, on the demo week (deterministic on the virtual clock).
+
+    Day 5's review reordered the storefront while 170 low-intent sessions kept
+    conversion on the floor; the verdict was HARMFUL and the layout was undone.
+    Conversion stayed on the floor with the layout undone, so the rollback was
+    attributed to the environment. Day 6's review is therefore free to ship
+    the same reorder — and this time, with recovery traffic in, it verifies
+    SUCCESS. Before the experiment the memory held day 6 on a "not
+    re-proposing" note instead of acting.
+    """
+    actions_by_id = {a["action_id"]: a for a in weekly.actions}
+    environment_reads = [
+        v for v in _post_rollback_reads(weekly) if v.get("attribution") == "environment"
+    ]
+    assert len(environment_reads) == 1
+    read = environment_reads[0]
+    target = actions_by_id[str(read["action_ids"][0])]
+    assert target["tool"] == "reorder_storefront"
+    assert not target.get("incident_id"), "the rolled-back reorder was a daily review's"
+
+    repeats = [
+        a
+        for a in weekly.actions
+        if a["tool"] == "reorder_storefront"
+        and a["status"] == "SUCCESS"
+        and a["parameters"] == target["parameters"]
+        and str(a["started_at"]) > str(read["evaluated_at"])
+    ]
+    assert len(repeats) == 1, "the same reorder, exactly once more"
+    repeat = repeats[0]
+    assert not repeat.get("incident_id"), "shipped by a daily review, not an incident"
+    review_run = next(r for r in weekly.agent_runs if r["workflow_run_id"] == repeat["workflow_run_id"])
+    assert review_run["trigger_type"] == "daily_review"
+    assert review_run["status"] == "SUCCESS"
+    # Day 6 of the week (day 0 = the anchor).
+    started = datetime.fromisoformat(str(repeat["business_started_at"]))
+    assert (started - ANCHOR).days == 6, started
+
+    verdicts = [
+        v
+        for v in weekly.verifications
+        if v.get("kind", "outcome") == "outcome" and repeat["action_id"] in (v.get("action_ids") or [])
+    ]
+    assert len(verdicts) == 1
+    assert verdicts[0]["outcome"] == "SUCCESS"
+    assert verdicts[0]["next_decision"] == "RESOLVE"
+    # The repeat did not itself get rolled back.
+    assert not any(
+        str(rb["parameters"]["action_id"]) == repeat["action_id"]
+        for rb in _successful_rollbacks(weekly)
+    )
 
 
 def test_weekly_margin_and_budget_hold(weekly: ScenarioResult) -> None:

@@ -12,7 +12,7 @@ from .schemas import RiskAudit
 
 STAGE_NAME: Final[str] = "RiskAuditor"
 PROMPT_TEMPLATE_ID: Final[str] = "risk_auditor"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v2"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v3"
 
 INSTRUCTION: Final[str] = f"""{STAGE_MARKER_PREFIX}{STAGE_NAME}
 You are Margvia's Risk Auditor. Review ONLY the candidate plans in the
@@ -29,6 +29,9 @@ Rules:
   known-harmful action: flag it with severity "block" and a concern that
   starts with the token REPEATS_HARMFUL_ACTION, naming the tool, the entity
   and the prior verdict. A step in the opposite direction is not a repeat.
+- A rolled-back row whose attribution is "environment" is not a repeat either:
+  the metric did not recover once the change was undone, so that call was not
+  the cause and the entity is not barred ("action" and "pending" still bar).
 - You cannot override a failed hard constraint (you never see those plans).
 - approved_plan_ids must list every reviewed plan you did not block.
 Respond with ONLY a JSON object matching the RiskAudit schema.

@@ -791,6 +791,22 @@ export interface TraceRef {
   artifact_id: string;
 }
 
+/**
+ * Verification document kind (PRD 9.5). An ``outcome`` verification carries the
+ * PRD 9.5 verdict; a ``post_rollback`` read is the natural experiment scheduled
+ * after a HARMFUL rollback and carries an attribution instead of an outcome.
+ * Documents written before the field existed have no ``kind`` (= outcome).
+ */
+export type VerificationKind = "outcome" | "post_rollback";
+
+/**
+ * Post-rollback attribution: ``action`` — the metric recovered once the change
+ * was undone (the change was the cause); ``environment`` — it did not (the
+ * decline came from elsewhere; the entity is no longer barred); ``pending`` —
+ * the read has not landed or could not observe the metric.
+ */
+export type RollbackAttribution = "pending" | "action" | "environment";
+
 export interface IncidentTrace {
   incident_id: string;
   correlation_id: string;

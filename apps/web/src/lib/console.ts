@@ -13,6 +13,7 @@ import type {
   GoalContractDraft,
   GoalSummary,
   IncidentStatus,
+  RollbackAttribution,
   Severity,
   ToolName,
   TraceEntry,
@@ -318,6 +319,70 @@ export function severityToneClass(severity: string): string {
   return TONE_CLASSES[SEVERITY_TONES[severity as Severity] ?? "neutral"];
 }
 
+// --------------------------------------------------------------------------
+// Post-rollback reads (PRD 9.5: the rollback is a natural experiment)
+// --------------------------------------------------------------------------
+
+/** A ``verifications`` document that is the post-rollback read, not a verdict. */
+export function isPostRollbackRead(doc: LooseDoc | undefined): boolean {
+  return str(doc, "kind") === "post_rollback";
+}
+
+export function rollbackAttribution(doc: LooseDoc | undefined): RollbackAttribution {
+  const value = str(doc, "attribution");
+  return value === "action" || value === "environment" ? value : "pending";
+}
+
+const POST_ROLLBACK_METRIC_LABELS: Record<string, string> = {
+  conversion_rate: "conversion",
+  checkout_completion_rate: "checkout completion",
+  gross_margin_pct: "gross margin",
+  net_revenue: "net revenue",
+  campaign_incremental_profit: "campaign profit",
+  stockout_probability: "stockout risk",
+  days_of_supply: "days of supply",
+};
+
+export function postRollbackVerdict(attribution: RollbackAttribution): string {
+  switch (attribution) {
+    case "action":
+      return "recovered · attributed to the change";
+    case "environment":
+      return "did not recover · attributed to the environment";
+    default:
+      return "not measured · attribution pending";
+  }
+}
+
+/**
+ * One line for the post-rollback read, rendered under the verification it
+ * belongs to. Every number comes from the document; nothing is invented.
+ * ``After the rollback: conversion 0.104 → 0.101 · did not recover · attributed
+ * to the environment``.
+ */
+export function postRollbackLine(doc: LooseDoc | undefined): string {
+  const metric = str(doc, "primary_metric") ?? "metric";
+  const label = POST_ROLLBACK_METRIC_LABELS[metric] ?? metric.replace(/_/g, " ");
+  const baseline = formatFloat(num(doc, "baseline_value"), 3);
+  if (!str(doc, "evaluated_at")) {
+    const due = str(doc, "business_due_at");
+    return `After the rollback: ${label} ${baseline} → … · read due ${formatDateTime(due)}`;
+  }
+  const observed = formatFloat(num(doc, "observed_value"), 3);
+  return `After the rollback: ${label} ${baseline} → ${observed} · ${postRollbackVerdict(rollbackAttribution(doc))}`;
+}
+
+export function attributionToneClass(attribution: RollbackAttribution): string {
+  switch (attribution) {
+    case "action":
+      return TONE_CLASSES.alert;
+    case "environment":
+      return TONE_CLASSES.ok;
+    default:
+      return TONE_CLASSES.neutral;
+  }
+}
+
 export function outcomeToneClass(outcome: string | null | undefined): string {
   switch (outcome) {
     case "SUCCESS":
@@ -519,9 +584,11 @@ export function traceEntrySummary(entry: TraceEntry): string {
     }
     case "verification_scheduled": {
       const metric = str(d, "primary_metric") ?? "metric";
-      return `${metric} · window ${formatWindow(str(d, "window_type"), num(d, "window_value"))}`;
+      const prefix = isPostRollbackRead(d) ? "after the rollback: " : "";
+      return `${prefix}${metric} · window ${formatWindow(str(d, "window_type"), num(d, "window_value"))}`;
     }
     case "verification_result": {
+      if (isPostRollbackRead(d)) return postRollbackLine(d);
       const outcome = str(d, "outcome") ?? "—";
       const observed = num(d, "observed_value");
       const baseline = num(d, "baseline_value");

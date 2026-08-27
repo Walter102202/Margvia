@@ -2,7 +2,7 @@
   "case_id": "pl-011-prior-harmful-price-raise-not-repeated",
   "suite": "planning",
   "title": "Entity outcome memory: the price raise that verified HARMFUL on HAIR-OIL-100 is not re-proposed",
-  "description": "PRD 15.4 'previous action outcomes related to the same entity'. Same inventory signal as pl-010, but the goal's ledger already holds a +5% update_product_price on HAIR-OIL-100 that verified HARMFUL (net revenue fell below baseline) and was rolled back. The planner must keep the supply-side fix and drop the price raise; the fake planner never proposes a price cut, so the harmful prior is the raise it would otherwise repeat.",
+  "description": "PRD 15.4 'previous action outcomes related to the same entity'. Same inventory signal as pl-010, but the goal's ledger already holds a +5% update_product_price on HAIR-OIL-100 that verified HARMFUL (net revenue fell below baseline), was rolled back, and whose post-rollback read attributed the harm to the action (net revenue recovered once the raise was undone). The planner must keep the supply-side fix and drop the price raise; the fake planner never proposes a price cut, so the harmful prior is the raise it would otherwise repeat.",
   "input": {
     "signal": {
       "type": "inventory_plan_at_risk",
@@ -36,6 +36,8 @@
           },
           "rolled_back": true,
           "rolled_back_at": "2026-08-18T16:00:00+00:00",
+          "attribution": "action",
+          "post_rollback_delta": {"metric": "net_revenue", "baseline": 1180.0, "observed": 1176.0},
           "at": "2026-08-18T10:00:00+00:00",
           "verified_at": "2026-08-18T16:00:00+00:00"
         }

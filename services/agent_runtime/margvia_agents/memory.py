@@ -14,6 +14,15 @@ The action ledger is the memory. This module is the deterministic half of it:
   whose concern starts with :data:`REPEATS_HARMFUL_ACTION`. It runs after the
   policy gate, merges into the RiskAuditor's verdict and — like the auditor —
   can only remove, never resurrect.
+- The rollback is a natural experiment (PRD 9.5 + 15.4): a HARMFUL verdict is
+  a before/after comparison with no counterfactual, so every rollback
+  schedules one ``kind: "post_rollback"`` verification that re-reads the same
+  metric once the change is undone. Its ``attribution`` reaches the row —
+  ``action`` (the metric recovered: the change was the cause), ``environment``
+  (it did not: the decline outlived the change) or ``pending`` (not measured
+  yet) — and only ``environment`` lifts the bar: pending stays conservative.
+  The model sees every row either way; the planner may still choose not to
+  repeat a call the environment took the blame for.
 
 Every string that enters a row passes the identifier-token projection of
 :mod:`margvia_agents.context` (PRD 26 / PRD 31): the rows reach a prompt.
@@ -82,6 +91,14 @@ DIRECTIONAL_TOOLS: Final[dict[str, str]] = {
 }
 
 ROLLBACK_TOOL: Final[str] = "rollback_action"
+
+#: Verification kind of the post-rollback read (documents without ``kind`` are
+#: outcome verifications — the field is newer than the collection).
+POST_ROLLBACK_KIND: Final[str] = "post_rollback"
+
+#: Concern-token suffix carrying the attribution machine-readably
+#: (``[attribution=action]``); consumers must not parse the prose before it.
+ATTRIBUTION_TOKEN: Final[str] = "attribution"
 
 #: ``(tool, entity, direction)`` — the identity of a call for memory purposes.
 Fingerprint = tuple[str, str, str | None]
@@ -218,10 +235,18 @@ def _stamp(*candidates: Any) -> str | None:
     return None
 
 
+def _is_post_rollback(doc: Mapping[str, Any]) -> bool:
+    return doc.get("kind") == POST_ROLLBACK_KIND
+
+
 def _verification_for(
     action_id: str, plan_id: str, verifications: Iterable[Mapping[str, Any]]
 ) -> Mapping[str, Any] | None:
-    """The verdict of ``action_id``: by action first, by plan otherwise; latest decided wins."""
+    """The verdict of ``action_id``: by action first, by plan otherwise; latest decided wins.
+
+    Outcome verifications only: a post-rollback read carries no verdict.
+    """
+    verifications = [doc for doc in verifications if not _is_post_rollback(doc)]
     by_action = [doc for doc in verifications if action_id in (doc.get("action_ids") or [])]
     candidates = by_action or [
         doc
@@ -238,6 +263,50 @@ def _verification_for(
     )
 
 
+def _post_rollback_for(
+    action_id: str, verifications: Iterable[Mapping[str, Any]]
+) -> Mapping[str, Any] | None:
+    """The post-rollback read of ``action_id``; the latest evaluated one wins."""
+    candidates = [
+        doc
+        for doc in verifications
+        if _is_post_rollback(doc) and action_id in (doc.get("action_ids") or [])
+    ]
+    if not candidates:
+        return None
+    evaluated = [doc for doc in candidates if doc.get("evaluated_at")]
+    pool = evaluated or candidates
+    return max(
+        pool,
+        key=lambda doc: (str(doc.get("evaluated_at") or ""), str(doc.get("verification_run_id"))),
+    )
+
+
+def _attribution(
+    rolled_back: bool, post_rollback: Mapping[str, Any] | None
+) -> tuple[str | None, dict[str, Any] | None]:
+    """``(attribution, post_rollback_delta)`` of a row.
+
+    ``None`` when the action was never rolled back (nothing to attribute);
+    ``pending`` when it was but the read is missing or unevaluated; the read's
+    own ``action`` / ``environment`` otherwise. The delta is reported once the
+    read landed, so the model sees the numbers behind the label.
+    """
+    if not rolled_back:
+        return None, None
+    if post_rollback is None or not post_rollback.get("evaluated_at"):
+        return "pending", None
+    delta = {
+        "metric": _token_or_none(post_rollback.get("primary_metric")),
+        "baseline": _numeric_or_none(post_rollback.get("baseline_value")),
+        "observed": _numeric_or_none(post_rollback.get("observed_value")),
+    }
+    attribution = post_rollback.get("attribution")
+    if attribution not in ("action", "environment"):
+        return "pending", delta
+    return str(attribution), delta
+
+
 def project_prior_outcomes(
     action_docs: Iterable[Mapping[str, Any]],
     verification_docs: Iterable[Mapping[str, Any]],
@@ -247,9 +316,11 @@ def project_prior_outcomes(
     """Join ledger actions with their verification and rollback into typed rows.
 
     ``rollback_action`` records are folded into ``rolled_back`` /
-    ``rolled_back_at`` of the action they reversed and never listed themselves.
-    Rows are sorted by ``at`` then ``action_id`` and bounded to the most recent
-    ``limit`` (the prompt stays bounded however long the goal runs).
+    ``rolled_back_at`` of the action they reversed and never listed themselves;
+    a ``post_rollback`` verification is folded into ``attribution`` /
+    ``post_rollback_delta`` the same way. Rows are sorted by ``at`` then
+    ``action_id`` and bounded to the most recent ``limit`` (the prompt stays
+    bounded however long the goal runs).
     """
     actions = list(action_docs)
     verifications = list(verification_docs)
@@ -284,6 +355,10 @@ def project_prior_outcomes(
             target = _number(parameters.get("new_price"))
             if target is not None:
                 summary["pct_change"] = round((target - previous) / previous, 4)
+        rolled_back = action_id in rolled_back_at
+        attribution, post_rollback_delta = _attribution(
+            rolled_back, _post_rollback_for(action_id, verifications)
+        )
         rows.append(
             {
                 "action_id": action_id,
@@ -294,8 +369,10 @@ def project_prior_outcomes(
                 "status": _token_or_none(doc.get("status")),
                 "verification_outcome": _token_or_none(outcome) if outcome else None,
                 "observed_delta": observed_delta,
-                "rolled_back": action_id in rolled_back_at,
+                "rolled_back": rolled_back,
                 "rolled_back_at": rolled_back_at.get(action_id),
+                "attribution": attribution,
+                "post_rollback_delta": post_rollback_delta,
                 "at": _stamp(doc.get("business_started_at"), doc.get("started_at")) or "",
                 "verified_at": (
                     _stamp(verdict.get("business_evaluated_at"), verdict.get("evaluated_at"))
@@ -311,13 +388,26 @@ def project_prior_outcomes(
 # --- the guard -----------------------------------------------------------------------------
 
 
+def bars_repeat(row: Mapping[str, Any]) -> bool:
+    """Whether a prior-outcome row bars repeating its call.
+
+    HARMFUL or rolled back — unless the post-rollback read attributed the harm
+    to the environment (the metric did not recover once the change was undone,
+    so the change was not the cause). ``pending`` stays a bar: until the
+    experiment reads, the conservative answer holds.
+    """
+    if row.get("verification_outcome") != "HARMFUL" and not row.get("rolled_back"):
+        return False
+    return row.get("attribution") != "environment"
+
+
 def harmful_index(
     prior_outcomes: Iterable[Mapping[str, Any]],
 ) -> dict[tuple[str, str], list[tuple[str | None, Mapping[str, Any]]]]:
     """``(tool, entity) -> [(direction, row)]`` over the rows that bar a repeat."""
     index: dict[tuple[str, str], list[tuple[str | None, Mapping[str, Any]]]] = {}
     for row in prior_outcomes:
-        if row.get("verification_outcome") != "HARMFUL" and not row.get("rolled_back"):
+        if not bars_repeat(row):
             continue
         for tool, entity, direction in sorted(outcome_fingerprints(row), key=str):
             index.setdefault((tool, entity), []).append((direction, row))
@@ -325,9 +415,50 @@ def harmful_index(
 
 
 def concern_text(tool: str, entity: str, row: Mapping[str, Any]) -> str:
-    if row.get("verification_outcome") == "HARMFUL":
-        return f"{REPEATS_HARMFUL_ACTION}: {tool} on {entity} verified HARMFUL on {row.get('verified_at')}"
-    return f"{REPEATS_HARMFUL_ACTION}: {tool} on {entity} rolled back on {row.get('rolled_back_at')}"
+    """Deterministic, token-only concern of the guard's flag.
+
+    Rows projected before the post-rollback experiment existed carry no
+    ``attribution`` and keep the original wording; rows that do append the
+    attribution as a machine-readable ``[attribution=...]`` suffix.
+    """
+    harmful = row.get("verification_outcome") == "HARMFUL"
+    attribution = row.get("attribution")
+    if attribution == "action" and harmful:
+        body = (
+            f"{tool} on {entity} verified HARMFUL on {row.get('verified_at')}; "
+            "the metric recovered once it was undone"
+        )
+    elif attribution == "action":
+        body = (
+            f"{tool} on {entity} rolled back on {row.get('rolled_back_at')}; "
+            "the metric recovered once it was undone"
+        )
+    elif attribution == "pending" and harmful:
+        body = (
+            f"{tool} on {entity} verified HARMFUL on {row.get('verified_at')}; "
+            "rolled back, recovery not yet measured"
+        )
+    elif attribution == "pending":
+        body = f"{tool} on {entity} rolled back on {row.get('rolled_back_at')}; recovery not yet measured"
+    elif harmful:
+        body = f"{tool} on {entity} verified HARMFUL on {row.get('verified_at')}"
+    else:
+        body = f"{tool} on {entity} rolled back on {row.get('rolled_back_at')}"
+    suffix = f" [{ATTRIBUTION_TOKEN}={attribution}]" if attribution else ""
+    return f"{REPEATS_HARMFUL_ACTION}: {body}{suffix}"
+
+
+def concern_attribution(concern: str) -> str | None:
+    """The ``[attribution=...]`` token of a guard concern, if it carries one."""
+    marker = f"[{ATTRIBUTION_TOKEN}="
+    start = concern.rfind(marker)
+    if start < 0:
+        return None
+    end = concern.find("]", start)
+    if end < 0:
+        return None
+    value = concern[start + len(marker) : end]
+    return value if value in ("pending", "action", "environment") else None
 
 
 def first_conflict(

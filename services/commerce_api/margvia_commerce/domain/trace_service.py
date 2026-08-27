@@ -66,6 +66,9 @@ STAGE_ORDER: tuple[str, ...] = (
 
 _STAGE_RANK = {stage: rank for rank, stage in enumerate(STAGE_ORDER)}
 
+#: Verification kind of the post-rollback read; absent on outcome verifications.
+POST_ROLLBACK_KIND = "post_rollback"
+
 #: Incident statuses that make the timeline show a terminal-decision entry.
 TERMINAL_STATUSES = frozenset(
     {
@@ -799,6 +802,32 @@ def _build_timeline(
                 span_id=verification.get("span_id"),
             )
         )
+        if verification.get("kind") == POST_ROLLBACK_KIND:
+            # The post-rollback read (PRD 9.5 natural experiment) has no
+            # outcome and no next decision: it renders as a result entry that
+            # carries its attribution, and never closes the timeline.
+            if verification.get("evaluated_at"):
+                entries.append(
+                    _entry(
+                        "verification_result",
+                        verification.get("business_evaluated_at")
+                        or verification.get("evaluated_at"),
+                        "verification",
+                        ver_id,
+                        {
+                            "kind": POST_ROLLBACK_KIND,
+                            "source_verification_id": verification.get(
+                                "source_verification_id"
+                            ),
+                            "primary_metric": verification.get("primary_metric"),
+                            "attribution": verification.get("attribution"),
+                            "observed_value": verification.get("observed_value"),
+                            "baseline_value": verification.get("baseline_value"),
+                        },
+                        trace_id=verification.get("trace_id"),
+                    )
+                )
+            continue
         if verification.get("outcome"):
             evaluated_display = verification.get("business_evaluated_at") or verification.get(
                 "evaluated_at"

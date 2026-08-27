@@ -13,7 +13,7 @@ from .schemas import CandidatePlanSet
 
 STAGE_NAME: Final[str] = "ActionPlanner"
 PROMPT_TEMPLATE_ID: Final[str] = "action_planner"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v3"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v4"
 
 INSTRUCTION: Final[str] = f"""{STAGE_MARKER_PREFIX}{STAGE_NAME}
 You are Margvia's Action Planner. Using ONLY the MARGVIA_CONTEXT_JSON block of
@@ -51,6 +51,12 @@ Rules:
   direction (e.g. a price increase after a harmful decrease). When you drop a
   candidate for this reason, say so in the hypothesis of the plan you keep,
   naming the entity and the prior outcome.
+- A rolled-back row also carries attribution: "environment" means the metric
+  did not recover once the change was undone, so the decline was not caused by
+  that call and the entity is NOT barred (you may still choose not to repeat
+  it; post_rollback_delta holds the numbers); "action" means it recovered, so
+  the call was the cause; "pending" means the read has not landed — treat it
+  as barred.
 Respond with ONLY a JSON object matching the CandidatePlanSet schema.
 """
 

@@ -1465,8 +1465,17 @@ def _plan_candidates(context: dict[str, Any]) -> dict[str, Any]:
 def _memory_note(tool: str, entity: str, row: Mapping[str, Any]) -> str:
     if row.get("verification_outcome") == "HARMFUL":
         note = f"not re-proposing {tool} on {entity}: verified HARMFUL on {row.get('verified_at')}"
-        return f"{note}, rolled back" if row.get("rolled_back") else note
-    return f"not re-proposing {tool} on {entity}: rolled back on {row.get('rolled_back_at')}"
+        note = f"{note}, rolled back" if row.get("rolled_back") else note
+    else:
+        note = f"not re-proposing {tool} on {entity}: rolled back on {row.get('rolled_back_at')}"
+    # The post-rollback experiment's verdict, when the row carries one (rows
+    # projected before it existed do not, and keep the wording above).
+    attribution = row.get("attribution")
+    if attribution == "action":
+        return f"{note}; the metric recovered once it was undone"
+    if attribution == "pending":
+        return f"{note}; recovery not yet measured"
+    return note
 
 
 def _audit(context: dict[str, Any]) -> dict[str, Any]:

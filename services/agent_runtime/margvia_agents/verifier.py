@@ -17,6 +17,20 @@ Outcome handling (PRD 9.5):
                           fails the incident (documented demo decision).
 - ``POLICY_BREACH``    -> immediate rollback, incident ``FAILED`` + critical flag.
 
+The rollback is a natural experiment. A ``HARMFUL`` verdict is a before/after
+comparison with no counterfactual: it cannot tell "the change hurt" from "the
+change did not stop an ongoing decline". Undoing the change is the "off"
+switch of that experiment, so a successful rollback schedules ONE more
+verification document (``kind: "post_rollback"``, same metric, same window,
+and the HARMFUL verification's own ``baseline_value`` — the value from BEFORE
+the change, never a fresh read). When it fires, :func:`decide_attribution`
+labels the harm ``action`` (the metric came back once the change was undone)
+or ``environment`` (it stayed down; the change was not the cause), and stays
+``pending`` when the metric cannot be observed. A post-rollback read never
+carries a PRD 9.5 ``outcome`` and never rolls back, replans or transitions an
+incident; it only feeds the entity outcome memory (PRD 15.4), where an
+``environment`` attribution lifts the bar on repeating the call.
+
 Every verification run is a NEW bounded technical trace (PRD 24.3): the run
 does not join the originating trace; it links back through ``goal_id``,
 ``incident_id``, ``action_id``, ``verification_run_id``, ``correlation_id`` and
@@ -32,10 +46,12 @@ from typing import TYPE_CHECKING, Any, Final
 
 from margvia_domain import (
     BusinessSnapshot,
+    CausationRef,
     GoalContract,
     Incident,
     IncidentStatus,
     ReplanLimitExceededError,
+    RollbackAttribution,
     VerificationOutcome,
     VerificationRun,
     default_next_decision,
@@ -84,6 +100,11 @@ MINIMUM_WINDOW_SECONDS: Final[float] = SECONDS_PER_HOUR
 #: HARMFUL tolerance: worse than baseline by >5% relative (floor 0.01 absolute).
 HARM_RELATIVE_TOLERANCE: Final[float] = 0.05
 HARM_ABSOLUTE_FLOOR: Final[float] = 0.01
+
+#: Suffix of the post-rollback read's id: ``{harmful verification id}:post_rollback``.
+#: Deterministic on purpose — one experiment per rollback, addressable without
+#: a query from the verification whose HARMFUL verdict it explains.
+POST_ROLLBACK_SUFFIX: Final[str] = ":post_rollback"
 
 
 def window_seconds(window_type: str, window_value: float) -> float:
@@ -234,7 +255,7 @@ def decide_outcome(
         if expected_direction == "increase" and observed_value >= success_threshold:
             return VerificationOutcome.SUCCESS
     if baseline_value is not None:
-        tolerance = max(abs(baseline_value) * HARM_RELATIVE_TOLERANCE, HARM_ABSOLUTE_FLOOR)
+        tolerance = harm_tolerance(baseline_value)
         if expected_direction == "decrease" and observed_value > baseline_value + tolerance:
             return VerificationOutcome.HARMFUL
         if expected_direction == "increase" and observed_value < baseline_value - tolerance:
@@ -268,6 +289,43 @@ def verification_seed(
             ]
         )
     )
+
+
+def harm_tolerance(baseline_value: float) -> float:
+    """The PRD 9.5 HARMFUL tolerance around a baseline (shared by both decisions)."""
+    return max(abs(baseline_value) * HARM_RELATIVE_TOLERANCE, HARM_ABSOLUTE_FLOOR)
+
+
+def decide_attribution(
+    *,
+    expected_direction: str,
+    baseline_value: float | None,
+    observed_value: float | None,
+) -> RollbackAttribution:
+    """Pure post-rollback attribution of a HARMFUL verdict.
+
+    ``baseline_value`` is the HARMFUL verification's baseline — the metric
+    before the change. Once the change is undone, the metric is "recovered"
+    when it is back within the same tolerance :func:`decide_outcome` used to
+    call it harmful: for ``increase`` metrics ``observed >= baseline -
+    tolerance``, for ``decrease`` metrics ``observed <= baseline + tolerance``.
+    Recovered means the change was the cause (``action``); not recovered means
+    the decline outlived the change (``environment``). An unobservable read
+    decides nothing and stays ``pending`` (the memory treats pending as a bar).
+    """
+    if observed_value is None or baseline_value is None:
+        return "pending"
+    tolerance = harm_tolerance(baseline_value)
+    if expected_direction == "decrease":
+        recovered = observed_value <= baseline_value + tolerance
+    else:
+        recovered = observed_value >= baseline_value - tolerance
+    return "action" if recovered else "environment"
+
+
+def post_rollback_id(verification_id: str) -> str:
+    """Id of the post-rollback read that belongs to ``verification_id``."""
+    return f"{verification_id}{POST_ROLLBACK_SUFFIX}"
 
 
 class VerificationEngine:
@@ -323,6 +381,19 @@ class VerificationEngine:
             root_trigger_id=verification.root_trigger_id,
         )
 
+        if verification.kind == "post_rollback":
+            # The natural experiment's read: measure, attribute, persist —
+            # never a PRD 9.5 next decision (see _run_post_rollback).
+            return await self._run_post_rollback(
+                verification_id,
+                doc,
+                verification,
+                goal=goal,
+                snapshot=snapshot,
+                sim_config=sim_config,
+                entity_ids=entity_ids,
+            )
+
         # Each verification is a NEW bounded run with its own trace (PRD 24.3),
         # linked to the originating artifacts purely through ids.
         recorder = RunRecorder(
@@ -361,20 +432,7 @@ class VerificationEngine:
                 await recorder.start()
                 recorder.record_stage("VerificationMetricRead")
                 seed = verification_seed(doc, verification, self._run_engine.derive_seed)
-                # Inventory metrics are read over the REMAINING goal horizon at
-                # the evaluation instant: stockout risk after an action means
-                # "before the horizon ends", and already-elapsed days cannot
-                # stock out again (mirrors LoadContext's horizon_days_remaining
-                # used for the baseline read at scheduling time).
-                horizon_days = 7
-                if goal is not None:
-                    # Deliberately the REAL clock (matches LoadContext): the
-                    # interpolated business clock varies with scheduling jitter
-                    # x time_scale and a metric read must stay deterministic.
-                    remaining_seconds = (
-                        goal.horizon.end_at - self._clock.now()
-                    ).total_seconds()
-                    horizon_days = max(1, round(remaining_seconds / 86_400))
+                horizon_days = self._horizon_days_remaining(goal)
                 with business_span(
                     "verification.metric", {"metric": verification.primary_metric}
                 ):
@@ -438,6 +496,7 @@ class VerificationEngine:
                     recorder=recorder,
                     goal=goal,
                     business_now_at=business_evaluated,
+                    source_doc=doc,
                 )
                 status = outcome.value
                 logger.info("verification.completed")
@@ -464,6 +523,236 @@ class VerificationEngine:
         from margvia_obs import current_trace_ids
 
         return current_trace_ids()
+
+    def _horizon_days_remaining(self, goal: GoalContract | None) -> int:
+        """Remaining goal horizon in days at the evaluation instant.
+
+        Inventory metrics are read over the REMAINING horizon: stockout risk
+        after an action means "before the horizon ends", and already-elapsed
+        days cannot stock out again (mirrors LoadContext's
+        horizon_days_remaining used for the baseline read at scheduling time).
+        Deliberately the REAL clock (matches LoadContext): the interpolated
+        business clock varies with scheduling jitter x time_scale and a metric
+        read must stay deterministic.
+        """
+        if goal is None:
+            return 7
+        remaining_seconds = (goal.horizon.end_at - self._clock.now()).total_seconds()
+        return max(1, round(remaining_seconds / 86_400))
+
+    # --------------------------------------------- the post-rollback experiment
+
+    async def _schedule_post_rollback_read(
+        self,
+        *,
+        verification_id: str,
+        verification: VerificationRun,
+        source_doc: Mapping[str, Any],
+        action_ids: list[str],
+        entity_ids: list[str],
+        rollback_action_ids: list[str],
+        goal: GoalContract | None,
+        business_now_at: datetime | None,
+        recorder: RunRecorder,
+    ) -> str:
+        """Create + enqueue the ONE post-rollback read of a HARMFUL rollback.
+
+        Same metric, direction, window and horizon bound as the verification
+        whose verdict it explains; ``baseline_value`` is copied from it (the
+        value before the change — the experiment's control), never re-read.
+        The document is ``attribution: "pending"`` until the read lands.
+        """
+        post_id = post_rollback_id(verification_id)
+        now = self._clock.now()
+        if business_now_at is None:
+            business_now_at = await business_now(self._store, verification.store_id, now)
+        requested = window_seconds(verification.window_type, verification.window_value)
+        delay = horizon_bounded_window(
+            requested,
+            horizon_end=goal.horizon.end_at if goal is not None else None,
+            business_now=business_now_at,
+        )
+        trace_id, span_id = self._current_trace_ids()
+        goal_version = goal.version if goal is not None else verification.planned_goal_version
+        post = VerificationRun(
+            verification_run_id=post_id,
+            kind="post_rollback",
+            source_verification_id=verification_id,
+            rollback_action_id=rollback_action_ids[0] if rollback_action_ids else None,
+            attribution="pending",
+            store_id=verification.store_id,
+            goal_id=verification.goal_id,
+            planned_goal_version=verification.planned_goal_version,
+            evaluated_goal_version=goal_version,
+            incident_id=verification.incident_id,
+            plan_id=verification.plan_id,
+            action_id=verification.action_id,
+            workflow_run_id=recorder.workflow_run_id,
+            correlation_id=verification.correlation_id,
+            root_trigger_id=verification.root_trigger_id,
+            # Caused by the rollback that threw the "off" switch.
+            causation_ref=(
+                CausationRef(artifact_type="action", artifact_id=rollback_action_ids[0])
+                if rollback_action_ids
+                else CausationRef(artifact_type="verification", artifact_id=verification_id)
+            ),
+            primary_metric=verification.primary_metric,
+            expected_direction=verification.expected_direction,
+            success_threshold=None,  # no target: the read attributes, it does not judge
+            baseline_value=verification.baseline_value,
+            window_type=verification.window_type,
+            window_value=verification.window_value,
+            effective_window_seconds=delay,
+            window_shortened=delay < requested,
+            scheduled_for=now,
+            trace_id=trace_id,
+            span_id=span_id,
+        )
+        await self._store.put(
+            VERIFICATIONS,
+            post_id,
+            {
+                **post.model_dump(mode="json"),
+                "entity_ids": entity_ids,
+                # The rolled-back actions: the join key of the memory projection.
+                "action_ids": action_ids,
+                "rollback_action_ids": rollback_action_ids,
+                # Same draws as the HARMFUL verification's baseline and read.
+                "simulation_seed": source_doc.get("simulation_seed"),
+                # DISPLAY stamps (PRD 22.3), same contract as outcome verifications.
+                "business_scheduled_for": business_now_at.isoformat(),
+                "business_due_at": (business_now_at + timedelta(seconds=delay)).isoformat(),
+            },
+        )
+        await self._run_engine.enqueue_verification_task(
+            post_id,
+            delay_seconds=delay,
+            goal_id=verification.goal_id,
+            incident_id=verification.incident_id,
+            correlation_id=verification.correlation_id,
+            root_trigger_id=verification.root_trigger_id,
+        )
+        recorder.record_stage("PostRollbackReadScheduled")
+        logger.info("verification.post_rollback_scheduled")
+        return post_id
+
+    async def _run_post_rollback(
+        self,
+        verification_id: str,
+        doc: dict[str, Any],
+        verification: VerificationRun,
+        *,
+        goal: GoalContract | None,
+        snapshot: BusinessSnapshot,
+        sim_config: SimulationConfig,
+        entity_ids: list[str],
+    ) -> dict[str, Any]:
+        """Measure the post-rollback read and persist its attribution ONCE.
+
+        Its own bounded run (PRD 24.3) with no model call: the read is the
+        same deterministic ``read_metric`` the outcome verification used, the
+        decision is :func:`decide_attribution`, and nothing else happens — no
+        outcome, no next decision, no rollback, no replan, no incident
+        transition. ``evaluated_at`` is stamped exactly once; a redelivery that
+        finds it set (beyond the endpoint's delivery claim) changes nothing.
+        """
+        if doc.get("evaluated_at"):
+            logger.warning("post-rollback read already evaluated; delivery ignored")
+            return {
+                "verification_id": verification_id,
+                "outcome": None,
+                "attribution": doc.get("attribution"),
+                "workflow_run_id": doc.get("workflow_run_id") or "",
+                "status": "ALREADY_EVALUATED",
+            }
+        store_id = verification.store_id
+        recorder = RunRecorder(
+            self._platform,
+            workflow_run_id=self._run_engine.new_run_id(),
+            trigger_type="verification",
+            trigger_ref=verification_id,
+            store_id=store_id,
+            model_name=self._run_engine.model_name,
+            goal_id=verification.goal_id,
+            incident_id=verification.incident_id,
+            correlation_id=verification.correlation_id,
+            root_trigger_id=verification.root_trigger_id,
+            causation_ref={"artifact_type": "verification", "artifact_id": verification_id},
+            goal_version=goal.version if goal is not None else verification.planned_goal_version,
+            adk_session_id=None,
+            catalog=self._run_engine.pricing_catalog,
+        )
+        attribution: RollbackAttribution = "pending"
+        status = "FAILED"
+        try:
+            with business_span(
+                "verification.post_rollback",
+                {
+                    "verification_run_id": verification_id,
+                    "source_verification_id": verification.source_verification_id or "",
+                    "workflow_run_id": recorder.workflow_run_id,
+                    "goal_id": verification.goal_id,
+                    "incident_id": verification.incident_id,
+                    "correlation_id": verification.correlation_id or "",
+                    "root_trigger_id": verification.root_trigger_id or "",
+                },
+            ):
+                await recorder.start()
+                recorder.record_stage("PostRollbackMetricRead")
+                seed = verification_seed(doc, verification, self._run_engine.derive_seed)
+                with business_span(
+                    "verification.metric", {"metric": verification.primary_metric}
+                ):
+                    observed = read_metric(
+                        verification.primary_metric,
+                        snapshot=snapshot,
+                        sim_config=sim_config,
+                        entity_ids=entity_ids,
+                        horizon_days=self._horizon_days_remaining(goal),
+                        seed=seed,
+                    )
+                attribution = decide_attribution(
+                    expected_direction=verification.expected_direction,
+                    baseline_value=verification.baseline_value,
+                    observed_value=observed,
+                )
+                trace_id, span_id = self._current_trace_ids()
+                business_evaluated = await business_now(
+                    self._store, store_id, self._clock.now()
+                )
+                await self._store.patch(
+                    VERIFICATIONS,
+                    verification_id,
+                    {
+                        "observed_value": observed,
+                        "evaluated_at": self._clock.now().isoformat(),
+                        "business_evaluated_at": business_evaluated.isoformat(),
+                        "attribution": attribution,
+                        "workflow_run_id": recorder.workflow_run_id,
+                        "trace_id": trace_id,
+                        "span_id": span_id,
+                        "evaluated_goal_version": (
+                            goal.version if goal is not None else verification.planned_goal_version
+                        ),
+                    },
+                )
+                recorder.record_stage(f"PostRollbackAttributed:{attribution}")
+                status = "COMPLETED"
+                logger.info("verification.post_rollback_completed")
+        except Exception as exc:  # audit trail first; the endpoint reports the failure
+            recorder.record_error(f"{type(exc).__name__}: {exc}")
+            status = "FAILED"
+            raise
+        finally:
+            if not recorder.finalized:
+                await recorder.finalize(status)
+        return {
+            "verification_id": verification_id,
+            "outcome": None,
+            "attribution": attribution,
+            "workflow_run_id": recorder.workflow_run_id,
+            "status": status,
+        }
 
     def _hard_constraint_breached(
         self, goal: GoalContract | None, snapshot: BusinessSnapshot
@@ -516,7 +805,15 @@ class VerificationEngine:
         recorder: RunRecorder,
         goal: GoalContract | None = None,
         business_now_at: datetime | None = None,
+        source_doc: Mapping[str, Any] | None = None,
     ) -> None:
+        if verification.kind == "post_rollback":
+            # A post-rollback read has no PRD 9.5 next decision: it must never
+            # roll back, replan or move an incident, whatever ``outcome`` a
+            # caller computed for it. Structural guard; ``run`` never gets here.
+            logger.warning("post-rollback read reached the next-decision path; ignored")
+            recorder.record_error("post_rollback read has no next decision")
+            return
         incident_doc = await self._store.get(INCIDENTS, verification.incident_id)
         incident = parse_model(Incident, incident_doc) if incident_doc else None
 
@@ -598,7 +895,36 @@ class VerificationEngine:
             return
 
         if outcome is VerificationOutcome.HARMFUL:
-            rollback_ok = await self._rollback(incident, action_ids, recorder)
+            rollback_ok, rollback_action_ids = await self._rollback(
+                incident, action_ids, recorder
+            )
+            if rollback_ok:
+                # The "off" switch is thrown: measure whether the metric comes
+                # back once the change is gone (the only counterfactual the
+                # ledger can supply). Scheduled whatever the incident does next
+                # — and BEST-EFFORT: the rollback already executed, so a
+                # failure to file or enqueue the read (Cloud Tasks raises
+                # synchronously on IAM/quota/network) must never keep the
+                # incident from its ROLLED_BACK transition and mandatory
+                # replan (PRD 9.5). An unscheduled read leaves the row
+                # ``pending``, which the memory treats as a bar (conservative).
+                try:
+                    await self._schedule_post_rollback_read(
+                        verification_id=verification_id,
+                        verification=verification,
+                        source_doc=source_doc or {},
+                        action_ids=action_ids,
+                        entity_ids=entity_ids,
+                        rollback_action_ids=rollback_action_ids,
+                        goal=goal,
+                        business_now_at=business_now_at,
+                        recorder=recorder,
+                    )
+                except Exception as exc:  # noqa: BLE001 - audit, never block the decision
+                    recorder.record_error(
+                        f"post_rollback read not scheduled: {type(exc).__name__}"
+                    )
+                    logger.warning("verification.post_rollback_schedule_failed")
             if incident is None:
                 return
             if not rollback_ok:
@@ -616,6 +942,8 @@ class VerificationEngine:
             return
 
         if outcome is VerificationOutcome.POLICY_BREACH:
+            # No post-rollback read: the breach is a hard-constraint fact, not
+            # a before/after comparison that needs a counterfactual.
             await self._rollback(incident, action_ids, recorder)
             if incident is not None:
                 incident.severity = incident.severity.__class__("critical")
@@ -692,14 +1020,20 @@ class VerificationEngine:
 
     async def _rollback(
         self, incident: Incident | None, action_ids: list[str], recorder: RunRecorder
-    ) -> bool:
-        """Roll back the verified plan's actions (reverse order) via the commerce API."""
+    ) -> tuple[bool, list[str]]:
+        """Roll back the verified plan's actions (reverse order) via the commerce API.
+
+        Returns whether every rollback succeeded and the ``rollback_action``
+        ledger row ids in execution order (a replayed rollback names the row
+        it replayed).
+        """
         if incident is not None and incident.status is IncidentStatus.MONITORING:
             incident.transition(IncidentStatus.ROLLING_BACK)
             await self._patch_incident(incident)
         recorder.record_stage("Rollback")
         logger.info("rollback.started")
         ok = True
+        rollback_action_ids: list[str] = []
         with business_span(
             "rollback.execute", {"incident_id": incident.incident_id if incident else ""}
         ):
@@ -715,8 +1049,10 @@ class VerificationEngine:
                 if result.get("status") == "FAILED":
                     recorder.record_error(f"rollback of {action_id} failed")
                     ok = False
+                elif result.get("action_id"):
+                    rollback_action_ids.append(str(result["action_id"]))
         logger.info("rollback.completed" if ok else "rollback.failed")
-        return ok
+        return ok, rollback_action_ids
 
     async def _patch_incident(
         self, incident: Incident, extra: dict[str, Any] | None = None

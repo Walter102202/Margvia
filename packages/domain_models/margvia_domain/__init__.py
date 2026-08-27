@@ -134,7 +134,13 @@ from .summaries import (
     SkuVelocity,
     goal_relevance_wording,
 )
-from .verification import OUTCOME_NEXT_DECISION, VerificationRun, default_next_decision
+from .verification import (
+    OUTCOME_NEXT_DECISION,
+    RollbackAttribution,
+    VerificationKind,
+    VerificationRun,
+    default_next_decision,
+)
 
 __all__ = [
     "CONTRADICTORY_CONSTRAINTS",
@@ -248,6 +254,8 @@ __all__ = [
     "StorefrontConfig",
     "ToolName",
     "TriggerType",
+    "RollbackAttribution",
+    "VerificationKind",
     "VerificationOutcome",
     "VerificationPolicy",
     "VerificationRun",

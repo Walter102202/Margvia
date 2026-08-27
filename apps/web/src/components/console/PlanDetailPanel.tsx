@@ -24,8 +24,10 @@ import {
   formatUsd,
   formatWindow,
   groupModelCallsByRun,
+  isPostRollbackRead,
   num,
   outcomeToneClass,
+  postRollbackLine,
   planStatusToneClass,
   policyRows,
   rec,
@@ -570,13 +572,25 @@ function ActionsSection({
 // ------------------------------------------------------------- verification
 
 function VerificationSection({ verifications }: { verifications: LooseDoc[] }) {
+  // The post-rollback read (PRD 9.5 natural experiment) is one line under
+  // the verification whose HARMFUL verdict it explains, never its own card.
+  const outcomes = verifications.filter((doc) => !isPostRollbackRead(doc));
+  const reads = verifications.filter(isPostRollbackRead);
+  const readsFor = (verificationId: string | null) =>
+    reads.filter((doc) => str(doc, "source_verification_id") === verificationId);
+  const orphanReads = reads.filter(
+    (doc) =>
+      !outcomes.some(
+        (outcome) => str(outcome, "verification_run_id") === str(doc, "source_verification_id"),
+      ),
+  );
   return (
     <Panel title="Verification">
       {verifications.length === 0 ? (
         <EmptyState>No verification scheduled yet.</EmptyState>
       ) : (
         <div className="flex flex-col gap-3">
-          {verifications.map((verification) => {
+          {outcomes.map((verification) => {
             const outcome = str(verification, "outcome");
             return (
               <article
@@ -632,9 +646,22 @@ function VerificationSection({ verifications }: { verifications: LooseDoc[] }) {
                     ]}
                   />
                 </div>
+                {readsFor(str(verification, "verification_run_id")).map((read) => (
+                  <p
+                    key={str(read, "verification_run_id") ?? compactValue(read)}
+                    className="mt-2 border-t border-line pt-2 text-[12px] text-ink"
+                  >
+                    {postRollbackLine(read)}
+                  </p>
+                ))}
               </article>
             );
           })}
+          {orphanReads.map((read) => (
+            <p key={str(read, "verification_run_id") ?? compactValue(read)} className="text-[12px] text-ink">
+              {postRollbackLine(read)}
+            </p>
+          ))}
         </div>
       )}
     </Panel>

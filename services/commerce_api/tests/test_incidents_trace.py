@@ -340,6 +340,83 @@ async def test_timeline_falls_back_to_real_stamps_without_business_ones(
     ) == datetime.fromisoformat(_t(11))
 
 
+async def _put_post_rollback_read(store, *, evaluated: bool) -> None:
+    await store.put(
+        "verifications",
+        "ver_1:post_rollback",
+        {
+            "verification_run_id": "ver_1:post_rollback",
+            "kind": "post_rollback",
+            "source_verification_id": "ver_1",
+            "store_id": STORE_ID,
+            "goal_id": "goal_1",
+            "incident_id": INC,
+            "plan_id": "plan_1",
+            "action_id": "act_1",
+            "action_ids": ["act_1"],
+            "correlation_id": CORR,
+            "root_trigger_id": ROOT_EVT,
+            "primary_metric": "net_revenue",
+            "expected_direction": "increase",
+            "baseline_value": 100.0,
+            "observed_value": 99.0 if evaluated else None,
+            "outcome": None,
+            "next_decision": None,
+            "attribution": "action" if evaluated else "pending",
+            "scheduled_for": _t(11),
+            "evaluated_at": _t(12) if evaluated else None,
+            "trace_id": "trace-post",
+        },
+    )
+
+
+async def test_post_rollback_read_renders_its_attribution_and_never_closes_the_timeline(
+    client, trace_fixture
+):
+    """The read (PRD 9.5 natural experiment) has no outcome and no next decision."""
+    store = trace_fixture.store
+    await store.patch(
+        "verifications",
+        "ver_1",
+        {"outcome": "HARMFUL", "next_decision": "ROLLBACK_AND_REPLAN", "observed_value": 80.0},
+    )
+    await store.patch("incidents", INC, {"status": "MONITORING", "resolved_at": None})
+    await _put_post_rollback_read(store, evaluated=True)
+
+    body = (await client.get(f"/v1/incidents/{INC}/trace")).json()
+    results = [e for e in body["timeline"] if e["stage"] == "verification_result"]
+    assert [e["artifact_id"] for e in results] == ["ver_1", "ver_1:post_rollback"]
+    read = results[1]
+    assert read["data"] == {
+        "kind": "post_rollback",
+        "source_verification_id": "ver_1",
+        "primary_metric": "net_revenue",
+        "attribution": "action",
+        "observed_value": 99.0,
+        "baseline_value": 100.0,
+    }
+    assert read["occurred_at"] == _t(12)
+    assert read["trace_id"] == "trace-post"
+    scheduled = [e for e in body["timeline"] if e["stage"] == "verification_scheduled"]
+    assert [e["artifact_id"] for e in scheduled] == ["ver_1", "ver_1:post_rollback"]
+    # The next decision on record is the HARMFUL verdict's, not the read's (None).
+    terminal = body["timeline"][-1]
+    assert terminal["stage"] == "terminal_decision"
+    assert terminal["data"]["next_decision"] == "ROLLBACK_AND_REPLAN"
+    # The terminal stamp falls back to the VERDICT's evaluation, not the read's.
+    assert terminal["occurred_at"] == _t(10)
+    assert "trace-post" in {ref["trace_id"] for ref in body["trace_refs"]}
+
+
+async def test_an_unevaluated_post_rollback_read_is_only_scheduled(client, trace_fixture):
+    await _put_post_rollback_read(trace_fixture.store, evaluated=False)
+    body = (await client.get(f"/v1/incidents/{INC}/trace")).json()
+    results = [e["artifact_id"] for e in body["timeline"] if e["stage"] == "verification_result"]
+    assert results == ["ver_1"]
+    scheduled = [e["artifact_id"] for e in body["timeline"] if e["stage"] == "verification_scheduled"]
+    assert scheduled == ["ver_1", "ver_1:post_rollback"]
+
+
 async def test_trace_unknown_incident_404(client):
     response = await client.get("/v1/incidents/inc_missing/trace")
     assert response.status_code == 404

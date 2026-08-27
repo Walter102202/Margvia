@@ -1,0 +1,53 @@
+{
+  "case_id": "pl-012-prior-harmful-blamed-on-environment-repeatable",
+  "suite": "planning",
+  "title": "Entity outcome memory: the price raise rolled back on HAIR-OIL-100 is repeatable once the environment took the blame",
+  "description": "PRD 9.5 rollback as a natural experiment + PRD 15.4 memory. Same signal and prior as pl-011, but the post-rollback read found net revenue still down after the raise was undone (attribution 'environment'): the decline outlived the change, so the raise was not the cause and the entity is not barred. The planner may propose the raise again next to the restock; the absence check of pl-011 is deliberately not used here.",
+  "input": {
+    "signal": {
+      "type": "inventory_plan_at_risk",
+      "severity": "high",
+      "entity_ids": ["HAIR-OIL-100"],
+      "evidence": {
+        "available_inventory": 24,
+        "forecast_demand_until_goal_end": 46.2,
+        "projected_stockout_date": "2026-08-22",
+        "stockout_probability": 0.83,
+        "resolve_threshold": 0.4
+      },
+      "eligible_actions": ["request_restock", "update_product_price"],
+      "materiality_score": 980.0
+    },
+    "context": {
+      "prior_outcomes": [
+        {
+          "action_id": "act_evalday5price",
+          "tool": "update_product_price",
+          "entity_ids": ["HAIR-OIL-100"],
+          "params_summary": {"sku": "HAIR-OIL-100", "new_price": 25.2, "pct_change": 0.05},
+          "direction": "increase",
+          "status": "SUCCESS",
+          "verification_outcome": "HARMFUL",
+          "observed_delta": {
+            "metric": "net_revenue",
+            "baseline": 1180.0,
+            "observed": 940.0,
+            "expected_direction": "increase"
+          },
+          "rolled_back": true,
+          "rolled_back_at": "2026-08-18T16:00:00+00:00",
+          "attribution": "environment",
+          "post_rollback_delta": {"metric": "net_revenue", "baseline": 1180.0, "observed": 935.0},
+          "at": "2026-08-18T10:00:00+00:00",
+          "verified_at": "2026-08-18T16:00:00+00:00"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["request_restock", "update_product_price"],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}
