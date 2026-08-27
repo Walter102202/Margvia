@@ -398,6 +398,7 @@ _EVIDENCE_NUMERIC_KEYS: frozenset[str] = frozenset(
         "completion_drop_points",
         "completion_rate",
         "confidence",
+        "confirmed_inbound_until_goal_end",
         "constraint_at_risk",
         "conversion_rate",
         "conversion_relative_drop",
@@ -432,6 +433,7 @@ _EVIDENCE_NUMERIC_KEYS: frozenset[str] = frozenset(
         "support",
         "top_abandon_reason_share",
         "total_orders",
+        "unserved_forecast_demand",
     }
 )
 
@@ -467,50 +469,154 @@ def _token_or_none(value: Any) -> str | None:
     return None
 
 
-def project_evidence(evidence: Mapping[str, Any]) -> dict[str, Any]:
-    """Project detector evidence onto the keys/value shapes agents may see.
+#: One refused item of a projection: ``{"key": ..., "reason": ContextDropReason}``.
+DroppedItem = dict[str, str]
+
+
+def project_evidence_report(
+    evidence: Mapping[str, Any],
+) -> tuple[dict[str, Any], list[DroppedItem]]:
+    """Project detector evidence and report WHY each refused item was refused.
 
     Signal evidence is derived from the public, unauthenticated commerce
     endpoints, and it is embedded verbatim in the JSON context block handed to
     the LLM stages. Passing it through unfiltered lets any caller write prompt
-    text (PRD 26 security / PRD 31 prompt injection). Unknown keys are dropped,
-    numeric keys must carry numbers, and every string is restricted to a short
-    identifier-like token — free text can never reach a prompt through this path.
+    text (PRD 26 security / PRD 31 prompt injection). Unknown keys are dropped
+    (``unknown_key``), numeric keys must carry numbers (``non_numeric`` nulls the
+    value), and every string is restricted to a short identifier-like token
+    (``not_token`` nulls the value, or drops the tally entry) — free text can
+    never reach a prompt through this path. The report is what the Console shows
+    as "what came in vs what the model was shown" (PRD 7.10), so the reasons are
+    decided here, once, and never re-derived downstream.
     """
     projected: dict[str, Any] = {}
+    dropped: list[DroppedItem] = []
     for key, value in evidence.items():
         if key in _EVIDENCE_NUMERIC_KEYS:
             projected[key] = _numeric_or_none(value)
+            if value is not None and projected[key] is None:
+                dropped.append({"key": key, "reason": "non_numeric"})
         elif key in _EVIDENCE_TOKEN_KEYS:
             projected[key] = _token_or_none(value)
+            if value is not None and projected[key] is None:
+                dropped.append({"key": key, "reason": "not_token"})
         elif key in _EVIDENCE_TALLY_KEYS and isinstance(value, Mapping):
-            projected[key] = {
-                token: count
-                for token, count in (
-                    (_token_or_none(name), _numeric_or_none(tally))
-                    for name, tally in value.items()
-                )
-                if token is not None and count is not None
-            }
-    return projected
+            tally: dict[str, Any] = {}
+            for name, count in value.items():
+                token = _token_or_none(name)
+                number = _numeric_or_none(count)
+                if token is None:
+                    dropped.append({"key": f"{key}.{name}", "reason": "not_token"})
+                elif number is None:
+                    dropped.append({"key": f"{key}.{name}", "reason": "non_numeric"})
+                else:
+                    tally[token] = number
+            projected[key] = tally
+        elif key in _EVIDENCE_TALLY_KEYS:
+            # A known key with a wrong-shaped value is neutralised, not hidden:
+            # shown as null, like a numeric key carrying a non-number.
+            projected[key] = None
+            dropped.append({"key": key, "reason": "non_numeric"})
+        else:
+            dropped.append({"key": key, "reason": "unknown_key"})
+    return projected, dropped
+
+
+def project_evidence(evidence: Mapping[str, Any]) -> dict[str, Any]:
+    """Project detector evidence onto the keys/value shapes agents may see.
+
+    Thin wrapper over :func:`project_evidence_report` for callers that only need
+    the projected evidence (the stage contexts).
+    """
+    return project_evidence_report(evidence)[0]
 
 
 #: Placeholder emitted in place of an entity id that is not identifier-shaped.
 _ENTITY_ID_PLACEHOLDER = "unrecognized_entity_id"
 
 
-def project_entity_ids(entity_ids: Iterable[Any]) -> list[str]:
-    """Project entity ids onto the identifier shape agents may see.
+def project_entity_ids_report(
+    entity_ids: Iterable[Any],
+) -> tuple[list[str], list[DroppedItem]]:
+    """Project entity ids onto the identifier shape agents may see, reporting
+    every id the placeholder replaced (reason ``placeholder``).
 
     Entity ids name SKUs, products, bundles, campaigns and stores — and SKU
     strings originate on the same public, unauthenticated commerce endpoints as
-    the evidence ``project_evidence`` filters (an order item's free-text sku
-    flows through the signal worker into ``signal.entity_ids`` verbatim, PRD 26
-    / PRD 31). Any id that is not an identifier-like token is replaced with a
-    placeholder, so this projection guards only what enters a prompt; the raw
-    ids on :class:`RunContext` keep serving locks, queries and tool parameters.
+    the evidence ``project_evidence`` filters (an order item's free-text sku is
+    accepted verbatim by ``POST /v1/orders`` and reaches ``signal.entity_ids``
+    whenever a detector names it, PRD 26 / PRD 31). Any id that is not an
+    identifier-like token is replaced with a placeholder, so this projection
+    guards only what enters a prompt; the raw ids on :class:`RunContext` keep
+    serving locks, queries and tool parameters.
     """
-    return [_token_or_none(item) or _ENTITY_ID_PLACEHOLDER for item in entity_ids]
+    projected: list[str] = []
+    dropped: list[DroppedItem] = []
+    for item in entity_ids:
+        token = _token_or_none(item)
+        if token is None:
+            dropped.append({"key": str(item), "reason": "placeholder"})
+            projected.append(_ENTITY_ID_PLACEHOLDER)
+        else:
+            projected.append(token)
+    return projected, dropped
+
+
+def project_entity_ids(entity_ids: Iterable[Any]) -> list[str]:
+    """Project entity ids onto the identifier shape agents may see (see
+    :func:`project_entity_ids_report`)."""
+    return project_entity_ids_report(entity_ids)[0]
+
+
+#: Longest string persisted on the "received" side of a context projection —
+#: detector evidence, never a prompt (PRD 24.8), but bounded all the same.
+_PROJECTION_STRING_LIMIT = 200
+
+
+def _truncate_strings(value: Any, limit: int) -> tuple[Any, bool]:
+    """Cut every string inside ``value`` to ``limit`` chars; report whether any was."""
+    if isinstance(value, str):
+        return (value[:limit], True) if len(value) > limit else (value, False)
+    if isinstance(value, Mapping):
+        out: dict[str, Any] = {}
+        truncated = False
+        for key, inner in value.items():
+            cut_key, key_cut = _truncate_strings(str(key), limit)
+            cut_value, value_cut = _truncate_strings(inner, limit)
+            out[cut_key] = cut_value
+            truncated = truncated or key_cut or value_cut
+        return out, truncated
+    if isinstance(value, list | tuple):
+        items = [_truncate_strings(inner, limit) for inner in value]
+        return [item for item, _ in items], any(cut for _, cut in items)
+    return value, False
+
+
+def context_projection_record(
+    *, evidence: Mapping[str, Any], entity_ids: Iterable[Any]
+) -> dict[str, Any]:
+    """Build the persisted ``context_projection`` of a run (PRD 15.4 / 24.8).
+
+    Both sides of the projection plus the drop reasons, exactly as the stage
+    contexts compute them; every string on the received side (evidence values,
+    entity ids, dropped keys) is cut to 200 characters and ``truncated`` says so.
+    """
+    ids = list(entity_ids)
+    evidence_out, evidence_dropped = project_evidence_report(evidence)
+    entity_ids_out, ids_dropped = project_entity_ids_report(ids)
+    evidence_in, evidence_cut = _truncate_strings(dict(evidence), _PROJECTION_STRING_LIMIT)
+    entity_ids_in, ids_cut = _truncate_strings([str(item) for item in ids], _PROJECTION_STRING_LIMIT)
+    dropped, dropped_cut = _truncate_strings(
+        evidence_dropped + ids_dropped, _PROJECTION_STRING_LIMIT
+    )
+    return {
+        "evidence_in": evidence_in,
+        "evidence_out": evidence_out,
+        "entity_ids_in": entity_ids_in,
+        "entity_ids_out": entity_ids_out,
+        "dropped": dropped,
+        "truncated": evidence_cut or ids_cut or dropped_cut,
+    }
 
 
 def _signal_context(ctx: RunContext) -> dict[str, Any] | None:

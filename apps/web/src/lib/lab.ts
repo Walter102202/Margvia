@@ -261,9 +261,18 @@ export interface BusinessActivityOptions {
 }
 
 /** Merchant-facing product name: catalog name if known, else a humanized token. */
+/**
+ * Identifier shape an id must have before it is read as words (the same token
+ * rule the agent-runtime projection applies to entity ids). SKUs arrive verbatim
+ * from the public order endpoint, so anything else is free text: it is named
+ * generically here rather than quoted into merchant copy (PRD 26 / 31).
+ */
+const IDENTIFIER_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,63}$/;
+
 export function businessName(identifier: unknown, namesBySku: Record<string, string>): string {
   const token = String(identifier ?? "");
   if (namesBySku[token]) return namesBySku[token];
+  if (token && !IDENTIFIER_TOKEN.test(token)) return "an unlisted product";
   const words = token
     .split(/[-_.:]+/)
     .filter((word) => word && !/^\d+$/.test(word))

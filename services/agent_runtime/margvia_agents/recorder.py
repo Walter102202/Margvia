@@ -20,7 +20,13 @@ import logging
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from margvia_domain import AgentRunSummary, CausationRef, ModelCallSummary, ModelUsage
+from margvia_domain import (
+    AgentRunSummary,
+    CausationRef,
+    ContextProjection,
+    ModelCallSummary,
+    ModelUsage,
+)
 from margvia_domain.business_clock import business_now
 from margvia_domain.ids import new_id
 from margvia_obs import current_trace_ids
@@ -193,6 +199,16 @@ class RunRecorder:
         """Record a visited deterministic stage (PRD 24.6 'agents and stages visited')."""
         if name not in self.summary.agents_visited:
             self.summary.agents_visited.append(name)
+
+    async def record_context_projection(self, record: dict[str, Any]) -> None:
+        """Persist what LoadContext received vs what the LLM stages were shown.
+
+        Written as soon as the context is projected — before any model call —
+        so the window exists even for a run that later fails (PRD 7.10: the
+        Console shows the persisted projection, never a re-derivation).
+        """
+        self.summary.context_projection = ContextProjection.model_validate(record)
+        await self._persist_summary()
 
     def record_schema_repair(self) -> None:
         self.summary.schema_repair_count += 1

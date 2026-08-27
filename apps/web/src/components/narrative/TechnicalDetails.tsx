@@ -1,10 +1,108 @@
 import type { ReactNode } from "react";
 
-import { formatFloat, isPostRollbackRead, num, postRollbackLine, str } from "@/lib/console";
+import {
+  CONTEXT_PROJECTION_COLUMNS,
+  CONTEXT_PROJECTION_DROPPED_TITLE,
+  CONTEXT_PROJECTION_PRINCIPLE,
+  CONTEXT_PROJECTION_SECTION_TITLE,
+  contextDropReasonLabel,
+  contextProjectionOf,
+  contextProjectionRows,
+  formatFloat,
+  isPostRollbackRead,
+  num,
+  postRollbackLine,
+  str,
+} from "@/lib/console";
 import type { LooseDoc } from "@/lib/console";
-import type { IncidentTrace } from "@/lib/types";
+import type { ContextProjection, IncidentTrace } from "@/lib/types";
 
 import { CloudTraceLink } from "../console/primitives";
+
+// Same attention colour as the alert tone (palette has no red token, see console.ALERT).
+const REFUSED_CELL = "bg-[#8a3b2e]/10 text-[#8a3b2e]";
+
+/**
+ * "What came in vs what the model was shown" for one run — a projection over
+ * the persisted ``context_projection`` (PRD 7.10): which rows are highlighted
+ * comes from its ``dropped`` list, not from re-running the rules here.
+ */
+function ContextProjectionWindow({
+  runId,
+  projection,
+}: {
+  runId: string;
+  projection: ContextProjection;
+}) {
+  const rows = contextProjectionRows(projection);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="overflow-x-auto rounded-sm border border-line bg-paper">
+        <table
+          aria-label={`Context projection for ${runId}`}
+          className="w-full border-collapse font-mono text-[11px] leading-relaxed text-ink"
+        >
+          <thead>
+            <tr className="border-b border-line text-left text-[10px] uppercase tracking-[0.14em] text-moss">
+              <th scope="col" className="px-3 py-2 font-medium">
+                Field
+              </th>
+              <th scope="col" className="px-3 py-2 font-medium">
+                {CONTEXT_PROJECTION_COLUMNS.received}
+              </th>
+              <th scope="col" className="px-3 py-2 font-medium">
+                {CONTEXT_PROJECTION_COLUMNS.shown}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key} className="border-b border-line/60 align-top last:border-0">
+                <th scope="row" className="px-3 py-1.5 text-left font-normal text-moss">
+                  {row.key}
+                </th>
+                <td
+                  data-side="received"
+                  data-refused={row.refused ? "true" : "false"}
+                  className={`whitespace-pre-wrap break-words px-3 py-1.5 ${row.refused ? REFUSED_CELL : ""}`}
+                >
+                  {row.received}
+                </td>
+                <td
+                  data-side="shown"
+                  data-placeholder={row.placeholder ? "true" : "false"}
+                  className={`whitespace-pre-wrap break-words px-3 py-1.5 ${row.placeholder ? REFUSED_CELL : ""}`}
+                >
+                  {row.shown}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {projection.dropped.length > 0 ? (
+        <ul
+          aria-label={CONTEXT_PROJECTION_DROPPED_TITLE}
+          className="flex flex-col gap-1 text-[12px] text-ink"
+        >
+          {projection.dropped.map((item, index) => (
+            <li key={`${index}:${item.key}`} className="flex flex-wrap gap-x-2">
+              <span className="whitespace-pre-wrap break-all font-mono text-[11px] text-[#8a3b2e]">
+                {item.key}
+              </span>
+              <span className="text-moss">{contextDropReasonLabel(item.reason)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-[12px] text-moss">Nothing was dropped: every item passed the projection.</p>
+      )}
+      {projection.truncated ? (
+        <p className="text-[12px] text-moss">Received values longer than 200 characters are cut here.</p>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * The verifications in one line each, the post-rollback read (PRD 9.5
@@ -89,6 +187,21 @@ export default function TechnicalDetails({ evidence }: { evidence: IncidentTrace
     selected: plan.selected,
     policy: plan.policy ?? null,
   }));
+  // Older run documents carry no projection: then there is no window at all.
+  // A replan shown the same context as the planning run adds no information, so
+  // identical projections collapse into the first run's table and name the reuse.
+  const projections: Array<{ runId: string; projection: ContextProjection; reusedBy: string[] }> =
+    [];
+  for (const run of artifacts.agent_runs) {
+    const projection = contextProjectionOf(run);
+    const runId = str(run, "workflow_run_id");
+    if (!projection || !runId) continue;
+    const same = projections.find(
+      (entry) => JSON.stringify(entry.projection) === JSON.stringify(projection),
+    );
+    if (same) same.reusedBy.push(runId);
+    else projections.push({ runId, projection, reusedBy: [] });
+  }
 
   return (
     <details className="group mt-5 border-t border-line pt-4">
@@ -106,6 +219,25 @@ export default function TechnicalDetails({ evidence }: { evidence: IncidentTrace
             }}
           />
         </TechnicalSection>
+
+        {projections.length > 0 && (
+          <TechnicalSection title={CONTEXT_PROJECTION_SECTION_TITLE}>
+            <div className="flex flex-col gap-4">
+              {projections.map(({ runId, projection, reusedBy }) => (
+                <div key={runId} className="flex flex-col gap-2">
+                  {(projections.length > 1 || reusedBy.length > 0) && (
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-moss">
+                      Run {runId}
+                      {reusedBy.length > 0 ? ` — reused unchanged by ${reusedBy.join(", ")}` : ""}
+                    </p>
+                  )}
+                  <ContextProjectionWindow runId={runId} projection={projection} />
+                </div>
+              ))}
+              <p className="text-[12px] text-ink">{CONTEXT_PROJECTION_PRINCIPLE}</p>
+            </div>
+          </TechnicalSection>
+        )}
 
         <TechnicalSection title="Alternatives">
           <Payload value={alternatives} />

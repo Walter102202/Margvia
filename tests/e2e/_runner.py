@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -222,6 +222,8 @@ class ScenarioResult:
     summary: dict[str, Any] = field(default_factory=dict)
     decisions: list[dict[str, Any]] = field(default_factory=list)
     operating_summary: dict[str, Any] = field(default_factory=dict)
+    #: Responses of the ``extra_events`` a test posted alongside the committed timeline.
+    extra_event_responses: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def expected(self) -> dict[str, Any]:
@@ -316,8 +318,15 @@ async def drive_scenario(
     scenario_id: str,
     *,
     queued_stage_outputs: Mapping[str, list[Mapping[str, Any] | str]] | None = None,
+    extra_events: Sequence[Mapping[str, Any]] | None = None,
 ) -> ScenarioResult:
-    """Run one scenario end-to-end and collect every artifact for assertions."""
+    """Run one scenario end-to-end and collect every artifact for assertions.
+
+    ``extra_events`` are test-only timeline entries (``{at_offset_s, endpoint,
+    payload}``, the committed ``kind: "event"`` shape) posted through the same
+    public endpoints at their virtual offset, without touching the committed
+    scenario — for probes that must not live in the demo data (a hostile sku).
+    """
     definition = load_definition(scenario_id)
     settings = Settings(
         _env_file=None,
@@ -385,16 +394,37 @@ async def drive_scenario(
                 text = output if isinstance(output, str) else json.dumps(output, sort_keys=True)
                 inject(stage, text)
 
+        pending_extra = sorted(extra_events or [], key=entry_offset_seconds)
+        extra_responses: list[dict[str, Any]] = []
+
+        async def post_extra_due(limit: float | None) -> None:
+            while pending_extra and (
+                limit is None or entry_offset_seconds(pending_extra[0]) <= limit
+            ):
+                extra = pending_extra.pop(0)
+                occurred_at = ANCHOR + timedelta(seconds=entry_offset_seconds(extra))
+                await tasks.deliver_due(occurred_at)
+                clock.advance_to(occurred_at)
+                payload = {"occurred_at": occurred_at.isoformat(), **dict(extra["payload"])}
+                posted = await client.post(str(extra["endpoint"]), json=payload)
+                assert posted.status_code in (200, 201), (
+                    f"{scenario_id} extra event failed: {posted.text}"
+                )
+                extra_responses.append(posted.json())
+
         # Timeline playback through the engine's own step control, on virtual
         # time: deliver due deferred tasks, advance the clock, step one entry.
         for entry in definition.get("timeline") or []:
-            target = ANCHOR + timedelta(seconds=entry_offset_seconds(entry))
+            offset = entry_offset_seconds(entry)
+            await post_extra_due(offset)
+            target = ANCHOR + timedelta(seconds=offset)
             await tasks.deliver_due(target)
             clock.advance_to(target)
             stepped = await client.post(f"/v1/scenarios/{scenario_id}/step")
             assert stepped.status_code == 200, (
                 f"{scenario_id} step failed: {stepped.text}"
             )
+        await post_extra_due(None)
 
         # Flush every remaining deferred task (verification chains included).
         await tasks.deliver_due(None)
@@ -423,6 +453,7 @@ async def drive_scenario(
             activation_snapshot=activation_snapshot,
             run_doc=run_doc,
             docs=docs,
+            extra_event_responses=extra_responses,
         )
 
         # Console read models (PRD 22.3 / 24.7): the full business trace of

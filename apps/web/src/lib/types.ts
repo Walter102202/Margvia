@@ -791,6 +791,28 @@ export interface TraceRef {
   artifact_id: string;
 }
 
+/** Why the LoadContext projection refused one item before any LLM stage saw it. */
+export type ContextDropReason = "unknown_key" | "non_numeric" | "not_token" | "placeholder";
+
+export interface DroppedContextItem {
+  key: string;
+  reason: ContextDropReason;
+}
+
+/**
+ * What the signal projection received vs what the LLM stages were shown, as
+ * persisted on the agent run (margvia_domain.ContextProjection). Absent on runs
+ * without a signal and on documents that predate the field.
+ */
+export interface ContextProjection {
+  evidence_in: Record<string, unknown>;
+  evidence_out: Record<string, unknown>;
+  entity_ids_in: string[];
+  entity_ids_out: string[];
+  dropped: DroppedContextItem[];
+  truncated: boolean;
+}
+
 /**
  * Verification document kind (PRD 9.5). An ``outcome`` verification carries the
  * PRD 9.5 verdict; a ``post_rollback`` read is the natural experiment scheduled

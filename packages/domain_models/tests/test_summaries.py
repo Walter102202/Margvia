@@ -351,3 +351,48 @@ def test_severity_rank_ordering():
     from margvia_domain.enums import Severity
 
     assert Severity.LOW.rank < Severity.MEDIUM.rank < Severity.HIGH.rank < Severity.CRITICAL.rank
+
+
+def test_agent_run_summary_carries_the_context_projection():
+    """What the projection received vs what the LLM stages were shown (PRD 15.4 /
+    24.8): the run summary persists both sides plus the reason for every drop."""
+    summary = AgentRunSummary(
+        workflow_run_id="run_011",
+        trigger_type="signal",
+        trigger_ref="sig_123",
+        started_at=datetime(2026, 8, 26, 9, 0, tzinfo=UTC),
+        context_projection={
+            "evidence_in": {"sessions": 400, "operator_note": "free text"},
+            "evidence_out": {"sessions": 400},
+            "entity_ids_in": ["SKU-A", "not an id"],
+            "entity_ids_out": ["SKU-A", "unrecognized_entity_id"],
+            "dropped": [
+                {"key": "operator_note", "reason": "unknown_key"},
+                {"key": "not an id", "reason": "placeholder"},
+            ],
+            "truncated": False,
+        },
+    )
+    dumped = summary.model_dump(mode="json")
+    assert dumped["context_projection"]["dropped"][1]["reason"] == "placeholder"
+    assert AgentRunSummary.model_validate(dumped) == summary
+    # Older documents predate the field: absent means "not recorded", not invalid.
+    without = {key: value for key, value in dumped.items() if key != "context_projection"}
+    assert AgentRunSummary.model_validate(without).context_projection is None
+
+
+def test_context_projection_rejects_an_unknown_drop_reason():
+    with pytest.raises(ValidationError):
+        AgentRunSummary(
+            workflow_run_id="run_012",
+            trigger_type="signal",
+            trigger_ref="sig_123",
+            started_at=datetime(2026, 8, 26, 9, 0, tzinfo=UTC),
+            context_projection={
+                "evidence_in": {},
+                "evidence_out": {},
+                "entity_ids_in": [],
+                "entity_ids_out": [],
+                "dropped": [{"key": "x", "reason": "because"}],
+            },
+        )

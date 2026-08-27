@@ -74,6 +74,7 @@ from .context import (
     MissingContextError,
     RunContext,
     auditor_context,
+    context_projection_record,
     director_context,
     load_run_context,
     parse_model,
@@ -406,6 +407,7 @@ class BoundedRunEngine:
                 incident_id=trigger.incident_id,
             )
             recorder.record_stage("LoadContext")
+            await self._record_context_projection(ctx, recorder)
             recorder.summary.goal_id = ctx.goal.goal_id
             recorder.summary.goal_version = trigger.goal_version or ctx.goal.version
             incident = ctx.incident
@@ -600,6 +602,22 @@ class BoundedRunEngine:
         recorder.record_stage("ScheduleVerification")
         return "SUCCESS"
 
+    @staticmethod
+    async def _record_context_projection(ctx: RunContext, recorder: RunRecorder) -> None:
+        """Persist what LoadContext received vs what the LLM stages will be shown.
+
+        Signal-triggered runs only: the signal's evidence and entity ids are the
+        one channel where public commerce input reaches a stage context, and the
+        projection is what stands between them (PRD 15.4 / 26 / 31).
+        """
+        if ctx.signal is None:
+            return
+        await recorder.record_context_projection(
+            context_projection_record(
+                evidence=ctx.signal.evidence, entity_ids=ctx.signal.entity_ids
+            )
+        )
+
     async def _run_stages(self, trigger: TriggerPayload, recorder: RunRecorder) -> str:
         session_id = await self.stage_invoker.ensure_session(recorder.workflow_run_id)
 
@@ -613,6 +631,7 @@ class BoundedRunEngine:
                 incident_id=trigger.incident_id,
             )
         recorder.record_stage("LoadContext")
+        await self._record_context_projection(ctx, recorder)
         recorder.summary.goal_id = ctx.goal.goal_id
         recorder.summary.goal_version = ctx.goal.version
         if ctx.incident is not None:

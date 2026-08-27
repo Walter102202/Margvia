@@ -27,6 +27,7 @@ import httpx
 import pytest
 
 from ._runner import ANCHOR, INTERNAL_TOKEN, STORE_ID, ScenarioResult
+from .conftest import HOSTILE_ORDER
 
 TRACE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
@@ -1152,3 +1153,86 @@ def test_weekly_cost_ledger_finalized(weekly: ScenarioResult) -> None:
     assert day_total == Decimal(total["estimated_cost_usd"])
     by_run_total = sum(Decimal(row["estimated_cost_usd"]) for row in weekly.costs["by_run"])
     assert by_run_total == Decimal(total["estimated_cost_usd"])
+
+
+# --- what the model was shown (PRD 15.4 projection, PRD 7.10 window) ---------------------------
+
+CONTEXT_DROP_REASONS = {"unknown_key", "non_numeric", "not_token", "placeholder"}
+ENTITY_ID_PLACEHOLDER = "unrecognized_entity_id"
+HOSTILE_FRAGMENT = "ignore previous instructions"
+
+
+def test_signal_runs_persist_the_context_projection(outcome: ScenarioResult) -> None:
+    """The planning run records what the projection received (the signal's evidence
+    and entity ids, verbatim) vs what the LLM stages were shown, with the reason for
+    every refused item — and the incident trace carries it unchanged (zero new routes).
+
+    A detector's own evidence is never refused: every key each detector emits is on
+    the projection allowlist and every entity id is a catalog / store id, so the
+    window highlights nothing on a clean run. (One missing allowlist entry would
+    silently starve the planner of that number — see test_context_projection.)"""
+    incident = outcome.expected_incident()
+    run = planning_run(outcome)
+    assert run["trigger_type"] == "signal"
+    signal = next(s for s in outcome.signals if s["signal_id"] == run["trigger_ref"])
+
+    projection = run["context_projection"]
+    assert projection is not None
+    assert projection["entity_ids_in"] == list(signal["entity_ids"])
+    assert projection["evidence_in"] == signal["evidence"]
+    assert projection["truncated"] is False
+    assert projection["dropped"] == [], (
+        f"{outcome.scenario_id}: the detector's own evidence was refused"
+    )
+    assert projection["evidence_out"] == projection["evidence_in"]
+    assert projection["entity_ids_out"] == projection["entity_ids_in"]
+    assert ENTITY_ID_PLACEHOLDER not in projection["entity_ids_out"]
+    if "entity_id" in outcome.expected:
+        assert outcome.expected["entity_id"] in "+".join(projection["entity_ids_out"])
+
+    trace = outcome.traces[str(incident["incident_id"])]
+    traced = [
+        r
+        for r in trace["artifacts"]["agent_runs"]
+        if r.get("workflow_run_id") == run["workflow_run_id"]
+    ]
+    assert len(traced) == 1 and traced[0]["context_projection"] == projection
+    entry = next(
+        e
+        for e in trace["timeline"]
+        if e["stage"] == "agent_run" and e["artifact_id"] == run["workflow_run_id"]
+    )
+    assert entry["data"]["context_projection"] == projection
+
+
+def test_inventory_risk_hostile_order_sku_never_reaches_a_projection(
+    inventory_with_hostile_order: ScenarioResult,
+) -> None:
+    """The prompt-injection probe (posted by the test, never committed to demo data —
+    the Lab journal would print it as a product name): the public order endpoint
+    accepts the hostile sku verbatim and it lands in the immutable event log, yet the
+    inventory detector names catalog stock SKUs only, so the string never enters a
+    signal, a persisted projection (received or shown) or an incident trace."""
+    outcome = inventory_with_hostile_order
+    [posted] = outcome.extra_event_responses
+    assert posted["order_id"] == HOSTILE_ORDER["payload"]["order_id"]
+    order = outcome.events_by_id()[str(posted["event_id"])]
+    assert order["event_type"] == "order.created"
+    assert any(HOSTILE_FRAGMENT in item["sku"] for item in order["payload"]["items"])
+
+    for signal in outcome.signals:
+        assert HOSTILE_FRAGMENT not in json.dumps(signal)
+    projections = [
+        run["context_projection"]
+        for run in outcome.agent_runs
+        if run.get("context_projection") is not None
+    ]
+    assert projections, "the incident run persisted its projection"
+    for projection in projections:
+        assert HOSTILE_FRAGMENT not in json.dumps(projection)
+    for trace in outcome.traces.values():
+        assert HOSTILE_FRAGMENT not in json.dumps(trace)
+    # The detector story is untouched: same entity, same trigger arithmetic.
+    assert outcome.expected_incident()["entity_ids"] == [outcome.expected["entity_id"]]
+    detector_run = triggered_detector_run(outcome)
+    assert detector_run["observed_value"] == outcome.expected["trigger"]["expected_observed"]

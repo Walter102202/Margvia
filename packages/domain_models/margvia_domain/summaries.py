@@ -220,11 +220,44 @@ class ModelCallSummary(DomainModel):
     schema_version: int = 1
 
 
+#: Why the context projection dropped (or neutralised) one item before any LLM
+#: stage saw it: the key is outside the evidence allowlist, a numeric key carried
+#: a non-number, a token key carried free text, or an entity id was replaced by
+#: the ``unrecognized_entity_id`` placeholder.
+ContextDropReason = Literal["unknown_key", "non_numeric", "not_token", "placeholder"]
+
+
+class DroppedContextItem(DomainModel):
+    """One item the projection refused, with the deterministic reason (PRD 15.4)."""
+
+    key: str = Field(max_length=200)
+    reason: ContextDropReason
+
+
+class ContextProjection(DomainModel):
+    """What the signal projection received vs what the LLM stages were shown.
+
+    Persisted on the run summary so the Console can prove "what came in vs what
+    the model saw" from an artifact (PRD 7.10 / 24.10) instead of re-deriving it.
+    ``evidence_in`` is detector evidence, never a prompt or a response (PRD 24.8);
+    every string in it is cut to 200 characters and ``truncated`` says so.
+    """
+
+    evidence_in: dict[str, Any] = Field(default_factory=dict)
+    evidence_out: dict[str, Any] = Field(default_factory=dict)
+    entity_ids_in: list[str] = Field(default_factory=list)
+    entity_ids_out: list[str] = Field(default_factory=list)
+    dropped: list[DroppedContextItem] = Field(default_factory=list)
+    truncated: bool = False
+
+
 class AgentRunSummary(DomainModel):
     """Roll-up of one bounded workflow run (PRD 24.6 bullet list).
 
     ``selected_plan_id`` is ``None`` when the run selected ``NO_ACTION``. A workflow
     run cannot be marked complete until this summary is finalized (PRD 15.5).
+    ``context_projection`` is recorded by LoadContext for signal-triggered runs and
+    stays ``None`` for runs without a signal (and for documents that predate it).
     """
 
     workflow_run_id: str
@@ -252,6 +285,7 @@ class AgentRunSummary(DomainModel):
     retry_count: int = Field(default=0, ge=0)
     selected_plan_id: str | None = None
     trace_id: str | None = None
+    context_projection: ContextProjection | None = None
     schema_version: int = 1
 
 

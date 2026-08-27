@@ -8,6 +8,8 @@
  */
 
 import type {
+  ContextDropReason,
+  ContextProjection,
   DailySalesQuery,
   GoalContract,
   GoalContractDraft,
@@ -635,6 +637,99 @@ export function policyRows(policy: LooseDoc | null): PolicyRow[] {
     }
     return { rule, limit: "—", observed: compactValue(value) };
   });
+}
+
+// --------------------------------------------------------------------------
+// What the model was shown (PRD 15.4 projection, persisted per run — PRD 7.10)
+// --------------------------------------------------------------------------
+
+export const CONTEXT_PROJECTION_SECTION_TITLE = "What the model was shown";
+
+export const CONTEXT_PROJECTION_COLUMNS = {
+  received: "Received",
+  shown: "Shown to Gemini",
+} as const;
+
+export const CONTEXT_PROJECTION_DROPPED_TITLE = "Dropped before the prompt";
+
+/** The one fixed sentence under the window — a fact about the code, not a claim about a run. */
+export const CONTEXT_PROJECTION_PRINCIPLE =
+  "Free text never reaches a prompt through this path — projection is code, not a model.";
+
+/** Placeholder the projection substitutes for an entity id that is not identifier-shaped. */
+export const ENTITY_ID_PLACEHOLDER = "unrecognized_entity_id";
+
+export const CONTEXT_DROP_REASON_LABELS: Record<ContextDropReason, string> = {
+  unknown_key: "Unknown evidence key — dropped",
+  non_numeric: "Numeric field carried a non-number — shown as null",
+  not_token: "Free text where an identifier was expected — refused",
+  placeholder: "Not an identifier — replaced by a placeholder",
+};
+
+export function contextDropReasonLabel(reason: string): string {
+  return (CONTEXT_DROP_REASON_LABELS as Record<string, string>)[reason] ?? reason;
+}
+
+export interface ContextProjectionRow {
+  key: string;
+  received: string;
+  shown: string;
+  /** The projection refused (dropped or neutralised) this received item. */
+  refused: boolean;
+  /** The shown side is the placeholder that replaced a non-identifier entity id. */
+  placeholder: boolean;
+}
+
+/**
+ * One row per received item, evidence first then entity ids, straight from the
+ * persisted projection: which rows were refused comes from its ``dropped`` list,
+ * never from re-running the projection rules in the browser.
+ */
+export function contextProjectionRows(projection: ContextProjection): ContextProjectionRow[] {
+  const droppedKeys = new Set(projection.dropped.map((item) => item.key));
+  const refusedEvidence = (key: string): boolean =>
+    droppedKeys.has(key) || projection.dropped.some((item) => item.key.startsWith(`${key}.`));
+  const rows: ContextProjectionRow[] = Object.entries(projection.evidence_in).map(
+    ([key, value]) => ({
+      key,
+      received: compactValue(value),
+      shown: key in projection.evidence_out ? compactValue(projection.evidence_out[key]) : "—",
+      refused: refusedEvidence(key),
+      placeholder: false,
+    }),
+  );
+  projection.entity_ids_in.forEach((received, index) => {
+    const shown = projection.entity_ids_out[index] ?? "—";
+    const placeholder = shown === ENTITY_ID_PLACEHOLDER;
+    rows.push({
+      key: `entity_ids[${index}]`,
+      received,
+      shown,
+      refused: placeholder || droppedKeys.has(received),
+      placeholder,
+    });
+  });
+  return rows;
+}
+
+/** The persisted projection of an agent-run document, or null for older documents. */
+export function contextProjectionOf(run: LooseDoc): ContextProjection | null {
+  const raw = rec(run, "context_projection");
+  if (!raw) return null;
+  return {
+    evidence_in: rec(raw, "evidence_in") ?? {},
+    evidence_out: rec(raw, "evidence_out") ?? {},
+    entity_ids_in: strList(raw, "entity_ids_in"),
+    entity_ids_out: strList(raw, "entity_ids_out"),
+    dropped: recList(raw, "dropped").flatMap((item) => {
+      const key = str(item, "key");
+      const reason = str(item, "reason");
+      return key !== null && reason !== null
+        ? [{ key, reason: reason as ContextDropReason }]
+        : [];
+    }),
+    truncated: raw.truncated === true,
+  };
 }
 
 // --------------------------------------------------------------------------
