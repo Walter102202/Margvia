@@ -183,6 +183,38 @@ def test_merchant_intervention_gcp_surfaces_are_wired_together():
     assert '"agent_invokes_signal_worker"' in iam
 
 
+def _firestore_composite_indexes() -> set[tuple[str, tuple[str, ...]]]:
+    """(collection, field paths) of every composite index declared in firestore.tf."""
+    text = (REPO_ROOT / "infra/terraform/firestore.tf").read_text(encoding="utf-8")
+    found: set[tuple[str, tuple[str, ...]]] = set()
+    for match in re.finditer(
+        r'collection\s*=\s*"(\w+)"\s*\n\s*fields\s*=\s*\[(.*?)\]\s*\n', text
+    ):
+        fields = tuple(re.findall(r'\["(\w+)",\s*"(?:ASCENDING|DESCENDING)"\]', match.group(2)))
+        found.add((match.group(1), fields))
+    assert found, "infra/terraform/firestore.tf: no composite index parsed"
+    return found
+
+
+def test_goal_summary_query_shapes_have_firestore_indexes():
+    """Firestore needs a composite index for an equality filter combined with a
+    range or order_by on another field. Locally the in-memory store serves any
+    shape, so a missing index is invisible until the GCP deploy 500s on the
+    route (FailedPrecondition). These are the shapes goal_summary_service and the
+    business clock it depends on actually issue."""
+    declared = _firestore_composite_indexes()
+    required = {
+        # goal_summary_service._closing_snapshot: store_id == + as_of <= + order_by as_of
+        ("business_snapshots", ("store_id", "as_of")),
+        # goal_summary_service.build_goal_summary: store_id == + occurred_at range
+        ("events", ("store_id", "occurred_at")),
+        # margvia_domain.business_clock.latest_scenario_run: store_id == + order_by virtual_start
+        ("scenario_runs", ("store_id", "virtual_start")),
+    }
+    missing = required - declared
+    assert not missing, f"composite indexes missing from firestore.tf: {sorted(missing)}"
+
+
 def _web_merchant_status_table() -> dict[str, str]:
     """The causal feed's copy of the incident-status -> merchant-status table."""
     text = (REPO_ROOT / "apps/web/src/lib/causal-feed.ts").read_text(encoding="utf-8")

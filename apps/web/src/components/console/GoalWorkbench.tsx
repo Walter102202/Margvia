@@ -5,13 +5,14 @@
  * /v1/goals/compile -> editable parsed contract fields -> create draft ->
  * explicit confirmation to activate. Also renders the current goal with its
  * status and pause / resume / cancel controls, plus the goal's model-cost
- * roll-up (PRD 24.7). Nothing executes before the merchant confirms
- * activation (PRD 25 goal criteria).
+ * roll-up (PRD 24.7) and, above it, the end-of-horizon summary strip
+ * (PRD 9.6; partial while the horizon is open). Nothing executes before the
+ * merchant confirms activation (PRD 25 goal criteria).
  */
 
 import { useState } from "react";
 
-import { ApiError, api, useCurrentGoal, useGoalCosts } from "@/lib/api";
+import { ApiError, api, useCurrentGoal, useGoalCosts, useGoalSummary } from "@/lib/api";
 import {
   contractFromForm,
   errorLines,
@@ -28,6 +29,7 @@ import type {
 import { isCompileError } from "@/lib/types";
 import ContractEditor from "./ContractEditor";
 import GoalBoundaries from "./GoalBoundaries";
+import GoalSummaryStrip from "./GoalSummaryStrip";
 import { Badge, EmptyState, KeyValueGrid, LoadingState, Panel } from "./primitives";
 
 const BUTTON =
@@ -524,9 +526,11 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
 
 export default function GoalWorkbench() {
   const { data: goal, error, isLoading, mutate } = useCurrentGoal();
+  const summary = useGoalSummary(goal?.goal_id);
 
   return (
     <div className="flex flex-col gap-5 pb-4">
+      {goal && <GoalSummaryStrip summary={summary.data} />}
       {isLoading && !goal ? (
         <LoadingState label="Loading the current goal…" />
       ) : goal ? (

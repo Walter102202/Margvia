@@ -126,6 +126,7 @@ async def aggregate_goal_costs(store: DocumentStore, goal_id: str) -> dict[str, 
     by_day: dict[str, dict[str, Any]] = {}
     by_run: dict[str, dict[str, Any]] = {}
     by_incident: dict[str | None, dict[str, Any]] = {}
+    by_stage: dict[str, dict[str, Any]] = {}
 
     for call in calls:
         _accumulate(total, call)
@@ -135,8 +136,14 @@ async def aggregate_goal_costs(store: DocumentStore, goal_id: str) -> dict[str, 
         _accumulate(by_run.setdefault(run_id, _zero_bucket()), call)
         incident_id = call.get("incident_id")
         _accumulate(by_incident.setdefault(incident_id, _zero_bucket()), call)
+        stage = str(call.get("agent_stage") or "unknown")
+        _accumulate(by_stage.setdefault(stage, _zero_bucket()), call)
 
     day_rows = [{"date": day, **_finalize(bucket)} for day, bucket in sorted(by_day.items())]
+    # PRD 9.6: "model calls by agent stage" — the fourth partition of the same call set.
+    stage_rows = [
+        {"agent_stage": stage, **_finalize(bucket)} for stage, bucket in sorted(by_stage.items())
+    ]
     run_rows = []
     for run_id, bucket in sorted(by_run.items()):
         run = runs_by_id.get(run_id, {})
@@ -162,6 +169,7 @@ async def aggregate_goal_costs(store: DocumentStore, goal_id: str) -> dict[str, 
         "by_day": day_rows,
         "by_run": run_rows,
         "by_incident": incident_rows,
+        "by_stage": stage_rows,
     }
 
 

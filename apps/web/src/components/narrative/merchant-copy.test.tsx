@@ -9,7 +9,7 @@ import DecisionsWorkspace from "../console/DecisionsWorkspace";
 import GoalWorkbench from "../console/GoalWorkbench";
 import { ErrorState } from "../console/primitives";
 import LabHome from "../lab/LabHome";
-import { inventoryStory, operatingSummary } from "@/test/narrative-fixtures";
+import { goalSummary, inventoryStory, operatingSummary } from "@/test/narrative-fixtures";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -132,6 +132,7 @@ vi.mock("@/lib/api", () => ({
     error: undefined,
   }),
   useScenarioRun: () => ({ data: null, error: undefined }),
+  useGoalSummary: () => ({ data: goalSummary, error: undefined }),
 }));
 
 vi.mock("@/lib/lab", () => ({

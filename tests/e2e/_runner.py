@@ -219,6 +219,7 @@ class ScenarioResult:
     traces: dict[str, dict[str, Any]] = field(default_factory=dict)
     dashboard: dict[str, Any] = field(default_factory=dict)
     costs: dict[str, Any] = field(default_factory=dict)
+    summary: dict[str, Any] = field(default_factory=dict)
     decisions: list[dict[str, Any]] = field(default_factory=list)
     operating_summary: dict[str, Any] = field(default_factory=dict)
 
@@ -437,6 +438,12 @@ async def drive_scenario(
         costs = await client.get(f"/v1/goals/{goal_id}/costs")
         assert costs.status_code == 200, costs.text
         result.costs = costs.json()
+        goal_summary = await client.get(f"/v1/goals/{goal_id}/summary")
+        assert goal_summary.status_code == 200, goal_summary.text
+        result.summary = goal_summary.json()
+        # The summary route is the one console read that WRITES (its own
+        # projection doc); the docs snapshot above predates it.
+        result.docs["goal_summaries"] = await platform.store.query("goal_summaries")
         decisions = await client.get("/v1/decisions")
         assert decisions.status_code == 200, decisions.text
         decision_summaries = decisions.json()["decisions"]

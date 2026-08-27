@@ -146,6 +146,16 @@ async def test_by_run_and_by_incident_partition_the_total(client, cost_fixture):
     )
 
 
+async def test_by_stage_partitions_the_total(client, cost_fixture):
+    """PRD 9.6 asks for model calls by agent stage; the bucket is a partition too."""
+    body = (await client.get(f"/v1/goals/{GOAL_ID}/costs")).json()
+    stages = {row["agent_stage"]: row for row in body["by_stage"]}
+    assert set(stages) == {"ActionPlanner"}
+    assert stages["ActionPlanner"]["model_call_count"] == 4
+    assert stages["ActionPlanner"]["unpriced_call_count"] == 1
+    assert Decimal(stages["ActionPlanner"]["estimated_cost_usd"]) == Decimal("0.006")
+
+
 async def test_call_without_usage_counts_but_adds_no_cost(client, cost_fixture):
     body = (await client.get(f"/v1/goals/{GOAL_ID}/costs")).json()
     runs = {row["workflow_run_id"]: row for row in body["by_run"]}

@@ -1,4 +1,4 @@
-"""Merchant goal endpoints (PRD section 21): compile, CRUD/lifecycle, current, costs."""
+"""Merchant goal endpoints (PRD section 21): compile, CRUD/lifecycle, current, costs, summary."""
 
 from typing import Annotated, Any, Literal
 
@@ -15,6 +15,7 @@ from ..domain.goal_service import (
     GoalStateError,
     GoalValidationFailure,
 )
+from ..domain.goal_summary_service import materialize_goal_summary
 
 router = APIRouter(prefix="/v1/goals", tags=["goals"])
 
@@ -132,3 +133,18 @@ async def goal_costs(
     if goal is None:
         raise HTTPException(status_code=404, detail=f"goal {goal_id!r} does not exist")
     return await aggregate_goal_costs(platform.store, goal_id)
+
+
+@router.get("/{goal_id}/summary")
+async def goal_summary(
+    goal_id: str, platform: Annotated[Platform, Depends(get_platform)]
+) -> dict:
+    """End-of-horizon summary (PRD 9.6), computed on demand and persisted.
+
+    ``partial`` is true until business time reaches the horizon end, so the
+    Scenario Lab can show "day k of 7" from the same projection.
+    """
+    summary = await materialize_goal_summary(platform, goal_id)
+    if summary is None:
+        raise HTTPException(status_code=404, detail=f"goal {goal_id!r} does not exist")
+    return summary

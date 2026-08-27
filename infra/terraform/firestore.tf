@@ -125,6 +125,23 @@ locals {
       collection = "scenario_runs"
       fields     = [["scenario_id", "ASCENDING"], ["virtual_start", "DESCENDING"]]
     }
+    # margvia_domain.business_clock.latest_scenario_run: latest run per store
+    # (every business_now() stamp and the goal summary's partial flag).
+    scenario_runs_store_virtual_start = {
+      collection = "scenario_runs"
+      fields     = [["store_id", "ASCENDING"], ["virtual_start", "DESCENDING"]]
+    }
+    # commerce_api goal summary (GET /v1/goals/{id}/summary, PRD 9.6): the
+    # closing snapshot (store_id + as_of <= horizon end, newest first) and the
+    # raw-event count inside the horizon (store_id + occurred_at range).
+    business_snapshots_store_as_of = {
+      collection = "business_snapshots"
+      fields     = [["store_id", "ASCENDING"], ["as_of", "DESCENDING"]]
+    }
+    events_store_occurred = {
+      collection = "events"
+      fields     = [["store_id", "ASCENDING"], ["occurred_at", "ASCENDING"]]
+    }
   }
 }
 

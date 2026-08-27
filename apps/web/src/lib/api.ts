@@ -26,6 +26,7 @@ import type {
   GoalContractDraft,
   GoalAmendment,
   GoalCosts,
+  GoalSummary,
   GuidedGoalCompileRequest,
   GuidedGoalCompileResponse,
   Health,
@@ -171,6 +172,9 @@ export const api = {
     }
   },
   goalCosts: (goalId: string) => get<GoalCosts>(`/v1/goals/${encodeURIComponent(goalId)}/costs`),
+  /** PRD 9.6 end-of-horizon summary; `partial` until business time reaches the horizon end. */
+  goalSummary: (goalId: string) =>
+    get<GoalSummary>(`/v1/goals/${encodeURIComponent(goalId)}/summary`),
 
   // -- Merchant: dashboard, incidents, actions (PRD 21) --------------------
   dashboard: () => get<Dashboard>("/v1/dashboard"),
@@ -496,6 +500,30 @@ export function useGoalCosts(goalId: string | null | undefined): SWRResponse<Goa
     goalId ? `goals/${goalId}/costs` : null,
     () => api.goalCosts(goalId as string),
     live,
+  );
+}
+
+/** Poll cadence for the goal summary: nothing in it changes faster than a
+ *  scenario step, each GET re-projects every artifact of the goal, and once
+ *  the horizon has closed the document is final — stop polling altogether. */
+export const GOAL_SUMMARY_REFRESH_MS = 5000;
+
+export function goalSummaryRefreshInterval(latest: GoalSummary | undefined): number {
+  return latest && !latest.partial ? 0 : GOAL_SUMMARY_REFRESH_MS;
+}
+
+const goalSummaryLive: SWRConfiguration<GoalSummary, ApiError> = {
+  ...narrativeDetailLive,
+  refreshInterval: goalSummaryRefreshInterval,
+};
+
+export function useGoalSummary(
+  goalId: string | null | undefined,
+): SWRResponse<GoalSummary, ApiError> {
+  return useSWR<GoalSummary, ApiError>(
+    goalId ? `goals/${goalId}/summary` : null,
+    () => api.goalSummary(goalId as string),
+    goalSummaryLive,
   );
 }
 

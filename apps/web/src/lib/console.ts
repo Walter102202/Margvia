@@ -11,6 +11,7 @@ import type {
   DailySalesQuery,
   GoalContract,
   GoalContractDraft,
+  GoalSummary,
   IncidentStatus,
   Severity,
   ToolName,
@@ -137,6 +138,58 @@ export function formatInt(value: number | string | null | undefined): string {
 export function formatFloat(value: number | string | null | undefined, digits = 2): string {
   const parsed = toNumber(value);
   return parsed === null ? "—" : parsed.toFixed(digits);
+}
+
+// --------------------------------------------------------------------------
+// Goal summary (PRD section 9.6): a projection over the persisted summary doc
+// --------------------------------------------------------------------------
+
+/** Merchant-facing labels for the goal summary tiles (no "hours saved": not measured). */
+export const GOAL_SUMMARY_LABELS = {
+  title: "Goal summary",
+  partial: "In progress",
+  complete: "Horizon closed",
+  events: "Events observed",
+  signals: "Signals detected",
+  suppressed: "Signals suppressed",
+  plansExecuted: "Plans executed",
+  replans: "Plans revised",
+  rollbacks: "Rolled back",
+  approvals: "Approvals required",
+  reviewRequests: "Review requests opened",
+  revenueVsBaseline: "Revenue vs baseline",
+  marketingSpend: "Marketing spend / budget",
+  stockouts: "Stockouts",
+  modelCalls: "Model calls",
+  llmRuns: "LLM runs vs raw events",
+  perThousandEvents: "per 1,000 events",
+} as const;
+
+/** Signed percent label from a fraction: 0.0961 -> "+9.6%". */
+export function formatSignedPct(value: number | string | null | undefined, digits = 1): string {
+  const parsed = toNumber(value);
+  if (parsed === null) return "—";
+  const sign = parsed > 0 ? "+" : "";
+  return `${sign}${(parsed * 100).toFixed(digits)}%`;
+}
+
+/**
+ * The fixed closing headline: "7 days · N decisions · 0 approvals required ·
+ * X% gross margin · $Y model cost". Every figure is read from the summary
+ * document; a missing value reads as a dash, never as a number.
+ */
+export function goalSummaryHeadline(summary: GoalSummary): string {
+  const span = summary.partial
+    ? `Partial (day ${summary.day_index} of ${summary.total_days})`
+    : `${summary.total_days} ${summary.total_days === 1 ? "day" : "days"}`;
+  const decisions = summary.counts.incidents.total;
+  return [
+    span,
+    `${formatInt(decisions)} ${decisions === 1 ? "decision" : "decisions"}`,
+    `${summary.autonomy.approvals_required} approvals required`,
+    `${formatPct(summary.financials.gross_margin_pct)} gross margin`,
+    `${formatModelCost(summary.model_usage.cost.total.estimated_cost_usd)} model cost`,
+  ].join(" · ");
 }
 
 export function toNumber(value: unknown): number | null {

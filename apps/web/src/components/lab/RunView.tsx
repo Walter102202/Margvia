@@ -7,6 +7,7 @@ import { useCallback } from "react";
 import {
   useCausalFeed,
   useCurrentGoal,
+  useGoalSummary,
   useDecisions,
   useOperatingSummary,
   useScenarioEvents,
@@ -62,6 +63,9 @@ export default function RunView({ runId }: { runId: string }) {
   const decisions = useDecisions();
   const operatingSummary = useOperatingSummary();
   const { data: goal } = useCurrentGoal();
+  // The final goal report only renders once the run has completed; do not
+  // re-project the whole goal every poll for the entire run before that.
+  const goalSummary = useGoalSummary(run?.status === "completed" ? goal?.goal_id : null);
   const storefront = useStorefront();
 
   const onUpdate = useCallback(
@@ -167,6 +171,7 @@ export default function RunView({ runId }: { runId: string }) {
           goalSource={goal?.source_text ?? scenario?.goal_text ?? null}
           productNamesBySku={productNamesBySku}
           operatingSummarySentence={operatingSummary.data?.sentence}
+          goalSummary={goalSummary.data ?? null}
         />
       ) : (
         <p className="rounded-md border border-line bg-paper px-4 py-8 text-center text-sm text-moss">

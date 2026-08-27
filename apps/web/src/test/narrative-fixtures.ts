@@ -1,4 +1,4 @@
-import type { BusinessStory, OperatingSummary } from "@/lib/types";
+import type { BusinessStory, GoalSummary, OperatingSummary } from "@/lib/types";
 
 export const inventoryStory: BusinessStory = {
   story_id: "inc_inventory",
@@ -115,4 +115,104 @@ export const operatingSummary: OperatingSummary = {
   active_story_count: 1,
   generated_at: "2026-08-25T12:00:00+00:00",
   evidence_refs: ["inc_inventory"],
+};
+
+/** A closed seven-day horizon as `GET /v1/goals/{id}/summary` returns it (PRD 9.6). */
+export const goalSummary: GoalSummary = {
+  schema_version: 1,
+  goal_id: "goal_1",
+  store_id: "demo_store",
+  goal_version: 1,
+  goal_status: "active",
+  computed_at: "2026-08-26T00:01:00+00:00",
+  horizon: {
+    start_at: "2026-08-19T00:00:00+00:00",
+    end_at: "2026-08-26T00:00:00+00:00",
+    days: 7,
+  },
+  partial: false,
+  day_index: 7,
+  total_days: 7,
+  counts: {
+    events: { total: 1240, raw: 1228, tool_generated: 12 },
+    detector_runs: {
+      total: 860,
+      material: 5,
+      suppressed: 11,
+      by_decision: {
+        TRIGGERED: 4,
+        UPDATED_EXISTING_INCIDENT: 1,
+        SUPPRESSED: 11,
+        NO_MATERIAL_CHANGE: 844,
+      },
+    },
+    signals: 5,
+    incidents: { total: 5, replans: 1, by_status: { RESOLVED: 5 } },
+    plans: {
+      proposed: 18,
+      executed: 6,
+      maintained: 5,
+      by_status: { EXECUTED: 6, NOT_SELECTED: 10, REJECTED_POLICY: 2 },
+    },
+    verifications: { total: 6, pending: 0, by_outcome: { SUCCESS: 5, HARMFUL: 1 } },
+    rollbacks: { total: 1, by_actor: { verifier: 1 } },
+  },
+  financials: {
+    closing_snapshot_id: "snap_900",
+    closing_as_of: "2026-08-25T23:30:00+00:00",
+    revenue_realized: 5480.5,
+    baseline_forecast: 5000,
+    current_forecast: 5600,
+    revenue_lift: 600,
+    revenue_vs_baseline_pct: 0.0961,
+    gross_margin_pct: 0.342,
+    minimum_gross_margin_pct: 0.3,
+    marketing_spend: 210,
+    maximum_marketing_spend: 300,
+    remaining_budget: 90,
+    stockout: {
+      stocked_out_skus: [],
+      stocked_out_count: 0,
+      at_risk_count: 1,
+      at_risk_skus: [{ sku: "SKU-1", available: 5, safety_stock: 10, days_of_supply: 1.25 }],
+    },
+    inventory_coverage_days_min: 1.25,
+  },
+  autonomy: {
+    approvals_required: 0,
+    review_requests_opened: { total: 0, by_status: {} },
+    human_interventions: {
+      total: 0,
+      manual_actions: 0,
+      incident_records: 0,
+      merchant_instructions: { total: 0, by_status: {} },
+      goal_amendments_confirmed: 0,
+    },
+    actions_by_actor: { agent: 6, verifier: 1 },
+  },
+  model_usage: {
+    agent_run_count: 9,
+    model_call_count: 27,
+    event_count: 1240,
+    llm_runs_per_1000_events: 7.26,
+    cost: {
+      total: {
+        agent_run_count: 9,
+        model_call_count: 27,
+        unpriced_call_count: 0,
+        estimated_cost_usd: "0.0123",
+        tokens: {
+          prompt_tokens: 1,
+          candidate_tokens: 1,
+          cached_content_tokens: 0,
+          tool_use_prompt_tokens: 0,
+          thought_tokens: 0,
+          total_tokens: 2,
+        },
+      },
+      by_stage: [],
+      by_day: [],
+    },
+  },
+  causation_ref: { artifact_type: "goal", artifact_id: "goal_1" },
 };

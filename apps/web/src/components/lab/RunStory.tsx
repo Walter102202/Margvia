@@ -6,8 +6,9 @@ import { useState } from "react";
 import { aggregateBusinessActivity, storyStage } from "@/lib/lab";
 import type { BusinessStage, LabAggregate } from "@/lib/lab";
 import { isStoryInFlight } from "@/lib/narrative";
-import type { BusinessStory, ScenarioRun } from "@/lib/types";
+import type { BusinessStory, GoalSummary, ScenarioRun } from "@/lib/types";
 
+import GoalSummaryStrip from "../console/GoalSummaryStrip";
 import BusinessStoryView from "../narrative/BusinessStoryView";
 import DecisionStatus from "../narrative/DecisionStatus";
 import BusinessActivity from "./BusinessActivity";
@@ -65,6 +66,7 @@ export default function RunStory({
   goalSource,
   productNamesBySku,
   operatingSummarySentence,
+  goalSummary,
 }: {
   run: ScenarioRun;
   aggregate: LabAggregate;
@@ -72,6 +74,8 @@ export default function RunStory({
   goalSource: string | null;
   productNamesBySku: Record<string, string>;
   operatingSummarySentence?: string | null;
+  /** PRD 9.6 projection for the active goal; shown once the run has completed. */
+  goalSummary?: GoalSummary | null;
 }) {
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
   const visibleStories = decisions.slice(0, 3);
@@ -197,6 +201,11 @@ export default function RunStory({
             {operatingSummarySentence ??
               "The scenario is complete. Review the measured decisions above against the active goal."}
           </h2>
+          {goalSummary && (
+            <div className="mt-4">
+              <GoalSummaryStrip summary={goalSummary} />
+            </div>
+          )}
         </section>
       )}
     </div>

@@ -607,6 +607,84 @@ def test_weekly_completes_without_manual_approvals(weekly: ScenarioResult) -> No
     assert weekly.goal["status"] == "active"
 
 
+def test_weekly_goal_summary_matches_expected_final(weekly: ScenarioResult) -> None:
+    """The PRD 9.6 summary the merchant reads carries the scenario's expected.final.
+
+    Same facts as the assertions around it, but as the persisted artifact
+    GET /v1/goals/{id}/summary returns — so the demo claim is what the console shows.
+    """
+    summary = weekly.summary
+    final = weekly.expected["final"]
+    assert summary["goal_id"] == weekly.goal_id
+    assert summary["causation_ref"] == {"artifact_type": "goal", "artifact_id": weekly.goal_id}
+    assert summary["partial"] is False, "the seven-day horizon has closed"
+    assert summary["horizon"]["days"] == 7 == summary["total_days"] == summary["day_index"]
+
+    autonomy = summary["autonomy"]
+    assert autonomy["approvals_required"] == final["manual_approvals"] == 0
+    # Nobody touched the week: no manual rollback, no merchant message, no amendment.
+    assert autonomy["human_interventions"] == {
+        "total": 0,
+        "manual_actions": 0,
+        "incident_records": 0,
+        "merchant_instructions": {"total": 0, "by_status": {}},
+        "goal_amendments_confirmed": 0,
+    }
+    assert set(autonomy["actions_by_actor"]) <= {"agent", "verifier"}
+
+    financials = summary["financials"]
+    assert financials["closing_snapshot_id"] == _weekly_final(weekly)["snapshot_id"]
+    assert financials["gross_margin_pct"] >= final["minimum_gross_margin_pct"] == 0.30
+    assert financials["minimum_gross_margin_pct"] == final["minimum_gross_margin_pct"]
+    assert financials["marketing_spend"] <= final["maximum_marketing_spend"] == 300.0
+    assert financials["maximum_marketing_spend"] == final["maximum_marketing_spend"]
+    assert final["no_stockout"] is True
+    assert financials["stockout"]["stocked_out_count"] == 0
+    assert financials["baseline_forecast"] == pytest.approx(
+        float(weekly.activation_snapshot["projected_weekly_revenue"])
+    )
+
+    counts = summary["counts"]
+    assert counts["incidents"]["replans"] >= weekly.expected["replans_min"]
+    assert counts["rollbacks"]["total"] >= weekly.expected["rollbacks_min"]
+    assert counts["plans"]["executed"] >= weekly.expected["material_changes_min"]
+    # "Maintained" (PRD 9.6) is the verifier's keep decision: one per SUCCESS verification.
+    assert counts["plans"]["maintained"] == counts["verifications"]["by_outcome"].get(
+        "SUCCESS", 0
+    )
+    assert counts["signals"] == len(weekly.signals)
+    assert counts["detector_runs"]["total"] == len(
+        [d for d in weekly.collection("detector_runs") if d.get("goal_id") == weekly.goal_id]
+    )
+
+    usage = summary["model_usage"]
+    # The goal-compile run predates the goal (goal_id None) and is rightly excluded.
+    assert usage["agent_run_count"] == len(
+        [run for run in weekly.agent_runs if run.get("goal_id") == weekly.goal_id]
+    )
+    assert usage["model_call_count"] == weekly.costs["total"]["model_call_count"]
+    assert usage["cost"]["total"] == weekly.costs["total"]
+    assert usage["event_count"] == len(
+        [e for e in weekly.events if e.get("store_id") == STORE_ID and _in_horizon(weekly, e)]
+    )
+    assert usage["llm_runs_per_1000_events"] == pytest.approx(
+        usage["agent_run_count"] / usage["event_count"] * 1000, abs=0.01
+    )
+
+    # The route persisted goal_summaries/{goal_id} with the very payload it returned.
+    docs = [d for d in weekly.collection("goal_summaries") if d.get("goal_id") == weekly.goal_id]
+    assert len(docs) == 1
+    assert {k: v for k, v in docs[0].items() if not k.startswith("_")} == weekly.summary
+
+
+def _in_horizon(weekly: ScenarioResult, event: dict) -> bool:
+    horizon = weekly.goal["horizon"]
+    start = datetime.fromisoformat(horizon["start_at"])
+    end = datetime.fromisoformat(horizon["end_at"])
+    occurred = datetime.fromisoformat(str(event.get("occurred_at")))
+    return start <= occurred <= end
+
+
 def test_weekly_signals_all_expected_types(weekly: ScenarioResult) -> None:
     types = {signal["type"] for signal in weekly.signals}
     assert types >= set(weekly.expected["signals_expected"])

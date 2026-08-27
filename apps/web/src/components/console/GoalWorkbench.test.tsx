@@ -15,6 +15,7 @@ const apiMocks = vi.hoisted(() => ({
   cancelGoal: vi.fn(),
   currentGoal: null as Record<string, unknown> | null,
   goalCosts: null as Record<string, unknown> | null,
+  goalSummary: null as Record<string, unknown> | null,
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -27,6 +28,7 @@ vi.mock("@/lib/api", () => ({
     mutate: vi.fn(),
   }),
   useGoalCosts: () => ({ data: apiMocks.goalCosts }),
+  useGoalSummary: () => ({ data: apiMocks.goalSummary }),
 }));
 
 const provisionalDraft = {

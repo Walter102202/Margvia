@@ -93,6 +93,7 @@ POST /v1/goals/compile            POST /v1/goals
 POST /v1/goals/{id}/activate      POST /v1/goals/{id}/pause
 POST /v1/goals/{id}/resume        POST /v1/goals/{id}/cancel
 GET  /v1/goals/current            GET  /v1/goals/{id}/costs
+GET  /v1/goals/{id}/summary
 GET  /v1/dashboard                GET  /v1/dashboard/sales
 GET  /v1/incidents                GET  /v1/incidents/{id}
 GET  /v1/incidents/{id}/trace     GET  /v1/detector-runs
@@ -141,6 +142,28 @@ When Shopify is enabled the storefront still shows stock but returns `PURCHASES_
 hides purchase controls. Public simulated orders, inventory adjustment/inbound, Scenario Lab
 reset/run/step/continue and sandbox injection return `SHOPIFY_AUTHORITATIVE_MODE`; verified
 Shopify webhooks bypass that public-route guard. None of these paths is a Shopify Admin write.
+
+`GET /v1/goals/{id}/summary` is the PRD 9.6 end-of-horizon summary
+(`goal_summary_service.build_goal_summary`): a deterministic projection over the
+persisted snapshots, detector runs, signals, incidents, plans, actions,
+verifications, intervention requests, agent runs, model calls and events — no
+model call, no invented value (PRD 24.10). Computed on demand, persisted to
+`goal_summaries/{goal_id}` (recomputing replaces) and returned; `partial` is true
+until business time reaches `horizon.end_at` (with `day_index`/`total_days`), and
+the closing snapshot is the last one whose `as_of` is inside the horizon.
+`autonomy.approvals_required` is 0 by construction (PRD 9.1) and is reported
+apart from `autonomy.review_requests_opened`, the real count of intervention
+requests. `autonomy.human_interventions` counts each merchant act once — manual
+rollbacks (the `actions` record and the incident's `human_interventions` twin
+with the same `action_id` are one click), merchant messages
+(`merchant_instructions`) and confirmed `goal_amendments`; `counts.plans.maintained`
+is the number of SUCCESS verifications (the verifier's keep decision, PRD 9.5).
+An unchanged recomputation is not re-written. `GET /v1/goals/{id}/costs`
+additionally partitions the call set `by_stage` (PRD 9.6 "model calls by agent
+stage"). The two query shapes the summary adds (`business_snapshots` store_id +
+as_of, `events` store_id + occurred_at) and the business clock's `scenario_runs`
+store_id + virtual_start have composite indexes in `infra/terraform/firestore.tf`,
+guarded by `tests/test_registry_sync.py`.
 
 `POST /v1/scenarios/{id}/continue` resumes the business clock past a completed
 timeline → run status `extended` (see "The business clock" below).

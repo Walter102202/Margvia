@@ -297,6 +297,108 @@ export interface GoalCosts {
     }
   >;
   by_incident: Array<CostBucket & { incident_id: string | null }>;
+  /** PRD 9.6 "model calls by agent stage": the fourth partition of the same call set. */
+  by_stage: Array<CostBucket & { agent_stage: string }>;
+}
+
+// --------------------------------------------------------------------------
+// Goal summary (PRD section 9.6; goal_summary_service.build_goal_summary)
+// --------------------------------------------------------------------------
+
+export interface GoalSummaryStockout {
+  stocked_out_skus: string[];
+  stocked_out_count: number;
+  at_risk_count: number;
+  at_risk_skus: StockoutRiskSku[];
+}
+
+export interface GoalSummaryFinancials {
+  closing_snapshot_id: string | null;
+  closing_as_of: string | null;
+  revenue_realized: number | null;
+  baseline_forecast: number | null;
+  current_forecast: number | null;
+  revenue_lift: number | null;
+  /** (realized - baseline) / baseline as a fraction; null without a baseline. */
+  revenue_vs_baseline_pct: number | null;
+  gross_margin_pct: number | null;
+  minimum_gross_margin_pct: number | null;
+  marketing_spend: number | null;
+  maximum_marketing_spend: number | null;
+  remaining_budget: number | null;
+  stockout: GoalSummaryStockout | null;
+  inventory_coverage_days_min: number | null;
+}
+
+export interface GoalSummaryCounts {
+  events: { total: number; raw: number; tool_generated: number };
+  detector_runs: {
+    total: number;
+    material: number;
+    suppressed: number;
+    by_decision: Record<string, number>;
+  };
+  signals: number;
+  incidents: { total: number; replans: number; by_status: Record<string, number> };
+  plans: {
+    proposed: number;
+    executed: number;
+    /** PRD 9.6 "maintained": SUCCESS verifications, the verifier's keep decision. */
+    maintained: number;
+    by_status: Record<string, number>;
+  };
+  verifications: { total: number; pending: number; by_outcome: Record<string, number> };
+  rollbacks: { total: number; by_actor: Record<string, number> };
+}
+
+export interface GoalSummaryAutonomy {
+  /** 0 by construction: once active, Margvia never waits for approval to execute (PRD 9.1). */
+  approvals_required: 0;
+  /** Intervention requests opened for the merchant: a real count, not an approval. */
+  review_requests_opened: { total: number; by_status: Record<string, number> };
+  /** Every merchant act on the goal, each counted once (a rollback's action and incident record are one click). */
+  human_interventions: {
+    total: number;
+    manual_actions: number;
+    incident_records: number;
+    merchant_instructions: { total: number; by_status: Record<string, number> };
+    goal_amendments_confirmed: number;
+  };
+  actions_by_actor: Record<string, number>;
+}
+
+export interface GoalSummaryModelUsage {
+  agent_run_count: number;
+  model_call_count: number;
+  event_count: number;
+  /** PRD 27 target metric; null when no event fell inside the horizon. */
+  llm_runs_per_1000_events: number | null;
+  cost: {
+    total: CostBucket & { agent_run_count: number };
+    by_stage: GoalCosts["by_stage"];
+    by_day: GoalCosts["by_day"];
+  };
+}
+
+/** `GET /v1/goals/{id}/summary` (the persisted `goal_summaries/{goal_id}` projection). */
+export interface GoalSummary {
+  schema_version: number;
+  goal_id: string;
+  store_id: string;
+  goal_version: number;
+  goal_status: GoalStatus | null;
+  /** Business-clock instant of the computation (never the real clock mid-simulation). */
+  computed_at: string;
+  horizon: { start_at: string; end_at: string; days: number };
+  /** True while business time has not reached horizon.end_at. */
+  partial: boolean;
+  day_index: number;
+  total_days: number;
+  counts: GoalSummaryCounts;
+  financials: GoalSummaryFinancials;
+  autonomy: GoalSummaryAutonomy;
+  model_usage: GoalSummaryModelUsage;
+  causation_ref: { artifact_type: "goal"; artifact_id: string };
 }
 
 // --------------------------------------------------------------------------
