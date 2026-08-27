@@ -41,6 +41,7 @@ from margvia_platform.security import INTERNAL_HEADER, internal_request_allowed
 from opentelemetry import context as otel_context
 from pydantic import BaseModel, Field
 
+from .channels import ConsoleThreadChannel, MerchantInterventionChannel, TelegramChannel
 from .context import MissingContextError
 from .interventions import (
     InstructionInProgressError,
@@ -84,6 +85,29 @@ class CompileInstructionTask(BaseModel):
     attempt: int = Field(default=0, ge=0)
 
 
+def build_channel(
+    settings: Settings,
+    http_client_factory: Callable[[], httpx.AsyncClient] | None = None,
+) -> MerchantInterventionChannel:
+    """Select the outbound merchant channel adapter from settings.
+
+    Not a platform port: the channel is an agent_runtime concern (it fires on
+    incident state transitions this service owns), so the selection lives
+    here rather than in ``margvia_platform.factory``. With the flag off the
+    Console thread is the merchant's inbox and the run is byte-identical apart
+    from the persisted ``AVAILABLE_IN_THREAD`` delivery.
+    """
+    if not settings.telegram_enabled:
+        return ConsoleThreadChannel()
+    assert settings.telegram_bot_token and settings.telegram_chat_id  # settings validator
+    return TelegramChannel(
+        bot_token=settings.telegram_bot_token,
+        chat_id=settings.telegram_chat_id,
+        console_url=settings.console_url,
+        http_client_factory=http_client_factory,
+    )
+
+
 def _parse_claimed_at(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
@@ -119,7 +143,10 @@ def create_app(
         logger.exception("telemetry setup failed; continuing without it")
 
     model = get_model(settings)
-    engine = BoundedRunEngine(platform, model, http_client_factory=http_client_factory)
+    channel = build_channel(settings, http_client_factory)
+    engine = BoundedRunEngine(
+        platform, model, http_client_factory=http_client_factory, channel=channel
+    )
     verifier = VerificationEngine(platform, engine)
     instruction_processor = InstructionProcessor(platform, engine)
 
@@ -127,6 +154,7 @@ def create_app(
     app.state.platform = platform
     app.state.model = model
     app.state.engine = engine
+    app.state.channel = channel
     app.state.verifier = verifier
     app.state.instruction_processor = instruction_processor
 
@@ -263,10 +291,12 @@ def create_app(
         trigger = TriggerPayload.from_payload(data, default_store_id=settings.store_id)
 
         # Pub/Sub is at-least-once: a redelivery must not re-run the bounded
-        # workflow, because the ToolGateway idempotency key embeds a freshly
-        # minted workflow_run_id and would therefore never match (PRD 26
-        # Reliability). ``messageId`` is absent on the local bus envelope, so
-        # this guard is inert in local mode.
+        # workflow (PRD 26 Reliability). This marker is the CONCURRENCY guard
+        # (a live IN_PROGRESS claim answers 503, never a 2xx); the engine's
+        # trigger-derived workflow_run_id is the second, transport-independent
+        # guard — a completed run with that id is echoed instead of re-run,
+        # which also covers the direct route and the local bus envelope
+        # (which carries no ``messageId``, so the marker is inert there).
         message_id = str(message.get("messageId") or "")
         claim_key = _push_claim_key(message_id, trigger) if message_id else ""
         if claim_key:

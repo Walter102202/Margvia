@@ -491,3 +491,49 @@ async def test_incident_reads_do_not_expose_another_store(client, platform, path
     response = await client.get(path)
 
     assert response.status_code == 404
+
+
+async def test_timeline_shows_each_outbound_notification(client, platform, trace_fixture):
+    """A decision that left the product (Telegram / console thread) is a trace
+    entry of its own, placed where its cause sits: an ACTION_EXECUTED notice
+    after the verification was scheduled (the merchant was told once the
+    action was live), a ROLLED_BACK notice after the verification result
+    that caused the rollback (PRD 22.3: the timeline never inverts cause and
+    effect)."""
+    await platform.store.patch(
+        "incidents",
+        INC,
+        {
+            "notifications": [
+                {
+                    "channel": "telegram",
+                    "status": "SENT",
+                    "external_ref": "4242",
+                    "kind": "ACTION_EXECUTED",
+                    "at": _t(9),
+                },
+                {
+                    "channel": "telegram",
+                    "status": "FAILED",
+                    "external_ref": None,
+                    "kind": "ROLLED_BACK",
+                    "error": "HTTP 502",
+                    "at": _t(12),
+                },
+            ]
+        },
+    )
+    body = (await client.get(f"/v1/incidents/{INC}/trace")).json()
+    stages = [entry["stage"] for entry in body["timeline"]]
+    assert stages.count("notification_sent") == 2
+    executed_at = stages.index("notification_sent")
+    rolled_back_at = len(stages) - 1 - stages[::-1].index("notification_sent")
+    assert stages.index("verification_scheduled") < executed_at < stages.index("verification_result")
+    assert stages.index("verification_result") < rolled_back_at < stages.index("terminal_decision")
+    sent = [entry for entry in body["timeline"] if entry["stage"] == "notification_sent"]
+    assert sent[0]["occurred_at"] == _t(9)
+    assert sent[0]["artifact_type"] == "notification"
+    assert sent[0]["artifact_id"] == "4242"
+    assert sent[0]["data"]["kind"] == "ACTION_EXECUTED"
+    assert sent[1]["data"]["status"] == "FAILED"
+    assert sent[1]["data"]["error"] == "HTTP 502"

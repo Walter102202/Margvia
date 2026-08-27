@@ -95,6 +95,9 @@ class JsonLogFormatter(logging.Formatter):
         return json.dumps(payload, default=str, separators=(",", ":"))
 
 
+_NOISY_HTTP_LOGGERS = ("httpx", "httpcore")
+
+
 def setup_json_logging(service_name: str) -> None:
     """Install a one-line JSON handler on the root logger. Idempotent.
 
@@ -112,3 +115,11 @@ def setup_json_logging(service_name: str) -> None:
     root.addHandler(handler)
     if root.level > logging.INFO:
         root.setLevel(logging.INFO)
+    # HTTP client libraries log every request URL at INFO. Margvia's own
+    # events already record each call, and some upstream URLs embed a
+    # credential in the path (the Telegram Bot API: ``/bot<token>/``), so
+    # those lines are noise at best and a secret leak at worst.
+    for name in _NOISY_HTTP_LOGGERS:
+        client_logger = logging.getLogger(name)
+        if client_logger.level < logging.WARNING:
+            client_logger.setLevel(logging.WARNING)

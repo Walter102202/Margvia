@@ -58,6 +58,11 @@ locals {
     # Full prompt/response capture is forbidden outside local mode
     # (PRD section 24.8; enforced by a settings validator too).
     MARGVIA_FULL_CONTENT_CAPTURE = "false"
+    # Base of the deep links every outbound merchant message ends with
+    # (docs/telegram-channel.md). The Telegram enable flag is deliberately
+    # NOT here: Settings() refuses it without the bot token and chat id,
+    # which only agent_runtime mounts — see that service's env below.
+    MARGVIA_CONSOLE_URL = local.web_url
   }
 }
 
@@ -273,6 +278,42 @@ resource "google_cloud_run_v2_service" "agent_runtime" {
         }
       }
 
+      # Telegram outbound channel (docs/telegram-channel.md): the flag and its
+      # two secrets live ONLY on this service — Settings() fails fast when the
+      # flag is on without the secrets, and the other services never mount
+      # them. Same secret_key_ref pattern as MARGVIA_INTERNAL_TOKEN, mounted
+      # only when telegram_enabled so a default deploy reads no Telegram secret.
+      env {
+        name  = "MARGVIA_TELEGRAM_ENABLED"
+        value = var.telegram_enabled ? "true" : "false"
+      }
+
+      dynamic "env" {
+        for_each = var.telegram_enabled ? { MARGVIA_TELEGRAM_BOT_TOKEN = 0 } : {}
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = data.google_secret_manager_secret.telegram_bot_token[0].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.telegram_enabled ? { MARGVIA_TELEGRAM_CHAT_ID = 0 } : {}
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = data.google_secret_manager_secret.telegram_chat_id[0].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+
       # ADK/google-genai Vertex backend selection (build plan locked contract:
       # MARGVIA_MODEL_BACKEND=vertex -> model string gemini-3.7-flash +
       # GOOGLE_GENAI_USE_VERTEXAI=1 + project/location).
@@ -366,4 +407,18 @@ resource "google_cloud_run_v2_service_iam_member" "web_public" {
 data "google_secret_manager_secret" "internal_token" {
   project   = var.project_id
   secret_id = var.internal_token_secret_id
+}
+
+# Telegram outbound channel (docs/telegram-channel.md): read-only references,
+# count-gated so a default deploy never resolves a secret that does not exist.
+data "google_secret_manager_secret" "telegram_bot_token" {
+  count     = var.telegram_enabled ? 1 : 0
+  project   = var.project_id
+  secret_id = var.telegram_bot_token_secret_id
+}
+
+data "google_secret_manager_secret" "telegram_chat_id" {
+  count     = var.telegram_enabled ? 1 : 0
+  project   = var.project_id
+  secret_id = var.telegram_chat_id_secret_id
 }

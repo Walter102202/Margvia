@@ -119,3 +119,68 @@ test("shows every distinct projection when runs were shown different contexts", 
   assert.equal(container.querySelectorAll("table[aria-label^='Context projection']").length, 2);
   assert.equal(screen.queryByText(/reused unchanged/), null);
 });
+
+// --- Outbound decision notifications (the "Merchant notified" section) ---
+
+const evidence = inventoryStory.technical_evidence as IncidentTrace;
+
+function withNotifications(
+  notifications: NonNullable<IncidentTrace["artifacts"]["incident"]["notifications"]>,
+): IncidentTrace {
+  return {
+    ...evidence,
+    artifacts: {
+      ...evidence.artifacts,
+      incident: { ...evidence.artifacts.incident, notifications },
+    },
+  };
+}
+
+test("renders every outbound notification as a readable row, not raw JSON", () => {
+  render(
+    <TechnicalDetails
+      evidence={withNotifications([
+        {
+          channel: "telegram",
+          status: "SENT",
+          external_ref: "4242",
+          kind: "ACTION_EXECUTED",
+          at: "2026-08-25T10:09:00+00:00",
+        },
+        {
+          channel: "console",
+          status: "AVAILABLE_IN_THREAD",
+          external_ref: null,
+          kind: "ROLLED_BACK",
+          at: "2026-08-25T12:00:00+00:00",
+        },
+        {
+          channel: "TelegramChannel",
+          status: "FAILED",
+          external_ref: null,
+          kind: "ACTION_EXECUTED",
+          at: "2026-08-25T13:00:00+00:00",
+          error: "telegram sendMessage HTTP 401: Unauthorized",
+        },
+      ])}
+    />,
+  );
+
+  assert.ok(screen.getByRole("heading", { name: "Merchant notified" }));
+  const rows = screen.getAllByRole("listitem", { name: /notification/ });
+  assert.equal(rows.length, 3);
+  assert.ok(screen.getByText("ACTION_EXECUTED · telegram · SENT"));
+  assert.ok(screen.getByText("ROLLED_BACK · console · AVAILABLE_IN_THREAD"));
+  assert.ok(
+    screen.getByText(
+      "ACTION_EXECUTED · TelegramChannel · FAILED (telegram sendMessage HTTP 401: Unauthorized)",
+    ),
+  );
+  assert.ok(screen.getByText("4242"));
+});
+
+test("an incident recorded before the channel existed shows the empty fallback", () => {
+  render(<TechnicalDetails evidence={evidence} />);
+  assert.ok(screen.getByRole("heading", { name: "Merchant notified" }));
+  assert.ok(screen.getByText("No decision has left the product yet."));
+});

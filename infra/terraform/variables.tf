@@ -56,6 +56,37 @@ variable "internal_token_secret_id" {
   default     = "margvia-internal-token"
 }
 
+# --- Telegram outbound decision channel (docs/telegram-channel.md) -----------
+
+variable "telegram_enabled" {
+  description = <<-EOT
+    Wire the agent_runtime service to the Telegram Bot API as the outbound
+    merchant channel (MARGVIA_TELEGRAM_ENABLED). Off by default: the Console
+    incident thread stays the merchant's inbox and no Telegram secret is read.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "telegram_bot_token_secret_id" {
+  description = <<-EOT
+    Secret Manager secret id holding the @BotFather bot token
+    (MARGVIA_TELEGRAM_BOT_TOKEN). Created OUT OF BAND like the internal token so
+    its value never enters Terraform state. Only read when telegram_enabled.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "telegram_chat_id_secret_id" {
+  description = <<-EOT
+    Secret Manager secret id holding the merchant chat/group id
+    (MARGVIA_TELEGRAM_CHAT_ID). Only read when telegram_enabled.
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "max_instance_count" {
   description = "Cloud Run max instances per service (min is always 0 per PRD section 26 Cost)."
   type        = number

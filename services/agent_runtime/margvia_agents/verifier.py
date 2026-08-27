@@ -75,6 +75,7 @@ from .context import (
     strip_meta,
 )
 from .graph import SchemaViolationError, StageError, StageInvoker
+from .notices import announce_decision, build_rollback_notice, business_occurred_at
 from .recorder import RunRecorder
 
 if TYPE_CHECKING:
@@ -85,6 +86,7 @@ logger = logging.getLogger(__name__)
 VERIFICATIONS = "verifications"
 GOALS = "goals"
 STORES = "stores"
+ACTIONS = "actions"
 
 #: Demo mapping from sample-based observation windows to schedulable seconds.
 SECONDS_PER_HOUR: Final[float] = 3600.0
@@ -898,6 +900,9 @@ class VerificationEngine:
             rollback_ok, rollback_action_ids = await self._rollback(
                 incident, action_ids, recorder
             )
+            await self._announce_rollback(
+                incident, action_ids, outcome, verification, observed, rollback_ok
+            )
             if rollback_ok:
                 # The "off" switch is thrown: measure whether the metric comes
                 # back once the change is gone (the only counterfactual the
@@ -944,7 +949,10 @@ class VerificationEngine:
         if outcome is VerificationOutcome.POLICY_BREACH:
             # No post-rollback read: the breach is a hard-constraint fact, not
             # a before/after comparison that needs a counterfactual.
-            await self._rollback(incident, action_ids, recorder)
+            rollback_ok, _ = await self._rollback(incident, action_ids, recorder)
+            await self._announce_rollback(
+                incident, action_ids, outcome, verification, observed, rollback_ok
+            )
             if incident is not None:
                 incident.severity = incident.severity.__class__("critical")
                 incident.transition(IncidentStatus.FAILED)
@@ -1053,6 +1061,44 @@ class VerificationEngine:
                     rollback_action_ids.append(str(result["action_id"]))
         logger.info("rollback.completed" if ok else "rollback.failed")
         return ok, rollback_action_ids
+
+    async def _announce_rollback(
+        self,
+        incident: Incident | None,
+        action_ids: list[str],
+        outcome: VerificationOutcome,
+        verification: VerificationRun,
+        observed: float | None,
+        rollback_ok: bool,
+    ) -> None:
+        """Trigger point 2: the verifier's rollback leaves the product (best-effort).
+
+        Runs after the compensating ``rollback_action`` ledger rows exist; the
+        notice projects the verdict and the reverted actions' own ledger rows.
+        """
+        if incident is None:
+            return
+        try:
+            reverted = []
+            for action_id in action_ids:
+                doc = await self._store.get(ACTIONS, action_id)
+                if doc is not None:
+                    reverted.append(doc)
+            notice = build_rollback_notice(
+                incident=incident,
+                reverted_actions=reverted,
+                outcome=outcome.value,
+                metric=verification.primary_metric,
+                observed=observed,
+                baseline=verification.baseline_value,
+                rollback_ok=rollback_ok,
+                console_url=self._settings.console_url,
+                occurred_at=await business_occurred_at(self._platform, incident.store_id),
+            )
+        except Exception:  # pragma: no cover - defensive: never fail the run
+            logger.exception("could not build the ROLLED_BACK notice")
+            return
+        await announce_decision(self._platform, self._run_engine.channel, notice)
 
     async def _patch_incident(
         self, incident: Incident, extra: dict[str, Any] | None = None

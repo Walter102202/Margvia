@@ -309,6 +309,30 @@ class InterventionRequest(DomainModel):
     schema_version: int = 1
 
 
+DecisionNoticeKind = Literal["ACTION_EXECUTED", "ROLLED_BACK", "POLICY_BLOCKED"]
+
+
+class DecisionNotice(DomainModel):
+    """One outbound "a decision left the product" message (design extension).
+
+    Fired by code on incident state transitions — never a tool the model can
+    pick, never an input to a decision (PRD principle 12: the decision is
+    already persisted when the notice is built). ``headline``/``detail`` are a
+    deterministic projection over persisted plan/action/verification
+    documents (PRD 24.10); ``console_url`` is the deep link every message
+    ends with.
+    """
+
+    incident_id: str
+    goal_id: str
+    kind: DecisionNoticeKind
+    headline: str
+    detail: str
+    console_url: str
+    correlation_id: str
+    occurred_at: datetime
+
+
 class InstructionStatusEntry(DomainModel):
     status: MerchantInstructionStatus
     at: datetime

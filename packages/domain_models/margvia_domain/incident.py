@@ -143,6 +143,10 @@ class Incident(DomainModel):
     opened_at: datetime
     resolved_at: datetime | None = None
     merchant_disposition: str | None = None
+    #: Outbound decision notices (design extension, Telegram channel): one
+    #: ``{channel, status, external_ref, kind, at[, error]}`` per attempt, so
+    #: the trace can show that — and whether — a decision left the product.
+    notifications: list[dict[str, Any]] = Field(default_factory=list)
     schema_version: int = 1
 
     def transition(self, to: IncidentStatus | str) -> IncidentStatus:

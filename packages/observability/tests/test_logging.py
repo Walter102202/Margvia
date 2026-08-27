@@ -157,3 +157,13 @@ async def test_log_context_is_isolated_per_asyncio_task():
     assert sorted(line["incident_id"] for line in lines) == ["inc_1", "inc_2"]
     # The parent task context stayed clean.
     assert get_log_context() == {}
+
+
+def test_setup_json_logging_silences_http_client_request_lines():
+    """httpx/httpcore log every request URL at INFO; upstream URLs may embed a
+    credential in the path (Telegram Bot API), so those loggers stay at
+    WARNING and Margvia's own structured events remain the record."""
+    setup_json_logging("agent_runtime")
+    assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
+    assert not logging.getLogger("httpcore").isEnabledFor(logging.INFO)
+    assert logging.getLogger("httpx").isEnabledFor(logging.WARNING)

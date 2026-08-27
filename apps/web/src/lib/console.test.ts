@@ -1,12 +1,43 @@
-import { describe, expect, it } from "vitest";
+import assert from "node:assert/strict";
+
+import { describe, expect, it, test } from "vitest";
 
 import {
+  TRACE_STAGE_META,
   attributionToneClass,
   isPostRollbackRead,
   postRollbackLine,
   rollbackAttribution,
   traceEntrySummary,
 } from "./console";
+import type { TraceEntry } from "./types";
+
+describe("business trace stage registry", () => {
+  test("names the outbound notification stage for the merchant", () => {
+    assert.equal(TRACE_STAGE_META.notification_sent.label, "Merchant notified");
+    assert.ok(TRACE_STAGE_META.notification_sent.blurb.length > 0);
+  });
+
+  test("summarizes a notification from persisted delivery fields only", () => {
+    const entry: TraceEntry = {
+      stage: "notification_sent",
+      occurred_at: "2026-08-19T10:09:00+00:00",
+      artifact_type: "notification",
+      artifact_id: "4242",
+      data: { channel: "telegram", status: "SENT", kind: "ACTION_EXECUTED" },
+      trace_id: null,
+      span_id: null,
+    };
+    assert.equal(traceEntrySummary(entry), "ACTION_EXECUTED · telegram · SENT");
+    assert.equal(
+      traceEntrySummary({
+        ...entry,
+        data: { channel: "telegram", status: "FAILED", kind: "ROLLED_BACK", error: "HTTP 502" },
+      }),
+      "ROLLED_BACK · telegram · FAILED (HTTP 502)",
+    );
+  });
+});
 
 // The post-rollback read (PRD 9.5: the rollback is a natural experiment) is
 // rendered as one line under the verification it belongs to. Numbers come

@@ -187,15 +187,18 @@ async def test_redelivery_of_a_live_in_progress_claim_is_not_acked(
     assert await platform.store.query("agent_runs") == []
 
 
-async def test_envelope_without_message_id_is_never_deduplicated(
+async def test_envelope_without_message_id_is_deduplicated_by_the_engine(
     client: httpx.AsyncClient, platform: Platform
 ) -> None:
-    """Local-mode no-op: the local bus envelope carries no messageId."""
+    """The local bus envelope carries no messageId, so the delivery marker is
+    inert — the trigger-derived workflow_run_id still makes the redelivery a
+    no-op (the same trigger must never execute its tools twice)."""
     envelope = push_envelope(signal_trigger_payload())
     assert "messageId" not in envelope["message"]
-    await client.post("/internal/agent-runs/push", json=envelope, headers=AUTH)
-    await client.post("/internal/agent-runs/push", json=envelope, headers=AUTH)
-    assert len(await platform.store.query("agent_runs")) == 2
+    first = await client.post("/internal/agent-runs/push", json=envelope, headers=AUTH)
+    second = await client.post("/internal/agent-runs/push", json=envelope, headers=AUTH)
+    assert second.json()["workflow_run_id"] == first.json()["workflow_run_id"]
+    assert len(await platform.store.query("agent_runs")) == 1
     assert await platform.store.query("agent_run_deliveries") == []
 
 

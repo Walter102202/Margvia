@@ -72,3 +72,23 @@ def test_replan_preferences_are_scoped_disjoint_and_never_roll_back() -> None:
             preferred_tools=["rollback_action"],
             excluded_tools=[],
         )
+
+
+def test_decision_notice_is_a_closed_typed_dto() -> None:
+    from margvia_domain import DecisionNotice
+
+    notice = DecisionNotice(
+        incident_id="inc_1",
+        goal_id="goal_1",
+        kind="ACTION_EXECUTED",
+        headline="Margvia acted",
+        detail="update_product_price",
+        console_url="http://localhost:3000/console/decisions/inc_1",
+        correlation_id="corr_1",
+        occurred_at="2026-08-19T10:00:00+00:00",
+    )
+    assert notice.kind == "ACTION_EXECUTED"
+    with pytest.raises(ValidationError):
+        DecisionNotice.model_validate({**notice.model_dump(), "kind": "SOMETHING_ELSE"})
+    with pytest.raises(ValidationError):
+        DecisionNotice.model_validate({**notice.model_dump(), "markdown": "**no**"})

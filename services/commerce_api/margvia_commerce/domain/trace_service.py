@@ -59,6 +59,7 @@ STAGE_ORDER: tuple[str, ...] = (
     "tool_executed",
     "event_generated",
     "verification_scheduled",
+    "notification_sent",
     "verification_result",
     "merchant_terminal_decision",
     "terminal_decision",
@@ -850,6 +851,24 @@ def _build_timeline(
             last_verification_at = evaluated_display
             next_decision = verification.get("next_decision") or next_decision
 
+    # Outbound decision notices (design extension, Telegram channel): every
+    # attempt the runtime persisted on the incident, sent or failed. Ranked
+    # by what caused them (see ``_timeline_rank``): an ACTION_EXECUTED notice
+    # after the verification was scheduled, a ROLLED_BACK notice after the
+    # verification result that triggered the rollback.
+    for notification in incident.get("notifications") or []:
+        if not isinstance(notification, dict):
+            continue
+        entries.append(
+            _entry(
+                "notification_sent",
+                notification.get("at"),
+                "notification",
+                notification.get("external_ref"),
+                notification,
+            )
+        )
+
     status = str(incident.get("status", ""))
     if status == "CLOSED_BY_MERCHANT":
         entries.append(
@@ -878,8 +897,27 @@ def _build_timeline(
             )
         )
 
-    entries.sort(key=lambda e: (_STAGE_RANK[e["stage"]], e["occurred_at"]))
+    entries.sort(key=lambda e: (_timeline_rank(e), e["occurred_at"]))
     return entries
+
+
+def _timeline_rank(entry: dict[str, Any]) -> float:
+    """Stage rank, with outbound notices placed after their cause.
+
+    ``notification_sent`` sits after ``verification_scheduled`` in
+    ``STAGE_ORDER`` — right for ``ACTION_EXECUTED`` (the merchant is told
+    once the action is live and its check is booked). A ``ROLLED_BACK``
+    notice is caused by a verification verdict, so it ranks just after
+    ``verification_result`` (and before the terminal decision): the timeline
+    must never say the merchant was told about a rollback before the verdict
+    that triggered it existed (PRD 22.3).
+    """
+    rank = float(_STAGE_RANK[entry["stage"]])
+    if entry["stage"] == "notification_sent":
+        kind = (entry.get("data") or {}).get("kind")
+        if kind != "ACTION_EXECUTED":
+            rank = _STAGE_RANK["verification_result"] + 0.5
+    return rank
 
 
 def _collect_trace_refs(*artifact_lists: list[dict]) -> list[dict[str, Any]]:

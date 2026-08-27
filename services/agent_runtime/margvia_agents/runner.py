@@ -1,7 +1,9 @@
 """Bounded agent workflow run (PRD 9.2, 15.1).
 
 One trigger (signal, daily review, goal activation or verification replan)
-becomes one bounded run: a fresh ``workflow_run_id`` mapped to a native ADK
+becomes one bounded run: a ``workflow_run_id`` derived from the trigger's
+identity (:func:`derive_workflow_run_id`, so a Pub/Sub redelivery maps to the
+SAME run and its Tool Gateway idempotency keys) mapped to a native ADK
 session, an OpenTelemetry trace, and the fixed stage sequence
 
 ``LoadContext -> CommerceDirector -> ActionPlanner -> DeterministicSimulation
@@ -69,6 +71,7 @@ from .agents.schemas import (
     Diagnosis,
     RiskAudit,
 )
+from .channels import ConsoleThreadChannel, MerchantInterventionChannel
 from .context import (
     INCIDENTS,
     MissingContextError,
@@ -83,7 +86,8 @@ from .context import (
 from .graph import SchemaViolationError, StageError, StageInvoker
 from .intervention_verification import resolve_directed_verification
 from .memory import merge_memory_flags, repeated_harmful_flags
-from .recorder import RunRecorder
+from .notices import announce_decision, build_action_notice, business_occurred_at
+from .recorder import AGENT_RUNS, RunRecorder
 from .verifier import horizon_bounded_window, read_metric, window_seconds
 
 logger = logging.getLogger(__name__)
@@ -146,6 +150,58 @@ def _catalog_prices(catalog: list[dict[str, Any]]) -> dict[str, float]:
         if isinstance(sku, str) and isinstance(price, int | float) and not isinstance(price, bool):
             prices[sku] = float(price)
     return prices
+
+
+#: Run statuses that are not a decision: a redelivery re-runs them under the
+#: same id instead of being echoed as a duplicate (see ``BoundedRunEngine.run``).
+UNDECIDED_RUN_STATUSES: frozenset[str] = frozenset({"RUNNING", "FAILED"})
+
+
+def derive_workflow_run_id(
+    trigger: TriggerPayload, *, replan_count: int | None
+) -> str | None:
+    """Deterministic ``workflow_run_id`` for one trigger delivery (PRD 12.4, 26).
+
+    Pub/Sub and Cloud Tasks are at-least-once and the Tool Gateway idempotency
+    key is ``{workflow_run_id}:{plan_id}:step-N`` with ``plan_id`` itself
+    derived from the run id — so the key can only protect a redelivery when
+    the run id is a pure function of WHAT was delivered. The identity is:
+
+    - the trigger type;
+    - its delivery reference — the verification run for a verifier replan
+      (``trigger_type == "verification"``: the replan trigger also carries
+      the incident's signal id, which is the same for every replan of that
+      incident), otherwise the signal, else the root event of a daily review
+      or goal activation, else the correlation id;
+    - the incident and its ``replan_count`` (incremented by the transition
+      to ``REPLANNING`` before the replan is triggered);
+    - the goal version.
+
+    A redelivery of the same trigger reproduces the id; a verifier-driven
+    replan (new verification ref AND replan count) is a new run. Returns
+    ``None`` when the trigger carries no delivery reference at all (the
+    Terraform horizon-check Scheduler job posts a bare
+    ``{trigger_type, store_id}``): nothing identifies one delivery there, so
+    the caller mints a fresh id and nothing is deduplicated. Directed and
+    eval runs pass their own id and never call this.
+    """
+    if trigger.trigger_type == "verification":
+        delivery_ref = trigger.ref_id or trigger.signal_id
+    else:
+        delivery_ref = trigger.signal_id or trigger.ref_id
+    delivery_ref = delivery_ref or trigger.root_trigger_id or trigger.correlation_id
+    if not delivery_ref:
+        return None
+    identity = ":".join(
+        (
+            trigger.trigger_type,
+            delivery_ref,
+            trigger.incident_id or "",
+            str(trigger.goal_version or ""),
+            str(replan_count if replan_count is not None else ""),
+        )
+    )
+    return "run_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
 
 
 @dataclass
@@ -231,8 +287,13 @@ class BoundedRunEngine:
         http_client_factory: Callable[[], httpx.AsyncClient] | None = None,
         session_service: InMemorySessionService | None = None,
         pricing_catalog: PricingCatalog | None = None,
+        channel: MerchantInterventionChannel | None = None,
     ) -> None:
         self._platform = platform
+        #: Outbound merchant channel (design extension): fired by code on
+        #: state transitions, never a tool the model can pick; every send is
+        #: best-effort and happens AFTER the decision is persisted.
+        self.channel: MerchantInterventionChannel = channel or ConsoleThreadChannel()
         self._store = platform.store
         self._clock = platform.clock
         self._settings = platform.settings
@@ -293,13 +354,60 @@ class BoundedRunEngine:
             logger.info("audit.memory_blocked")
         return merge_memory_flags(audit, audit_blocked, flags)
 
+    async def _resolve_run_id(self, trigger: TriggerPayload) -> str | None:
+        """The trigger-derived run id, or ``None`` when nothing identifies the delivery."""
+        replan_count: int | None = None
+        if trigger.incident_id:
+            doc = await self._store.get(INCIDENTS, trigger.incident_id)
+            if doc is not None:
+                replan_count = int(doc.get("replan_count") or 0)
+        return derive_workflow_run_id(trigger, replan_count=replan_count)
+
+    async def _decided_summary(self, workflow_run_id: str) -> dict[str, Any] | None:
+        """The persisted summary of a run with this id that reached a decision.
+
+        ``RUNNING`` (the previous delivery died mid-run) and the generic
+        ``FAILED`` (an unexpected exception — re-raised so the transport
+        redelivers — or a stage/infra error) are NOT decisions: the retry
+        must run again under the same id. Every other status is a recorded
+        outcome and a redelivery is answered with it.
+        """
+        doc = await self._store.get(AGENT_RUNS, workflow_run_id)
+        if doc is None or doc.get("status") in UNDECIDED_RUN_STATUSES:
+            return None
+        if not doc.get("completed_at"):
+            return None
+        summary = {key: value for key, value in doc.items() if not key.startswith("_")}
+        summary["duplicate"] = True
+        return summary
+
     # -------------------------------------------------------------------- run
 
     async def run(
         self, trigger: TriggerPayload, *, workflow_run_id: str | None = None
     ) -> dict[str, Any]:
-        """Execute one bounded workflow run; returns the finalized run summary."""
-        workflow_run_id = workflow_run_id or self.new_run_id()
+        """Execute one bounded workflow run; returns the finalized run summary.
+
+        Without an explicit ``workflow_run_id`` the id is derived from the
+        trigger (:func:`derive_workflow_run_id`) and a delivery whose run
+        already reached a decision is answered with that run's persisted
+        summary (``duplicate: true``) — no stage runs, no tool executes
+        twice. A run still ``RUNNING`` (the previous delivery died mid-run)
+        or ``FAILED`` (unexpected exception, re-raised so the transport
+        redelivers) is retried under the same id, where the Tool Gateway
+        replays applied steps as ``SKIPPED_IDEMPOTENT``. A trigger with no
+        delivery reference (bare scheduler payload) gets a fresh id and is
+        never deduplicated.
+        """
+        if workflow_run_id is None:
+            workflow_run_id = await self._resolve_run_id(trigger)
+            if workflow_run_id is None:
+                workflow_run_id = self.new_run_id()
+            else:
+                decided = await self._decided_summary(workflow_run_id)
+                if decided is not None:
+                    logger.warning("agent_run.duplicate_delivery_suppressed")
+                    return decided
         bind_log_context(
             store_id=trigger.store_id,
             goal_id=trigger.goal_id,
@@ -564,6 +672,7 @@ class BoundedRunEngine:
                 reason_codes=list(policy.reason_codes),
                 evaluated_values=dict(policy.evaluated_values),
                 verification_policy=plan.verification,
+                channel=self.channel,
             )
             return "REJECTED_POLICY"
         if selected is None:
@@ -578,6 +687,7 @@ class BoundedRunEngine:
                 reason="POLICY_BLOCKED",
                 reason_codes=["AUDITOR_REJECTED"],
                 verification_policy=plan.verification,
+                channel=self.channel,
             )
             return "REJECTED_AUDIT"
         incident.transition(IncidentStatus.EXECUTING)
@@ -598,8 +708,11 @@ class BoundedRunEngine:
             return "FAILED_EXECUTION"
         incident.transition(IncidentStatus.MONITORING)
         await self._patch_incident(incident)
-        await self._schedule_verification(selected, ctx, execution, recorder, trigger)
+        verification = await self._schedule_verification(
+            selected, ctx, execution, recorder, trigger
+        )
         recorder.record_stage("ScheduleVerification")
+        await self._announce_action(incident, selected, verification)
         return "SUCCESS"
 
     @staticmethod
@@ -645,7 +758,8 @@ class BoundedRunEngine:
         if incident is not None:
             if incident.status is IncidentStatus.OPEN:
                 incident.transition(IncidentStatus.PLANNING)
-            incident.workflow_run_ids.append(recorder.workflow_run_id)
+            if recorder.workflow_run_id not in incident.workflow_run_ids:
+                incident.workflow_run_ids.append(recorder.workflow_run_id)
             await self._patch_incident(incident)
 
         # CommerceDirector (LLM).
@@ -822,6 +936,7 @@ class BoundedRunEngine:
                         verification_policy=(
                             candidates[0].verification if candidates else None
                         ),
+                        channel=self.channel,
                     )
             return "NO_ACTION"
 
@@ -869,9 +984,13 @@ class BoundedRunEngine:
             "verification.schedule",
             {"workflow_run_id": recorder.workflow_run_id, "plan_id": selected.plan_id},
         ):
-            await self._schedule_verification(selected, ctx, execution, recorder, trigger)
+            verification = await self._schedule_verification(
+                selected, ctx, execution, recorder, trigger
+            )
         recorder.record_stage("ScheduleVerification")
         logger.info("verification.scheduled")
+        if incident is not None:
+            await self._announce_action(incident, selected, verification)
         return "SUCCESS"
 
     # -------------------------------------------------------------- materialize
@@ -1139,8 +1258,12 @@ class BoundedRunEngine:
         execution: dict[str, Any],
         recorder: RunRecorder,
         trigger: TriggerPayload,
-    ) -> None:
-        """Create the verifications doc and enqueue its deferred run (addendum item 6)."""
+    ) -> dict[str, Any]:
+        """Create the verifications doc and enqueue its deferred run (addendum item 6).
+
+        Returns the stored verification document (the ``ACTION_EXECUTED``
+        notice projects its metric and ``business_due_at``).
+        """
         policy = plan.verification
         now = self._clock.now()
         entity_ids = list(ctx.signal.entity_ids) if ctx.signal else []
@@ -1199,31 +1322,28 @@ class BoundedRunEngine:
             trace_id=trace_id,
             span_id=span_id,
         )
-        await self._store.put(
-            VERIFICATIONS,
-            verification_id,
-            {
-                **verification.model_dump(mode="json"),
-                "entity_ids": entity_ids,
-                "action_ids": action_ids,
-                # The verifier reads the metric with the SAME seed as this
-                # baseline, so the Monte-Carlo draws cancel and the outcome
-                # reflects the store's state, not the sampling.
-                "simulation_seed": seed,
-                # DISPLAY stamps (PRD 22.3): the merchant sees the verification
-                # on the business timeline; ``scheduled_for`` and the metric
-                # reads stay on the real clock (deterministic).
-                "business_scheduled_for": business_scheduled_for.isoformat(),
-                # When the verdict is actually due. ``scheduled_for`` records
-                # when the verification was CREATED, so it can never answer the
-                # merchant's question ("when will you know?"); the delay divides
-                # by time_scale on the way to real seconds but advances business
-                # time by exactly ``delay``, so this stamp holds at any speed.
-                "business_due_at": (
-                    business_scheduled_for + timedelta(seconds=delay)
-                ).isoformat(),
-            },
-        )
+        verification_doc = {
+            **verification.model_dump(mode="json"),
+            "entity_ids": entity_ids,
+            "action_ids": action_ids,
+            # The verifier reads the metric with the SAME seed as this
+            # baseline, so the Monte-Carlo draws cancel and the outcome
+            # reflects the store's state, not the sampling.
+            "simulation_seed": seed,
+            # DISPLAY stamps (PRD 22.3): the merchant sees the verification
+            # on the business timeline; ``scheduled_for`` and the metric
+            # reads stay on the real clock (deterministic).
+            "business_scheduled_for": business_scheduled_for.isoformat(),
+            # When the verdict is actually due. ``scheduled_for`` records
+            # when the verification was CREATED, so it can never answer the
+            # merchant's question ("when will you know?"); the delay divides
+            # by time_scale on the way to real seconds but advances business
+            # time by exactly ``delay``, so this stamp holds at any speed.
+            "business_due_at": (
+                business_scheduled_for + timedelta(seconds=delay)
+            ).isoformat(),
+        }
+        await self._store.put(VERIFICATIONS, verification_id, verification_doc)
         await self.enqueue_verification_task(
             verification_id,
             delay_seconds=delay,
@@ -1232,6 +1352,29 @@ class BoundedRunEngine:
             correlation_id=verification.correlation_id,
             root_trigger_id=verification.root_trigger_id,
         )
+        return verification_doc
+
+    async def _announce_action(
+        self, incident: Incident, plan: CandidatePlan, verification: dict[str, Any]
+    ) -> None:
+        """Trigger point 1: the executed plan leaves the product (best-effort).
+
+        Called only after the plan executed, the incident moved to MONITORING
+        and the verification was persisted — the decision is complete before
+        anyone is told about it, and a failed send changes nothing.
+        """
+        try:
+            notice = build_action_notice(
+                incident=incident,
+                steps=[step.model_dump() for step in plan.steps],
+                verification=verification,
+                console_url=self._settings.console_url,
+                occurred_at=await business_occurred_at(self._platform, incident.store_id),
+            )
+        except Exception:  # pragma: no cover - defensive: never fail the run
+            logger.exception("could not build the ACTION_EXECUTED notice")
+            return
+        await announce_decision(self._platform, self.channel, notice)
 
     async def enqueue_verification_task(
         self,

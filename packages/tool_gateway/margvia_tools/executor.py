@@ -28,6 +28,23 @@ Execution pipeline per tool call (PRD section 17):
 Idempotency: the ``actions`` collection is queried by ``idempotency_key``; a
 prior SUCCESS record short-circuits to ``SKIPPED_IDEMPOTENT`` with the stored
 result and no second effect (a prior FAILED attempt does not block a retry).
+The plan-step key is ``{workflow_run_id}:{plan_id}:step-N``. Both halves are
+only as stable as the run id: ``plan_id`` is minted by the agent runtime from
+``workflow_run_id`` (``sha256("{run}:candidate:{index}")``), so the key protects
+a Pub/Sub or Cloud Tasks redelivery ONLY because the runtime derives
+``workflow_run_id`` deterministically from the trigger's identity
+(``margvia_agents.runner.derive_workflow_run_id``: trigger type + delivery
+reference + incident + goal version + incident replan count, where the
+delivery reference is the verification run for a verifier replan and the
+signal / root event / correlation id otherwise). A verifier-driven replan
+therefore differs from the original run in BOTH its reference and its replan
+count, so its steps get fresh keys and execute; a manual or verifier rollback
+is keyed on the ACTION it reverts
+(:func:`margvia_tools.compensation.rollback_idempotency_key`) and is
+independent of any run id. A trigger with no delivery reference at all (a
+bare scheduler payload) gets a fresh run id and is never deduplicated; a run
+that ended ``RUNNING`` or generic ``FAILED`` is retried under the same id, so
+the keys here replay its applied steps as ``SKIPPED_IDEMPOTENT``.
 
 Commerce documents live in ``products`` / ``inventory`` / ``bundles`` /
 ``campaigns`` / ``stores``; the exact document shapes — including the

@@ -50,6 +50,13 @@ changes on the storefront at http://localhost:3000.
 > `scripts/seed.py` does **not** seed the running stack: in local mode it only
 > validates the committed seed files into a throwaway in-memory store.
 
+Optional: set `MARGVIA_TELEGRAM_ENABLED=true` with a bot token and chat id
+([docs/telegram-channel.md](docs/telegram-channel.md)) and every incident decision that
+leaves the product — an action executed on an incident, a rollback, or a block that needs
+your review — also arrives as one plain-text Telegram message ending with a deep link into
+the Console (outbound only; you answer in the Console thread; incident-less daily-review
+runs send nothing).
+
 Optional sanity check of the committed seed data:
 
 ```bash

@@ -491,6 +491,10 @@ export const TRACE_STAGE_META: Record<TraceStage, { label: string; blurb: string
     blurb: "Tool-caused events with causation refs",
   },
   verification_scheduled: { label: "Verification scheduled", blurb: "Deferred metric check enqueued" },
+  notification_sent: {
+    label: "Merchant notified",
+    blurb: "The decision left the product (Telegram or console thread)",
+  },
   verification_result: { label: "Result observed", blurb: "Metric evaluated against baseline" },
   merchant_terminal_decision: {
     label: "Closed by merchant",
@@ -588,6 +592,13 @@ export function traceEntrySummary(entry: TraceEntry): string {
       const metric = str(d, "primary_metric") ?? "metric";
       const prefix = isPostRollbackRead(d) ? "after the rollback: " : "";
       return `${prefix}${metric} · window ${formatWindow(str(d, "window_type"), num(d, "window_value"))}`;
+    }
+    case "notification_sent": {
+      const kind = str(d, "kind") ?? "notification";
+      const channel = str(d, "channel") ?? "—";
+      const status = str(d, "status") ?? "—";
+      const error = str(d, "error");
+      return `${kind} · ${channel} · ${status}${error ? ` (${error})` : ""}`;
     }
     case "verification_result": {
       if (isPostRollbackRead(d)) return postRollbackLine(d);

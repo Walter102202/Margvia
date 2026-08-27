@@ -152,3 +152,31 @@ def test_shopify_enabled_normalizes_domain():
             shopify_webhook_secret="test-secret",
             shopify_location_id="gid://shopify/Location/42",
         )
+
+
+def test_telegram_channel_defaults_are_off():
+    settings = Settings(_env_file=None)
+    assert settings.telegram_enabled is False
+    assert settings.telegram_bot_token is None
+    assert settings.telegram_chat_id is None
+    assert settings.console_url == "http://localhost:3000"
+
+
+def test_telegram_enabled_requires_bot_token_and_chat_id():
+    for missing in ("telegram_bot_token", "telegram_chat_id"):
+        values = {
+            "telegram_enabled": True,
+            "telegram_bot_token": "123:abc",
+            "telegram_chat_id": "-100123",
+        }
+        values[missing] = "  "
+        with pytest.raises(ValidationError, match=missing):
+            Settings(_env_file=None, **values)
+    settings = Settings(
+        _env_file=None,
+        telegram_enabled=True,
+        telegram_bot_token="123:abc",
+        telegram_chat_id="-100123",
+        console_url="https://console.example/",
+    )
+    assert settings.console_url == "https://console.example"

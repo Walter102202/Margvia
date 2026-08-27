@@ -130,6 +130,18 @@ the sync route is a normal `/internal` route. Only paid Shopify orders become
 realized revenue, and Shopify inventory snapshots—not order deltas—own real-store
 `on_hand`.
 
+**Outbound merchant channel** (`margvia_agents.channels`, design extension;
+docs/telegram-channel.md): `ConsoleThreadChannel` (default) or `TelegramChannel`
+(`MARGVIA_TELEGRAM_ENABLED=true`), selected in `agent_runtime` `app.py`. Fired by
+code at exactly three points — `ACTION_EXECUTED` after a successful plan
+execution, `ROLLED_BACK` after the verifier's rollback, `POLICY_BLOCKED` through
+the existing intervention request — never a tool the model can pick, outbound
+only, best-effort; the delivery outcome is persisted (`incidents.notifications`
+/ `intervention_requests.channel_delivery`) and shown as the `notification_sent`
+trace stage. A bounded run's `workflow_run_id` is derived from the trigger
+identity (`margvia_agents.runner.derive_workflow_run_id`), so a redelivery maps
+to the same Tool Gateway idempotency keys.
+
 `GET /v1/storefront` includes business-time `as_of`, `purchases_enabled`, and
 `inventory_by_sku` (`available` plus `in_stock`/`out_of_stock`). Simulated mode credits inbound
 lots whose ETA has arrived without materializing them into `on_hand`; Shopify mode exposes only

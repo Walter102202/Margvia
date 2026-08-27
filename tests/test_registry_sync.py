@@ -186,6 +186,41 @@ def test_intervention_registries_match_domain_and_web_contracts():
     assert set(AMENDABLE_CONSTRAINTS) == set(get_args(ConstraintPath))
 
 
+def test_every_signal_type_has_a_merchant_notice_subject():
+    """The outbound Telegram/console notice names the situation per signal type;
+    a missing entry would fall back to the raw signal type in merchant copy."""
+    from margvia_agents.notices import SIGNAL_SUBJECTS
+
+    assert set(SIGNAL_SUBJECTS) == SIGNAL_TYPES
+
+
+def _terraform_block(text: str, opener: str) -> str:
+    """The HCL block that starts at ``opener`` up to its closing brace at the
+    same indentation (text-level: terraform is not installed in CI)."""
+    start = text.index(opener)
+    line_start = text.rfind("\n", 0, start) + 1
+    indent = text[line_start:start]
+    end = text.index("\n" + indent + "}", start)
+    return text[start:end]
+
+
+def test_telegram_flag_is_wired_only_where_its_secrets_are_mounted():
+    """Settings() fails fast when MARGVIA_TELEGRAM_ENABLED is true without the
+    token and chat id, and all three Cloud Run services build Settings() at
+    boot — so the flag must live ONLY in the agent_runtime service env, next
+    to its two secret_key_ref mounts, never in the env map shared by all."""
+    run = (REPO_ROOT / "infra/terraform/run.tf").read_text(encoding="utf-8")
+    shared = _terraform_block(run, "margvia_gcp_env = {")
+    assert "MARGVIA_TELEGRAM_ENABLED" not in shared
+    assert "MARGVIA_CONSOLE_URL" in shared  # harmless everywhere; the deep-link base
+    agent_runtime = _terraform_block(run, 'resource "google_cloud_run_v2_service" "agent_runtime"')
+    for name in ("MARGVIA_TELEGRAM_ENABLED", "MARGVIA_TELEGRAM_BOT_TOKEN", "MARGVIA_TELEGRAM_CHAT_ID"):
+        assert name in agent_runtime, name
+    for service in ("commerce_api", "signal_worker"):
+        block = _terraform_block(run, f'resource "google_cloud_run_v2_service" "{service}"')
+        assert "TELEGRAM" not in block, service
+
+
 def test_merchant_intervention_gcp_surfaces_are_wired_together():
     tasks = (REPO_ROOT / "infra/terraform/tasks.tf").read_text(encoding="utf-8")
     run = (REPO_ROOT / "infra/terraform/run.tf").read_text(encoding="utf-8")

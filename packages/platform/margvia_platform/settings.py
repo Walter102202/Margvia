@@ -52,6 +52,15 @@ class Settings(BaseSettings):
     shopify_admin_token: str | None = None  # custom-app Admin API token; never commit
     shopify_webhook_secret: str | None = None  # webhook HMAC signing secret
     shopify_location_id: str | None = None  # inventory location GID
+    # ---- Telegram outbound decision channel (design extension; see
+    # docs/telegram-channel.md). Outbound only, fired by code on incident
+    # state transitions; off by default and byte-identical when off. ----
+    telegram_enabled: bool = False
+    telegram_bot_token: str | None = None  # @BotFather token; never commit
+    telegram_chat_id: str | None = None  # merchant chat/group id
+    # Public base URL of the Merchant Console: every outbound message ends
+    # with ``{console_url}/console/decisions/{incident_id}``.
+    console_url: str = "http://localhost:3000"
     # extra="ignore": the .env also carries secrets for other tools (e.g.
     # OPENAI_API_KEY, read by LiteLLM itself) that must not break Settings.
     model_config = SettingsConfigDict(env_prefix="MARGVIA_", env_file=".env", extra="ignore")
@@ -63,6 +72,21 @@ class Settings(BaseSettings):
             raise ValueError(
                 "full_content_capture may only be enabled when mode == 'local' (PRD 24.8)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _telegram_enabled_requires_bot_and_chat(self) -> "Settings":
+        """The enabled channel needs the bot token and the chat id (fail fast)."""
+        self.console_url = self.console_url.strip().rstrip("/")
+        if not self.telegram_enabled:
+            return self
+        missing = [
+            name
+            for name in ("telegram_bot_token", "telegram_chat_id")
+            if not str(getattr(self, name) or "").strip()
+        ]
+        if missing:
+            raise ValueError(f"telegram_enabled requires {', '.join(missing)}")
         return self
 
     @model_validator(mode="after")

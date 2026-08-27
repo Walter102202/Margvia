@@ -628,7 +628,18 @@ export interface Incident extends VersionedDoc {
   opened_at: string;
   resolved_at: string | null;
   merchant_disposition: string | null;
+  /** Outbound decision notices (Telegram / console thread), one per attempt. */
+  notifications?: DecisionNotification[];
   schema_version: number;
+}
+
+export interface DecisionNotification {
+  channel: string | null;
+  status: string;
+  external_ref: string | null;
+  kind: "ACTION_EXECUTED" | "ROLLED_BACK" | "POLICY_BLOCKED";
+  at: string;
+  error?: string;
 }
 
 export interface IncidentList {
@@ -772,6 +783,7 @@ export type TraceStage =
   | "tool_executed"
   | "event_generated"
   | "verification_scheduled"
+  | "notification_sent"
   | "verification_result"
   | "merchant_terminal_decision"
   | "terminal_decision";

@@ -53,6 +53,7 @@ test("tells the complete business story before technical evidence", async () => 
     "Policy checks",
     "Actions",
     "Verification",
+    "Merchant notified",
     "Model usage",
     "Raw events",
     "Cloud Trace",

@@ -325,3 +325,22 @@ resource "google_secret_manager_secret_iam_member" "internal_token_accessors" {
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${each.value}"
 }
+
+# Only agent_runtime sends outbound merchant messages (docs/telegram-channel.md).
+resource "google_secret_manager_secret_iam_member" "telegram_bot_token_accessor" {
+  count = var.telegram_enabled ? 1 : 0
+
+  project   = var.project_id
+  secret_id = data.google_secret_manager_secret.telegram_bot_token[0].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.agent_runtime.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "telegram_chat_id_accessor" {
+  count = var.telegram_enabled ? 1 : 0
+
+  project   = var.project_id
+  secret_id = data.google_secret_manager_secret.telegram_chat_id[0].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.agent_runtime.email}"
+}
