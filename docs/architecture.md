@@ -73,7 +73,7 @@ Topic/queue wiring (identical names in both modes):
 | --- | --- | --- |
 | `commerce-events` topic | commerce_api (every domain mutation) | `signal_worker POST /internal/events/push` |
 | `business-signals` topic | signal_worker (triggered signals, reviews) | `agent_runtime POST /internal/agent-runs/push` |
-| `agent-run-events` topic | agent_runtime | no subscriber in the MVP (logged) |
+| `agent-run-events` topic | reserved — no publisher in the MVP | no subscriber in the MVP (logged) |
 | `verification-tasks` queue | agent_runtime | `agent_runtime POST /internal/verifications/{id}/run` |
 | `merchant-instruction-tasks` queue | commerce_api / signal_worker | agent_runtime compile/dispatch; signal_worker goal reevaluation |
 | `retry-tasks` queue | reserved for controlled retries | — |

@@ -61,7 +61,7 @@ ten codes because the price/discount limit rule splits per change family:
 `packages/detectors/margvia_detectors/registry.py` (PRD section 14 order). Careful:
 `detector.name` ≠ `detector.signal_type`, and two pairs of detectors share a priority.
 An active hard-constraint breach overrides any of these to `HARD_CONSTRAINT_BREACH` (1);
-`GOAL_OFF_TRACK_DAILY_REVIEW` (6) is minted by the daily review, not by a detector.
+`GOAL_OFF_TRACK_DAILY_REVIEW` (6) is reserved for the daily review — no run mints it today (daily-review runs are incident-less).
 
 | Detector (`name`) | Emits (`signal_type`) | Incident priority |
 | --- | --- | --- |

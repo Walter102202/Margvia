@@ -3,7 +3,7 @@
 ## Deviation notice
 
 PRD v2.0 lists production commerce integrations (Shopify, WooCommerce, Meta Ads, and Google
-Ads) as explicit non-goals (`Margvia_PRD_v2.0.md` lines 182 and 2597). This mode is a deliberate,
+Ads) as explicit non-goals (PRD section 6 non-goals and the section 31 risk table). This mode is a deliberate,
 documented hackathon deviation: a narrow connection to one Shopify development store and one
 inventory location. It is entirely behind settings that default off. With the flag off, Shopify
 routes and adapter imports remain absent and the simulated-store path is unchanged.

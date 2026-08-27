@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Margvia is a Python 3.13 `uv` workspace with a Next.js 16 frontend. Reusable domain and infrastructure code lives in `packages/`; deployable FastAPI services live in `services/commerce_api`, `services/signal_worker`, and `services/agent_runtime`. The web application is in `apps/web`. Keep package and service tests beside their owners under `*/tests`; reserve root `tests/` for cross-service integration and end-to-end coverage. Scenario fixtures belong in `scenarios/`, agent cases in `evals/`, deployment code in `infra/`, and design/runbooks in `docs/`. Treat `Margvia_PRD_v2.0.md` as the product authority.
+Margvia is a Python 3.13 `uv` workspace with a Next.js 16 frontend. Reusable domain and infrastructure code lives in `packages/`; deployable FastAPI services live in `services/commerce_api`, `services/signal_worker`, and `services/agent_runtime`. The web application is in `apps/web`. Keep package and service tests beside their owners under `*/tests`; reserve root `tests/` for cross-service integration and end-to-end coverage. Scenario fixtures belong in `scenarios/`, agent cases in `evals/`, deployment code in `infra/`, and design/runbooks in `docs/`. Treat `Margvia_PRD_v3.0.md` as the product authority.
 
 ## Build, Test, and Development Commands
 

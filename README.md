@@ -6,7 +6,7 @@ Margvia is a 24/7 agentic commerce operator for small and medium online stores. 
 
 > "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts."
 
-After the merchant confirms that operating contract, Margvia autonomously monitors raw commerce events, detects material risks and opportunities with seven deterministic detectors, plans with a Google ADK agent graph, simulates and policy-gates every candidate plan, executes the best feasible plan through twelve bounded tools, verifies the outcome after an observation window, and maintains, replans or rolls back — recording a complete causal history from root trigger to terminal outcome, including model calls, tokens and estimated model cost.
+After the merchant confirms that operating contract, Margvia autonomously monitors raw commerce events, detects material risks and opportunities with seven deterministic detectors, plans with a Google ADK agent graph, simulates and policy-gates every candidate plan, executes the best feasible plan through thirteen bounded tools, verifies the outcome after an observation window, and maintains, replans or rolls back — recording a complete causal history from root trigger to terminal outcome, including model calls, tokens and estimated model cost.
 
 The product presents that machinery as a business story: **what happened, why it
 matters for the goal, what Margvia decided, what changed, and whether it worked**.
@@ -99,7 +99,7 @@ uv run ruff check .                    # lint
 pnpm --dir apps/web lint               # web lint
 pnpm --dir apps/web test               # web unit tests (vitest)
 pnpm --dir apps/web build              # web production build
-uv run python evals/runner.py --backend fake   # agent eval suites (38 cases, must be 100% green)
+uv run python evals/runner.py --backend fake   # agent eval suites (51 cases, must be 100% green)
 ```
 
 Evals also accept `--backend vertex` — that is the GCP-connection-day switch (see the runbook).
@@ -120,14 +120,14 @@ margvia/
 │   ├── detectors/       # The seven detectors + materiality gate, cooldown, hysteresis
 │   ├── simulator/       # Deterministic per-tool effect models for candidate plans
 │   ├── policy_engine/   # Hard-constraint gate (nine rules) + risk-adjusted ranking
-│   └── tool_gateway/    # The 12 bounded tools, idempotency, action ledger, compensation
+│   └── tool_gateway/    # The 13 bounded tools, idempotency, action ledger, compensation
 ├── services/
 │   ├── commerce_api/    # :8001 — source of truth, §21 API, Scenario Lab engine, tool routes
 │   ├── signal_worker/   # :8002 — event ingestion, state aggregates, detector pipeline
 │   └── agent_runtime/   # :8003 — Google ADK graph, FakeGeminiLlm/Vertex switch, verifier
 ├── apps/web/            # Next.js app: storefront (/), Merchant Console (/console), Scenario Lab (/lab)
 ├── scenarios/           # seed_store generator + 8 scenario definitions (raw events only)
-├── evals/               # Agent eval suites (4 suites, 38 cases) + runner
+├── evals/               # Agent eval suites (5 suites, 51 cases) + runner
 ├── tests/               # Cross-service integration and scenario E2E tests
 ├── scripts/             # dev_all.py, check.py (the gate battery), new_worktree.py, seed.py
 ├── infra/               # Terraform + Dockerfiles + deploy runbook
@@ -195,7 +195,7 @@ uv run python scripts/new_worktree.py feat/<short-name>    # branch + worktree f
 
 ## Documentation
 
-- [Margvia_PRD_v2.0.md](Margvia_PRD_v2.0.md) — the authoritative spec; navigate it via [docs/prd-index.md](docs/prd-index.md)
+- [Margvia_PRD_v3.0.md](Margvia_PRD_v3.0.md) — the authoritative spec; navigate it via [docs/prd-index.md](docs/prd-index.md)
 - [docs/architecture.md](docs/architecture.md) — topology, event flow, ADK graph, observability layers
 - [docs/reference.md](docs/reference.md) — one-page reference card: tools, policy rules, detectors, HTTP routes, name mappings
 - [docs/gcp-connection.md](docs/gcp-connection.md) — **the** "just connect GCP" runbook

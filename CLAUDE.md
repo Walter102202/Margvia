@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Margvia — an autonomous commerce operator (hackathon project, Google ADK + Gemini via Vertex AI). The authoritative spec is `Margvia_PRD_v2.0.md` at the repo root — resolve any citation via `docs/prd-index.md` (one line per section) instead of reading the whole file. Code, docs and tests cite it as "PRD section N" (older comments also write "PRD §N" or bare "PRD N"). Core invariant: **the LLM proposes; code controls** — forecasts, detectors, policy checks, tool execution, idempotency and rollback are deterministic, and no raw event ever invokes the model.
+Margvia — an autonomous commerce operator (hackathon project, Google ADK + Gemini via Vertex AI). The authoritative spec is `Margvia_PRD_v3.0.md` at the repo root — resolve any citation via `docs/prd-index.md` (one line per section) instead of reading the whole file. Code, docs and tests cite it as "PRD section N" (older comments also write "PRD §N" or bare "PRD N"). Core invariant: **the LLM proposes; code controls** — forecasts, detectors, policy checks, tool execution, idempotency and rollback are deterministic, and no raw event ever invokes the model.
 
 ## Repository workflow — never work on `main`
 

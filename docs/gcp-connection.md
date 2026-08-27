@@ -224,7 +224,7 @@ With `MARGVIA_TELEMETRY=gcp`, all three services export ADK + custom business sp
 | Complete business pipeline (event → detector → signal → incident → ADK run → tools → verification → replan/rollback) | All 8 scenarios end-to-end through the real ADK graph with FakeGeminiLlm |
 | The 7 detectors, materiality gate, cooldown, hysteresis, dedup | Unit + pipeline tests with hand-computed thresholds |
 | Policy gate (9 rules), ranking, NO_ACTION | Unit tests per rule, boundary cases |
-| The 12 tools: idempotency, version conflicts, compensation, rollback, ledger | Unit + service tests |
+| The 13 tools: idempotency, version conflicts, compensation, rollback, ledger | Unit + service tests |
 | Causal traceability (envelope on every artifact, incident trace endpoint) and cost roll-ups | Traceability tests; deterministic fabricated usage exercises the full cost pipeline |
 | GCP adapters (Firestore store, Pub/Sub bus, Cloud Tasks queue) | Unit tests with mocked clients — **no network** |
 | Vertex model selection (`get_model` returns `gemini-3.7-flash`) | Unit tests |
