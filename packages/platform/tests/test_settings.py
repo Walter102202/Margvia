@@ -26,6 +26,7 @@ def test_defaults_are_local_first():
     assert settings.topic_agent_run_events == "agent-run-events"
     assert settings.queue_verification == "verification-tasks"
     assert settings.queue_retry == "retry-tasks"
+    assert settings.queue_merchant_instructions == "merchant-instruction-tasks"
     assert settings.tasks_service_account_email is None
     assert settings.internal_token == "local-dev-token"
     assert settings.full_content_capture is False

@@ -29,6 +29,7 @@ EXPECTED_EDGES: dict[IncidentStatus, set[IncidentStatus]] = {
     },
     IncidentStatus.POLICY_BLOCKED: set(),
     IncidentStatus.NO_ACTION: set(),
+    IncidentStatus.CLOSED_BY_MERCHANT: set(),
     IncidentStatus.EXECUTING: {IncidentStatus.MONITORING},
     IncidentStatus.MONITORING: {
         IncidentStatus.RESOLVED,
@@ -90,6 +91,19 @@ def test_happy_path_resolution():
     for target in ("PLANNING", "EXECUTING", "MONITORING", "RESOLVED"):
         incident.transition(target)
     assert incident.status == IncidentStatus.RESOLVED
+    assert incident.is_terminal
+
+
+def test_terminal_outcome_can_only_be_reopened_or_closed_by_a_merchant() -> None:
+    incident = make_incident(status=IncidentStatus.NO_ACTION)
+    assert incident.is_terminal
+
+    assert incident.transition_merchant(IncidentStatus.PLANNING) is IncidentStatus.PLANNING
+    incident.status = IncidentStatus.POLICY_BLOCKED
+    assert (
+        incident.transition_merchant(IncidentStatus.CLOSED_BY_MERCHANT)
+        is IncidentStatus.CLOSED_BY_MERCHANT
+    )
     assert incident.is_terminal
 
 

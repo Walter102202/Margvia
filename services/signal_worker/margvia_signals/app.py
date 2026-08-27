@@ -40,7 +40,7 @@ from margvia_obs import (
 from margvia_platform import Platform, Settings, build_platform
 from margvia_platform.security import INTERNAL_HEADER, internal_request_allowed
 from opentelemetry import context as otel_context
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from margvia_signals.ingest import handle
 
@@ -51,6 +51,11 @@ logger = logging.getLogger("margvia_signals.app")
 
 class UndecodableEnvelopeError(Exception):
     """A push envelope no retry can ever make decodable (permanent failure)."""
+
+
+class GoalAmendmentReevaluationTask(BaseModel):
+    event_id: str = Field(min_length=1)
+    attempt: int = Field(default=0, ge=0)
 
 
 def decode_push_envelope(envelope: Any) -> tuple[RawEvent, dict[str, str]]:
@@ -153,11 +158,130 @@ def create_app(platform: Platform | None = None) -> FastAPI:
                     "root_trigger_id": event.root_trigger_id,
                 },
             ):
+                if event.event_type == "goal.amended":
+                    # The dedicated Cloud Task owns amendment reevaluation so it can
+                    # reuse the originating terminal incident and resume its instruction.
+                    # The Pub/Sub copy remains an immutable/auditable event only.
+                    return JSONResponse(
+                        status_code=200,
+                        content={"status": "DEFERRED_TO_AMENDMENT_TASK"},
+                    )
                 result = await handle(platform, event)
         finally:
             otel_context.detach(token)
         logger.info("event.ingested")
         return JSONResponse(status_code=200, content=result.as_dict())
+
+    @app.post("/internal/goals/amendments/{amendment_id}/reevaluate")
+    async def reevaluate_goal_amendment(
+        amendment_id: str,
+        body: GoalAmendmentReevaluationTask,
+        request: Request,
+    ) -> JSONResponse:
+        require_internal(request)
+        amendment = await platform.store.get("goal_amendments", amendment_id)
+        if amendment is None or amendment.get("store_id") != settings.store_id:
+            return JSONResponse(status_code=404, content={"error": "amendment not found"})
+        if amendment.get("amendment_event_id") != body.event_id:
+            return JSONResponse(
+                status_code=409, content={"error": "AMENDMENT_EVENT_MISMATCH"}
+            )
+        if amendment.get("status") == "CONFIRMED":
+            return JSONResponse(
+                status_code=200,
+                content={**dict(amendment.get("reevaluation_result") or {}), "duplicate": True},
+            )
+        if amendment.get("status") != "CONFIRMED_PENDING_REEVALUATION":
+            return JSONResponse(
+                status_code=409, content={"error": "AMENDMENT_NOT_PENDING_REEVALUATION"}
+            )
+        event_doc = await platform.store.get("events", body.event_id)
+        if event_doc is None:
+            return JSONResponse(status_code=404, content={"error": "event not found"})
+        event = RawEvent.model_validate(
+            {key: value for key, value in event_doc.items() if not key.startswith("_")}
+        )
+        result = await handle(
+            platform,
+            event,
+            include_incident_id=str(amendment.get("incident_id") or ""),
+        )
+        goal_version = int(amendment.get("proposed_goal_version", 1))
+        incident_id = str(amendment.get("incident_id") or "")
+        incident = await platform.store.get("incidents", incident_id) if incident_id else None
+        if incident is not None:
+            await platform.store.patch(
+                "incidents",
+                incident_id,
+                {"goal_version": goal_version},
+                expected_version=int(incident["_version"]),
+            )
+        resume_instruction_id = amendment.get("resume_instruction_id")
+        if resume_instruction_id:
+            instruction = await platform.store.get(
+                "merchant_instructions", str(resume_instruction_id)
+            )
+            goal = await platform.store.get("goals", str(amendment["goal_id"]))
+            incident = await platform.store.get("incidents", incident_id)
+            if instruction is None or goal is None or incident is None:
+                return JSONResponse(
+                    status_code=409,
+                    content={"error": "AMENDMENT_RESUME_CONTEXT_MISSING"},
+                )
+            if instruction is not None and goal is not None and incident is not None:
+                if (
+                    instruction.get("status") == "VALIDATED"
+                    and int(instruction.get("compiled_goal_version") or 0) == goal_version
+                ):
+                    new_version = int(instruction["_version"])
+                else:
+                    history = list(instruction.get("status_history") or [])
+                    history.append(
+                        {
+                            "status": "VALIDATED",
+                            "at": platform.clock.now().isoformat(),
+                            "code": "REQUEUED_AFTER_AMENDMENT",
+                            "artifact_ref": {
+                                "artifact_type": "goal_amendment",
+                                "artifact_id": amendment_id,
+                            },
+                        }
+                    )
+                    new_version = await platform.store.patch(
+                        "merchant_instructions",
+                        str(resume_instruction_id),
+                        {
+                            "status": "VALIDATED",
+                            "compiled_goal_version": goal_version,
+                            "expected_goal_store_version": int(goal["_version"]),
+                            "expected_incident_version": int(incident["_version"]),
+                            "status_history": history,
+                        },
+                        expected_version=int(instruction["_version"]),
+                    )
+                await platform.tasks.enqueue(
+                    settings.queue_merchant_instructions,
+                    settings.agent_runtime_url.rstrip("/")
+                    + f"/internal/merchant-instructions/{resume_instruction_id}/dispatch",
+                    {"expected_instruction_version": new_version, "attempt": body.attempt + 1},
+                    0,
+                    {"X-Margvia-Internal": settings.internal_token},
+                )
+        result_doc = result.as_dict()
+        latest_amendment = await platform.store.get("goal_amendments", amendment_id)
+        if latest_amendment is None:
+            return JSONResponse(status_code=404, content={"error": "amendment not found"})
+        await platform.store.patch(
+            "goal_amendments",
+            amendment_id,
+            {
+                "status": "CONFIRMED",
+                "reevaluation_result": result_doc,
+                "reevaluated_at": platform.clock.now().isoformat(),
+            },
+            expected_version=int(latest_amendment["_version"]),
+        )
+        return JSONResponse(status_code=200, content=result_doc)
 
     @app.get("/healthz")
     @app.post("/healthz")

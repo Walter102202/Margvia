@@ -33,6 +33,10 @@ MODEL_CALLS = "model_calls"
 PLANS = "plans"
 ACTIONS = "actions"
 VERIFICATIONS = "verifications"
+INTERVENTION_REQUESTS = "intervention_requests"
+MERCHANT_INSTRUCTIONS = "merchant_instructions"
+GOAL_AMENDMENTS = "goal_amendments"
+GOAL_REVISIONS = "goal_revisions"
 
 #: PRD 22.3 stage sequence (agent_run inserted per build plan Task 3.1 scope).
 STAGE_ORDER: tuple[str, ...] = (
@@ -41,6 +45,12 @@ STAGE_ORDER: tuple[str, ...] = (
     "detector_run",
     "signal",
     "incident_opened",
+    "intervention_requested",
+    "merchant_instruction",
+    "directive_compiled",
+    "goal_amendment_proposed",
+    "goal_amendment_confirmed",
+    "goal_reevaluated",
     "agent_run",
     "plans_generated",
     "plan_simulated",
@@ -50,6 +60,7 @@ STAGE_ORDER: tuple[str, ...] = (
     "event_generated",
     "verification_scheduled",
     "verification_result",
+    "merchant_terminal_decision",
     "terminal_decision",
 )
 
@@ -57,7 +68,14 @@ _STAGE_RANK = {stage: rank for rank, stage in enumerate(STAGE_ORDER)}
 
 #: Incident statuses that make the timeline show a terminal-decision entry.
 TERMINAL_STATUSES = frozenset(
-    {"RESOLVED", "ROLLED_BACK", "FAILED", "POLICY_BLOCKED", "NO_ACTION"}
+    {
+        "RESOLVED",
+        "ROLLED_BACK",
+        "FAILED",
+        "POLICY_BLOCKED",
+        "NO_ACTION",
+        "CLOSED_BY_MERCHANT",
+    }
 )
 
 
@@ -124,6 +142,10 @@ _DOCUMENT_ID_FIELDS = (
     "plan_id",
     "action_id",
     "verification_run_id",
+    "intervention_request_id",
+    "merchant_instruction_id",
+    "goal_amendment_id",
+    "goal_revision_id",
 )
 
 
@@ -216,6 +238,20 @@ async def assemble_incident_trace(
         verifications = await store.query(
             VERIFICATIONS, [("incident_id", "==", incident_id)]
         )
+        intervention_requests = await store.query(
+            INTERVENTION_REQUESTS, [("incident_id", "==", incident_id)]
+        )
+        merchant_instructions = await store.query(
+            MERCHANT_INSTRUCTIONS, [("incident_id", "==", incident_id)]
+        )
+        goal_amendments = await store.query(
+            GOAL_AMENDMENTS, [("incident_id", "==", incident_id)]
+        )
+        goal_revisions = (
+            await store.query(GOAL_REVISIONS, [("goal_id", "==", incident.get("goal_id"))])
+            if incident.get("goal_id")
+            else []
+        )
 
         owned_store_ids = {str(incident.get("store_id") or "")}
         signals = _documents_for_stores(signals, owned_store_ids)
@@ -227,6 +263,14 @@ async def assemble_incident_trace(
         actions = _documents_for_stores(actions, owned_store_ids)
         generated_events = _documents_for_stores(generated_events, owned_store_ids)
         verifications = _documents_for_stores(verifications, owned_store_ids)
+        intervention_requests = _documents_for_stores(
+            intervention_requests, owned_store_ids
+        )
+        merchant_instructions = _documents_for_stores(
+            merchant_instructions, owned_store_ids
+        )
+        goal_amendments = _documents_for_stores(goal_amendments, owned_store_ids)
+        goal_revisions = _documents_for_stores(goal_revisions, owned_store_ids)
 
         timeline = _build_timeline(
             incident=incident,
@@ -239,6 +283,9 @@ async def assemble_incident_trace(
             actions=actions,
             generated_events=generated_events,
             verifications=verifications,
+            intervention_requests=intervention_requests,
+            merchant_instructions=merchant_instructions,
+            goal_amendments=goal_amendments,
         )
 
         trace_refs = _collect_trace_refs(
@@ -267,6 +314,12 @@ async def assemble_incident_trace(
                 "actions": actions,
                 "generated_events": generated_events,
                 "verifications": verifications,
+                "intervention_requests": intervention_requests,
+                "merchant_instructions": merchant_instructions,
+                "goal_amendments": goal_amendments,
+                "goal_revisions": sorted(
+                    goal_revisions, key=lambda item: int(item.get("version", 0))
+                ),
             },
             "trace_refs": trace_refs,
         }
@@ -301,6 +354,10 @@ async def assemble_incident_traces(
         plans,
         actions,
         verifications,
+        intervention_requests,
+        merchant_instructions,
+        goal_amendments,
+        goal_revisions,
     ) = await asyncio.gather(
         _query_by_values(store, SIGNALS, "incident_id", incident_ids),
         _query_by_values(store, SIGNALS, "signal_id", signal_ids),
@@ -309,6 +366,15 @@ async def assemble_incident_traces(
         _query_by_values(store, PLANS, "incident_id", incident_ids),
         _query_by_values(store, ACTIONS, "incident_id", incident_ids),
         _query_by_values(store, VERIFICATIONS, "incident_id", incident_ids),
+        _query_by_values(store, INTERVENTION_REQUESTS, "incident_id", incident_ids),
+        _query_by_values(store, MERCHANT_INSTRUCTIONS, "incident_id", incident_ids),
+        _query_by_values(store, GOAL_AMENDMENTS, "incident_id", incident_ids),
+        _query_by_values(
+            store,
+            GOAL_REVISIONS,
+            "goal_id",
+            [str(item["goal_id"]) for item in incidents if item.get("goal_id")],
+        ),
     )
     signals = _deduplicate_documents(
         _documents_for_stores(incident_signals + referenced_signals, owned_store_ids)
@@ -318,6 +384,14 @@ async def assemble_incident_traces(
     plans = _documents_for_stores(plans, owned_store_ids)
     actions = _documents_for_stores(actions, owned_store_ids)
     verifications = _documents_for_stores(verifications, owned_store_ids)
+    intervention_requests = _documents_for_stores(
+        intervention_requests, owned_store_ids
+    )
+    merchant_instructions = _documents_for_stores(
+        merchant_instructions, owned_store_ids
+    )
+    goal_amendments = _documents_for_stores(goal_amendments, owned_store_ids)
+    goal_revisions = _documents_for_stores(goal_revisions, owned_store_ids)
     signals_by_incident = _group_by(signals, "incident_id")
     signals_by_id = {
         str(signal["signal_id"]): signal for signal in signals if signal.get("signal_id")
@@ -377,6 +451,10 @@ async def assemble_incident_traces(
     plans_by_incident = _group_by(plans, "incident_id")
     actions_by_incident = _group_by(actions, "incident_id")
     verifications_by_incident = _group_by(verifications, "incident_id")
+    requests_by_incident = _group_by(intervention_requests, "incident_id")
+    instructions_by_incident = _group_by(merchant_instructions, "incident_id")
+    amendments_by_incident = _group_by(goal_amendments, "incident_id")
+    revisions_by_goal = _group_by(goal_revisions, "goal_id")
 
     traces: dict[str, dict[str, Any]] = {}
     for incident in incidents:
@@ -450,6 +528,9 @@ async def assemble_incident_traces(
             actions=trace_actions,
             generated_events=trace_generated_events,
             verifications=trace_verifications,
+            intervention_requests=requests_by_incident.get(incident_id, []),
+            merchant_instructions=instructions_by_incident.get(incident_id, []),
+            goal_amendments=amendments_by_incident.get(incident_id, []),
         )
         trace_refs = _collect_trace_refs(
             input_events + trace_generated_events,
@@ -476,6 +557,13 @@ async def assemble_incident_traces(
                 "actions": trace_actions,
                 "generated_events": trace_generated_events,
                 "verifications": trace_verifications,
+                "intervention_requests": requests_by_incident.get(incident_id, []),
+                "merchant_instructions": instructions_by_incident.get(incident_id, []),
+                "goal_amendments": amendments_by_incident.get(incident_id, []),
+                "goal_revisions": sorted(
+                    revisions_by_goal.get(str(incident.get("goal_id") or ""), []),
+                    key=lambda item: int(item.get("version", 0)),
+                ),
             },
             "trace_refs": trace_refs,
         }
@@ -494,8 +582,14 @@ def _build_timeline(
     actions: list[dict],
     generated_events: list[dict],
     verifications: list[dict],
+    intervention_requests: list[dict] | None = None,
+    merchant_instructions: list[dict] | None = None,
+    goal_amendments: list[dict] | None = None,
 ) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
+    intervention_requests = intervention_requests or []
+    merchant_instructions = merchant_instructions or []
+    goal_amendments = goal_amendments or []
 
     for event in input_events:
         trace = event.get("trace_context") or {}
@@ -547,6 +641,80 @@ def _build_timeline(
             incident,
         )
     )
+
+    for request in intervention_requests:
+        entries.append(
+            _entry(
+                "intervention_requested",
+                request.get("created_at") or request.get("_updated_at"),
+                "intervention_request",
+                request.get("intervention_request_id"),
+                request,
+            )
+        )
+
+    for instruction in merchant_instructions:
+        entries.append(
+            _entry(
+                "merchant_instruction",
+                instruction.get("created_at") or instruction.get("_updated_at"),
+                "merchant_instruction",
+                instruction.get("merchant_instruction_id"),
+                instruction,
+            )
+        )
+        if instruction.get("compiled_at"):
+            entries.append(
+                _entry(
+                    "directive_compiled",
+                    instruction.get("compiled_at"),
+                    "merchant_instruction",
+                    instruction.get("merchant_instruction_id"),
+                    {
+                        "status": instruction.get("status"),
+                        "directive": instruction.get("directive"),
+                        "compiled_goal_version": instruction.get(
+                            "compiled_goal_version"
+                        ),
+                    },
+                )
+            )
+
+    for amendment in goal_amendments:
+        entries.append(
+            _entry(
+                "goal_amendment_proposed",
+                amendment.get("created_at") or amendment.get("_updated_at"),
+                "goal_amendment",
+                amendment.get("goal_amendment_id"),
+                amendment,
+            )
+        )
+        if amendment.get("confirmed_at"):
+            entries.append(
+                _entry(
+                    "goal_amendment_confirmed",
+                    amendment.get("confirmed_at"),
+                    "goal_amendment",
+                    amendment.get("goal_amendment_id"),
+                    {
+                        "from_version": amendment.get("base_goal_version"),
+                        "to_version": amendment.get("proposed_goal_version"),
+                        "effect": amendment.get("effect"),
+                        "change": amendment.get("change"),
+                    },
+                )
+            )
+        if amendment.get("reevaluated_at"):
+            entries.append(
+                _entry(
+                    "goal_reevaluated",
+                    amendment.get("reevaluated_at"),
+                    "goal_amendment",
+                    amendment.get("goal_amendment_id"),
+                    amendment.get("reevaluation_result") or {},
+                )
+            )
 
     calls_by_run: dict[str, list[dict]] = {}
     for call in model_calls:
@@ -654,6 +822,19 @@ def _build_timeline(
             next_decision = verification.get("next_decision") or next_decision
 
     status = str(incident.get("status", ""))
+    if status == "CLOSED_BY_MERCHANT":
+        entries.append(
+            _entry(
+                "merchant_terminal_decision",
+                incident.get("_updated_at"),
+                "incident",
+                incident.get("incident_id"),
+                {
+                    "status": status,
+                    "merchant_disposition": incident.get("merchant_disposition"),
+                },
+            )
+        )
     if status in TERMINAL_STATUSES or next_decision:
         entries.append(
             _entry(

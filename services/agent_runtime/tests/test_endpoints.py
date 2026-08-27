@@ -30,6 +30,14 @@ async def test_internal_routes_reject_missing_token(client: httpx.AsyncClient) -
         ("/internal/agent-runs/push", push_envelope(signal_trigger_payload())),
         ("/internal/compile", {"source_text": "Maximize revenue this week", "store_id": "s"}),
         ("/internal/verifications/ver_x/run", {}),
+        (
+            "/internal/merchant-instructions/minst_x/compile",
+            {"expected_instruction_version": 1, "attempt": 0},
+        ),
+        (
+            "/internal/merchant-instructions/minst_x/dispatch",
+            {"expected_instruction_version": 1, "attempt": 0},
+        ),
     ):
         response = await client.post(path, json=body)
         assert response.status_code == 401, path

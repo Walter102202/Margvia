@@ -465,6 +465,7 @@ async def test_failed_actions_do_not_offer_storefront_proof(platform):
         ("POLICY_BLOCKED", "Blocked — needs your review"),
         ("NO_ACTION", "Reviewed — no action worth taking"),
         ("FAILED", "Attempt failed — needs you"),
+        ("CLOSED_BY_MERCHANT", "Closed by you"),
     ],
 )
 def test_merchant_status_hides_internal_lifecycle(internal: str, visible: str):

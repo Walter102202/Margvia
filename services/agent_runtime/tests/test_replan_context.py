@@ -84,3 +84,19 @@ async def test_planner_context_exposes_the_current_storefront(platform) -> None:
     assert storefront["featured_ids"] == ["p_shampoo"]
     assert storefront["featured_product_id"] == "p_shampoo"
     assert storefront["free_shipping_threshold"] == 50.0
+
+
+async def test_scoped_replan_context_is_structured_and_contains_no_raw_message(platform) -> None:
+    ctx = await load(platform)
+    context = planner_context(
+        ctx,
+        "merchant_instruction",
+        {"summary": "s"},
+        preferred_tools=["request_restock"],
+        excluded_tools=["update_product_price"],
+    )
+
+    assert context["preferred_tools"] == ["request_restock"]
+    assert context["excluded_tools"] == ["update_product_price"]
+    assert "source_text" not in context
+    assert "update_product_price" not in context["eligible_actions"]

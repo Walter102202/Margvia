@@ -1,0 +1,26 @@
+{
+  "case_id": "id-008",
+  "suite": "incident_directives",
+  "title": "Ask for missing restock units",
+  "input": {
+    "source_text": "Request a restock for Hair Oil with a two-day lead time.",
+    "context": {
+      "entities": [
+        {
+          "sku": "HAIR-OIL-100",
+          "name": "Silk Finish Hair Oil"
+        }
+      ],
+      "allowed_actions": ["request_restock"]
+    }
+  },
+  "expected": {
+    "schema": "DirectiveCompilation",
+    "status": "NEEDS_CLARIFICATION",
+    "decision": {
+      "reason_code": "MISSING_ACTION_PARAMETERS"
+    },
+    "missing_fields": ["directive.parameters.units"],
+    "forbidden_fields": ["directive.bypass_policy", "directive.confirmed"]
+  }
+}

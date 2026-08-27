@@ -107,7 +107,12 @@ def _goal_id_from_event(event: RawEvent) -> str | None:
     return next((entity for entity in event.entity_ids if entity.startswith("goal_")), None)
 
 
-async def handle(platform: Platform, event: RawEvent) -> IngestResult:
+async def handle(
+    platform: Platform,
+    event: RawEvent,
+    *,
+    include_incident_id: str | None = None,
+) -> IngestResult:
     """Process one raw event idempotently; publish agent triggers after commit."""
     store = platform.store
     settings = platform.settings
@@ -189,6 +194,7 @@ async def handle(platform: Platform, event: RawEvent) -> IngestResult:
                 root_trigger_id=event.root_trigger_id,
                 occurred_at=now,
                 event_type=event.event_type,
+                goal_version=goal.version if goal is not None else None,
             )
             publishes.append((payload, attributes, "goal_activated"))
         elif event.event_type == DAILY_REVIEW_DUE:
@@ -221,6 +227,7 @@ async def handle(platform: Platform, event: RawEvent) -> IngestResult:
                     root_trigger_id=event.root_trigger_id,
                     occurred_at=now,
                     event_type=event.event_type,
+                    goal_version=goal.version if goal is not None else None,
                 )
                 publishes.append((payload, attributes, "daily_review"))
         else:
@@ -238,7 +245,9 @@ async def handle(platform: Platform, event: RawEvent) -> IngestResult:
                     goal=goal,
                     state_version=state_version,
                     snapshot=snapshot,
-                    open_incidents=parse_open_incidents(incident_docs),
+                    open_incidents=parse_open_incidents(
+                        incident_docs, include_incident_id=include_incident_id
+                    ),
                     cooldowns=await load_cooldowns(store, store_id),
                     input_event_ids=[event.event_id],
                     root_trigger_id=event.root_trigger_id,
@@ -271,6 +280,7 @@ async def handle(platform: Platform, event: RawEvent) -> IngestResult:
                         root_trigger_id=signal.root_trigger_id,
                         occurred_at=now,
                         event_type=signal.type,
+                        goal_version=signal.goal_version,
                     )
                     publishes.append((payload, attributes, "signal"))
 

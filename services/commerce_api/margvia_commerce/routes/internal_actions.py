@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from margvia_domain.plan import CandidatePlan
+from margvia_platform.ports import Platform
 from margvia_tools.executor import (
     PlanExecutionContext,
     ToolCallRequest,
@@ -18,7 +19,7 @@ from margvia_tools.executor import (
 )
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ..deps import get_gateway
+from ..deps import get_gateway, get_platform
 from ..security import require_internal
 
 router = APIRouter(
@@ -46,6 +47,7 @@ class ToolCallRequestIn(BaseModel):
     root_trigger_id: str
     idempotency_key: str
     expected_resource_version: int | None = None
+    goal_version: int = Field(default=1, ge=1)
 
 
 class PlanContextIn(BaseModel):
@@ -54,6 +56,7 @@ class PlanContextIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     goal_id: str
+    goal_version: int = Field(default=1, ge=1)
     workflow_run_id: str
     correlation_id: str
     root_trigger_id: str
@@ -108,7 +111,28 @@ async def internal_execute_tool(
 
 
 @router.post("/plans/execute")
-async def internal_execute_plan(body: PlanExecuteIn, gateway: Gateway) -> dict:
+async def internal_execute_plan(
+    body: PlanExecuteIn,
+    gateway: Gateway,
+    platform: Annotated[Platform, Depends(get_platform)],
+) -> dict:
+    goal = await platform.store.get("goals", body.context.goal_id)
+    if goal is None or goal.get("store_id") != platform.settings.store_id:
+        raise HTTPException(status_code=404, detail={"code": "GOAL_NOT_FOUND"})
+    current_goal_version = int(goal.get("version", 1))
+    plan_goal_version = int(body.plan.get("goal_version", body.context.goal_version))
+    if (
+        body.context.goal_version != current_goal_version
+        or plan_goal_version != current_goal_version
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "STALE_GOAL_VERSION",
+                "planned_goal_version": body.context.goal_version,
+                "current_goal_version": current_goal_version,
+            },
+        )
     try:
         plan = CandidatePlan.model_validate(body.plan)
     except ValidationError as exc:

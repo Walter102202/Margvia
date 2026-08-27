@@ -96,6 +96,9 @@ GET  /v1/goals/current            GET  /v1/goals/{id}/costs
 GET  /v1/dashboard                GET  /v1/dashboard/sales
 GET  /v1/incidents                GET  /v1/incidents/{id}
 GET  /v1/incidents/{id}/trace     GET  /v1/detector-runs
+POST /v1/incidents/{id}/messages  GET  /v1/incidents/{id}/thread
+POST /v1/goals/{id}/amendments/{amendment_id}/confirm
+POST /v1/goals/{id}/amendments/{amendment_id}/decline
 GET  /v1/operating-summary        GET  /v1/decisions
 GET  /v1/decisions/{id}
 GET  /v1/actions/{id}             POST /v1/actions/{id}/rollback
@@ -113,6 +116,7 @@ POST /v1/scenarios/{id}/continue
 GET  /v1/sandbox/perturbations    POST /v1/sandbox/perturbations/{recipe_id}
 POST /internal/actions/rollback   POST /internal/actions/{tool_name}
 POST /internal/plans/execute      POST /internal/reviews/daily-due
+POST /internal/goals/{id}/amendments
 POST /v1/shopify/webhooks         POST /internal/shopify/sync-catalog
 GET  /healthz
 ```
@@ -172,6 +176,7 @@ emits nothing (documented no-op).
 
 ```
 POST /internal/events/push        GET|POST /healthz
+POST /internal/goals/amendments/{id}/reevaluate
 ```
 
 **agent_runtime :8003** (`margvia_agents.app`)
@@ -179,8 +184,33 @@ POST /internal/events/push        GET|POST /healthz
 ```
 POST /internal/agent-runs         POST /internal/agent-runs/push
 POST /internal/compile            POST /internal/verifications/{id}/run
+POST /internal/merchant-instructions/{id}/compile
+POST /internal/merchant-instructions/{id}/dispatch
 GET  /healthz
 ```
+
+## Merchant intervention registries (design extension)
+
+This surface is a design extension built on the PRD's GoalContract (section 10),
+causal identity (section 12.3), deterministic policy gate (section 16.3), and
+decision workspace (section 22.3); it is not presented as a new PRD section.
+
+- Closed directive kinds: `EXECUTE_ACTION`, `REQUEST_REPLAN`,
+  `ACCEPT_AND_CLOSE`, `REQUEST_EXPLANATION`, `AMEND_GOAL_CONTRACT`.
+- Natural language ends at `DirectiveCompilation`: `READY`,
+  `NEEDS_CLARIFICATION`, or `UNSUPPORTED`. Only typed output reaches deterministic
+  validation; “ignore policy” cannot create a waiver or bypass field.
+- First-class collections: `intervention_requests`, `merchant_instructions`,
+  `merchant_instruction_keys`, `goal_amendments`, and `goal_revisions`. Like every
+  mutable document, stored rows carry `store_id`, `_version`, and `_updated_at`.
+- A confirmed amendment keeps the same `goal_id`, writes contract version `N+1`,
+  and preserves the exact horizon and frozen baseline. `_version` remains the
+  independent optimistic-concurrency revision of each stored document.
+- The next run cites the `merchant_instruction` (or confirmed amendment) as its
+  cause and still traverses simulation, policy, Risk Auditor, Tool Gateway,
+  verification, idempotency, and rollback.
+- `REQUEST_REPLAN` changes only the next run's typed tool preferences; it does not
+  mutate the goal. `AMEND_GOAL_CONTRACT` always pauses at explicit confirmation.
 
 ## The business clock
 
@@ -214,8 +244,8 @@ GCP/production path is unchanged.
 `services/agent_runtime/margvia_agents/graph.py`. Every stage message carries three
 markers, which is how the fake backend (and any log reader) knows what it is looking at:
 
-- `MARGVIA_STAGE: <name>` — one of `ObjectiveCompiler`, `CommerceDirector`,
-  `ActionPlanner`, `RiskAuditor`, `VerifierSummary` (the five `StageSpec`s; the fake
+- `MARGVIA_STAGE: <name>` — one of `ObjectiveCompiler`, `IncidentDirectiveCompiler`,
+  `CommerceDirector`, `ActionPlanner`, `RiskAuditor`, `VerifierSummary` (the six `StageSpec`s; the fake
   LLM's `_STAGE_GENERATORS` must cover exactly this set).
 - `MARGVIA_CONTEXT_JSON:` — header of the structured stage context; instructions stay
   constant, all variability lives in this block.

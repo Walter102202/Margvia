@@ -39,6 +39,7 @@ def test_all_20_plus_event_types_accepted() -> None:
 def test_event_type_registry_matches_prd_12_2_verbatim() -> None:
     assert EVENT_TYPES == {
         "goal.activated",
+        "goal.amended",
         "goal.daily_review_due",
         "goal.horizon_ended",
         "order.created",

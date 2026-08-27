@@ -122,6 +122,7 @@ async def apply_signal(
                     ),
                     "evidence": {**(existing.get("evidence") or {}), **signal.evidence},
                     "signal_id": signal.signal_id,
+                    "goal_version": signal.goal_version,
                 },
             )
 
@@ -130,6 +131,7 @@ async def apply_signal(
             incident_id=new_id("inc"),
             store_id=signal.store_id,
             goal_id=signal.goal_id,
+            goal_version=signal.goal_version,
             signal_id=signal.signal_id,
             signal_type=signal.type,
             severity=signal.severity,
@@ -166,6 +168,7 @@ def business_signal_message(
     root_trigger_id: str,
     occurred_at: datetime,
     event_type: str,
+    goal_version: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Build the locked ``business-signals`` payload and its bus attributes.
 
@@ -182,6 +185,8 @@ def business_signal_message(
         "root_trigger_id": root_trigger_id,
         "occurred_at": occurred_at.isoformat(),
     }
+    if goal_version is not None:
+        payload["goal_version"] = goal_version
     attributes: dict[str, str] = {
         "trigger_type": trigger_type,
         "event_type": event_type,
@@ -192,6 +197,8 @@ def business_signal_message(
     for key, value in (("goal_id", goal_id), ("signal_id", signal_id), ("incident_id", incident_id)):
         if value:
             attributes[key] = value
+    if goal_version is not None:
+        attributes["goal_version"] = str(goal_version)
     attrs_inject(attributes)
     return payload, attributes
 

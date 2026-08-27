@@ -21,11 +21,13 @@ export default function BusinessStoryView({
   showGoalContext = true,
   showTechnicalDetails = true,
   headingLevel = 1,
+  interventionSlot,
 }: {
   story: BusinessStory;
   showGoalContext?: boolean;
   showTechnicalDetails?: boolean;
   headingLevel?: 1 | 2;
+  interventionSlot?: ReactNode;
 }) {
   const decision = story.decision;
   const Heading = headingLevel === 1 ? "h1" : "h2";
@@ -120,6 +122,8 @@ export default function BusinessStoryView({
           <p>{story.outcome ?? story.next_check ?? "There is not enough evidence yet."}</p>
         </StorySection>
       </div>
+
+      {interventionSlot}
 
       {showTechnicalDetails && story.technical_evidence && (
         <TechnicalDetails evidence={story.technical_evidence} />

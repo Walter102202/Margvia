@@ -41,6 +41,7 @@ FAKE_MODEL_VERSION: Final[str] = "fake-gemini-001"
 #: Deterministic fabricated candidate/thought token counts per stage (120-400 band).
 STAGE_CANDIDATE_TOKENS: Final[dict[str, int]] = {
     "ObjectiveCompiler": 220,
+    "IncidentDirectiveCompiler": 180,
     "CommerceDirector": 140,
     "ActionPlanner": 400,
     "RiskAuditor": 180,
@@ -48,6 +49,7 @@ STAGE_CANDIDATE_TOKENS: Final[dict[str, int]] = {
 }
 STAGE_THOUGHT_TOKENS: Final[dict[str, int]] = {
     "ObjectiveCompiler": 60,
+    "IncidentDirectiveCompiler": 50,
     "CommerceDirector": 40,
     "ActionPlanner": 160,
     "RiskAuditor": 120,
@@ -197,6 +199,280 @@ def generate_stage_output(stage: str, context: dict[str, Any]) -> dict[str, Any]
     if generator is None:
         raise ValueError(f"FakeGeminiLlm: unknown stage {stage!r}")
     return generator(context)
+
+
+_NUMBER_WORDS: Final[dict[str, int]] = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "uno": 1,
+    "dos": 2,
+    "tres": 3,
+    "cuatro": 4,
+    "cinco": 5,
+    "seis": 6,
+    "siete": 7,
+}
+
+_DIRECTIVE_TOOL_PHRASES: Final[dict[str, tuple[str, ...]]] = {
+    "request_restock": ("request_restock", "restock", "replenish", "order", "reponer"),
+    "update_product_price": (
+        "update_product_price",
+        "change price",
+        "changing price",
+        "price change",
+        "cambiar precio",
+    ),
+    "update_product_discount": (
+        "update_product_discount",
+        "discount",
+        "descuento",
+    ),
+    "pause_campaign": ("pause_campaign", "pause campaign", "pausar campaña"),
+    "pause_bundle": ("pause_bundle", "pause bundle", "pausar bundle"),
+    "reorder_storefront": ("reorder_storefront", "reorder storefront"),
+    "set_featured_product": ("set_featured_product", "feature product"),
+}
+
+
+def _compile_incident_directive(context: dict[str, Any]) -> dict[str, Any]:
+    """Compile common local-demo language without inventing execution authority."""
+    source = str(context.get("source_text") or "").strip()
+    prior = list(context.get("prior_instructions") or [])
+    if prior and prior[-1].get("status") == "NEEDS_CLARIFICATION":
+        source = " ".join(
+            [str(item.get("source_text") or "") for item in prior[-3:]] + [source]
+        ).strip()
+    text = source.casefold()
+
+    explanation = _fake_explanation_topic(text)
+    if explanation is not None:
+        return _ready("REQUEST_EXPLANATION", topic=explanation)
+
+    disposition = _fake_close_disposition(text)
+    if disposition is not None:
+        return _ready("ACCEPT_AND_CLOSE", disposition=disposition)
+
+    amendment = _fake_goal_change(text)
+    if amendment is not None:
+        return _ready("AMEND_GOAL_CONTRACT", change=amendment)
+
+    if _contains_any(
+        text,
+        ("another approach", "different approach", "try again", "replan", "re-plan", "replante"),
+    ):
+        preferred: list[str] = []
+        excluded: list[str] = []
+        if _contains_any(text, _DIRECTIVE_TOOL_PHRASES["request_restock"]):
+            preferred.append("request_restock")
+        if _contains_any(
+            text,
+            ("without changing price", "don't change price", "do not change price", "sin cambiar precio"),
+        ):
+            excluded.append("update_product_price")
+        return _ready(
+            "REQUEST_REPLAN",
+            scope="CURRENT_INCIDENT_NEXT_RUN",
+            preferred_tools=preferred,
+            excluded_tools=excluded,
+        )
+
+    requested_tool = _mentioned_tool(text)
+    if requested_tool == "request_restock":
+        sku = _resolve_sku(text, list(context.get("entities") or []))
+        units = _parse_units(text)
+        lead_time_days = _parse_lead_time_days(text)
+        missing: list[str] = []
+        if sku is None:
+            missing.append("directive.parameters.sku")
+        if units is None:
+            missing.append("directive.parameters.units")
+        if lead_time_days is None:
+            missing.append("directive.parameters.lead_time_days")
+        if missing:
+            reason = "UNKNOWN_ENTITY" if sku is None else "MISSING_ACTION_PARAMETERS"
+            return {
+                "status": "NEEDS_CLARIFICATION",
+                "directive": None,
+                "reason_code": reason,
+                "missing_fields": missing,
+            }
+        return _ready(
+            "EXECUTE_ACTION",
+            tool="request_restock",
+            parameters={"sku": sku, "units": units, "lead_time_days": lead_time_days},
+        )
+
+    if requested_tool is not None:
+        parameters = context.get("action_parameters") or context.get("parameters")
+        if not isinstance(parameters, dict) or not parameters:
+            return {
+                "status": "NEEDS_CLARIFICATION",
+                "directive": None,
+                "reason_code": "MISSING_ACTION_PARAMETERS",
+                "missing_fields": ["directive.parameters"],
+            }
+        return _ready("EXECUTE_ACTION", tool=requested_tool, parameters=parameters)
+
+    if _contains_any(text, ("do it", "continue", "go ahead", "hazlo", "sigue")):
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "directive": None,
+            "reason_code": "AMBIGUOUS_INTENT",
+            "missing_fields": ["directive.kind"],
+        }
+    if "horizon" in text or "goal window" in text:
+        return {
+            "status": "UNSUPPORTED",
+            "directive": None,
+            "reason_code": "UNSUPPORTED_GOAL_CHANGE",
+            "missing_fields": [],
+        }
+    return {
+        "status": "UNSUPPORTED",
+        "directive": None,
+        "reason_code": "UNSUPPORTED_ACTION",
+        "missing_fields": [],
+    }
+
+
+def _ready(kind: str, **fields: Any) -> dict[str, Any]:
+    return {
+        "status": "READY",
+        "directive": {"kind": kind, **fields},
+        "reason_code": None,
+        "missing_fields": [],
+    }
+
+
+def _contains_any(text: str, phrases: tuple[str, ...]) -> bool:
+    return any(phrase in text for phrase in phrases)
+
+
+def _mentioned_tool(text: str) -> str | None:
+    if "request" in text and _contains_any(text, ("unit", "lead time", "inventory")):
+        return "request_restock"
+    for tool, phrases in _DIRECTIVE_TOOL_PHRASES.items():
+        if _contains_any(text, phrases):
+            return tool
+    return None
+
+
+def _resolve_sku(text: str, entities: list[Any]) -> str | None:
+    text_tokens = set(re.findall(r"[a-z0-9]+", text))
+    matches: list[str] = []
+    for raw in entities:
+        if not isinstance(raw, Mapping):
+            continue
+        sku = str(raw.get("sku") or "").strip()
+        if not sku:
+            continue
+        name = str(raw.get("name") or raw.get("title") or "").casefold()
+        sku_text = sku.casefold()
+        name_tokens = {token for token in re.findall(r"[a-z0-9]+", name) if len(token) > 2}
+        named = sku_text in text or (
+            bool(name_tokens) and len(name_tokens & text_tokens) >= min(2, len(name_tokens))
+        )
+        if named:
+            matches.append(sku)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _parse_whole_number(value: str) -> int | None:
+    if value.isdigit():
+        return int(value)
+    return _NUMBER_WORDS.get(value.casefold())
+
+
+def _parse_lead_time_days(text: str) -> int | None:
+    numbers = "|".join((*_NUMBER_WORDS, r"\d+"))
+    match = re.search(rf"\b({numbers})(?:\s*-\s*|\s+)days?\b", text)
+    if match is None:
+        match = re.search(rf"\b({numbers})(?:\s*-\s*|\s+)d[ií]as?\b", text)
+    return _parse_whole_number(match.group(1)) if match else None
+
+
+def _parse_units(text: str) -> int | None:
+    match = re.search(r"\b(\d+)(?:\s+[a-z]+){0,4}\s+(?:units?|unidades?)\b", text)
+    if match:
+        return int(match.group(1))
+    lead = _parse_lead_time_days(text)
+    for match in re.finditer(r"\b(\d+)\b(?!\s*%)", text):
+        value = int(match.group(1))
+        tail = text[match.end() : match.end() + 12]
+        if lead == value and re.match(r"(?:\s*-\s*|\s+)days?", tail):
+            continue
+        return value
+    return None
+
+
+def _fake_explanation_topic(text: str) -> str | None:
+    if _contains_any(text, ("why blocked", "why was it blocked", "por qué bloque")):
+        return "WHY_BLOCKED"
+    if _contains_any(text, ("why no action", "why did nothing", "por qué no actu")):
+        return "WHY_NO_ACTION"
+    if _contains_any(text, ("what was tried", "what did you try", "qué intent")):
+        return "WHAT_WAS_TRIED"
+    if _contains_any(text, ("what can i do", "what are my options", "qué puedo hacer")):
+        return "WHAT_CAN_I_DO"
+    if _contains_any(text, ("current status", "what is the status", "estado actual")):
+        return "CURRENT_STATUS"
+    return None
+
+
+def _fake_close_disposition(text: str) -> str | None:
+    if _contains_any(text, ("handle externally", "i'll handle", "i will handle", "me encargo")):
+        return "HANDLE_EXTERNALLY"
+    if _contains_any(text, ("accept no action", "close with no action", "acepto no hacer")):
+        return "ACCEPT_NO_ACTION"
+    if _contains_any(text, ("accept the risk", "accept residual risk", "acepto el riesgo")):
+        return "ACCEPT_RESIDUAL_RISK"
+    return None
+
+
+def _fake_goal_change(text: str) -> dict[str, Any] | None:
+    persistent = _contains_any(
+        text,
+        ("never", "from now on", "again", "goal", "constraint", "policy", "nunca", "restricción"),
+    )
+    tool = _mentioned_tool(text)
+    if persistent and tool is not None:
+        if _contains_any(text, ("never", "remove", "exclude", "don't allow", "nunca", "quita")):
+            return {"type": "REMOVE_ALLOWED_ACTION", "tool": tool}
+        if _contains_any(text, ("allow", "add", "permit", "enable", "permite", "agrega")):
+            return {"type": "ADD_ALLOWED_ACTION", "tool": tool}
+
+    path: str | None = None
+    if _contains_any(text, ("stockout", "stock out", "quiebre", "out of stock")):
+        path = "risk_constraints.maximum_stockout_probability_after_action"
+    elif "confidence" in text or "confianza" in text:
+        path = "risk_constraints.minimum_plan_confidence"
+    elif "margin" in text or "margen" in text:
+        path = "hard_constraints.minimum_gross_margin_pct"
+    elif "discount" in text or "descuento" in text:
+        path = "risk_constraints.maximum_discount_pct"
+    elif _contains_any(text, ("price change", "changing price", "cambio de precio")):
+        path = "risk_constraints.maximum_price_change_pct_per_action"
+    elif _contains_any(text, ("marketing spend", "marketing budget", "presupuesto")):
+        path = "hard_constraints.maximum_marketing_spend"
+    elif "downside" in text or "pérdida" in text:
+        path = "risk_constraints.maximum_expected_downside"
+    if path is None:
+        return None
+
+    percent = re.search(r"(\d+(?:\.\d+)?)\s*%", text)
+    plain = re.search(r"(?:to|at|a|en)\s*\$?(\d+(?:\.\d+)?)", text)
+    if percent:
+        value = float(percent.group(1)) / 100.0
+    elif plain:
+        value = float(plain.group(1))
+    else:
+        return None
+    return {"type": "SET_CONSTRAINT_VALUE", "constraint_path": path, "new_value": value}
 
 
 def _compile_goal(context: dict[str, Any]) -> dict[str, Any]:
@@ -1212,6 +1488,7 @@ def _summarize_verification(context: dict[str, Any]) -> dict[str, Any]:
 
 _STAGE_GENERATORS = {
     "ObjectiveCompiler": _compile_goal,
+    "IncidentDirectiveCompiler": _compile_incident_directive,
     "CommerceDirector": _diagnose,
     "ActionPlanner": _plan_candidates,
     "RiskAuditor": _audit,

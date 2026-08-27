@@ -23,6 +23,7 @@ class ActionRecord(DomainModel):
     action_id: str
     plan_id: str
     goal_id: str
+    goal_version: int = Field(default=1, ge=1)
     incident_id: str
     workflow_run_id: str
     signal_id: str | None = None

@@ -12,7 +12,12 @@ afterEach(cleanup);
 
 test("tells the complete business story before technical evidence", async () => {
   const user = userEvent.setup();
-  const { container } = render(<BusinessStoryView story={inventoryStory} />);
+  const { container } = render(
+    <BusinessStoryView
+      story={inventoryStory}
+      interventionSlot={<section data-testid="intervention-slot">Decision channel</section>}
+    />,
+  );
 
   assert.ok(
     screen.getByRole("heading", {
@@ -33,6 +38,11 @@ test("tells the complete business story before technical evidence", async () => 
 
   const details = container.querySelector("details");
   assert.ok(details);
+  const slot = screen.getByTestId("intervention-slot");
+  assert.ok(
+    Boolean(slot.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING),
+    "the merchant channel must appear before technical evidence",
+  );
   assert.equal(details.open, false);
   await user.click(screen.getByText("Technical details"));
   assert.equal(details.open, true);

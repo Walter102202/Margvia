@@ -160,6 +160,24 @@ directly, so a missed point is a lie told to the merchant, not just a gap:
 `tests/test_registry_sync.py` guards 1 ↔ 4 ↔ 6; points 3 and 5 are judgement calls it
 cannot check for you.
 
+**Adding an incident directive** (merchant-intervention design extension):
+
+1. `margvia_domain/intervention.py` — `DirectiveKind`, typed model, closed reason/missing fields
+2. `incident_directive_compiler.py` — prompt/schema; never add IDs, confirmation, waiver, or bypass
+3. `margvia_agents/interventions.py` — deterministic state/parameter validation and dispatch
+4. `margvia_agents/llm/fake.py` — parse it locally (**silent if missed**)
+5. `evals/incident_directives` + runner strict keys — score intent/fields, never prose
+6. web `types.ts`/`console.ts`/thread copy and `trace_service.STAGE_ORDER`
+7. `docs/reference.md` + `tests/test_registry_sync.py`
+
+**Adding an amendable goal field** (never horizon or baseline):
+
+1. `ConstraintPath` + `AMENDABLE_CONSTRAINTS` — closed path and relaxation direction
+2. goal-amendment service — before/after, effect, validation, immutable revision `N → N+1`
+3. signal-worker reevaluation + plan/action/verification goal-version propagation and stale preflight
+4. fake compiler + `incident_directives` eval case + Console before/after confirmation card
+5. Firestore query index/docs when the field changes query shape; run registry sync
+
 ## Determinism conventions
 
 - All seed/scenario data is deterministic-seeded; the committed 60-day history is anchored at `2026-08-19T00:00:00Z` (the `ANCHOR` in `tests/conftest.py`, recorded in `scenarios/seed_store/data/seed_meta.json`). At load time the scenario engine shifts the committed history to the runtime clock, so a demo reset always looks like "today"; `uv run python scenarios/seed_store/generate.py --anchor <ISO-8601>` only regenerates the committed data itself.

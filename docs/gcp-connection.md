@@ -61,9 +61,9 @@ terraform apply -var "project_id=<PROJECT_ID>" \
 | --- | --- |
 | `versions.tf` | Terraform/provider pins, the `google` provider, `data.google_project.current` (project number → deterministic Cloud Run URLs) |
 | `apis.tf` | `google_project_service.required` over 16 APIs: `run`, `firestore`, `pubsub`, `cloudtasks`, `cloudscheduler`, `aiplatform`, `cloudtrace`, `logging`, `monitoring`, `telemetry` (OTLP ingest), `secretmanager`, `artifactregistry`, `cloudbuild`, `iam`, `iamcredentials`, `billingbudgets`. BigQuery is intentionally absent (PRD §19.2) |
-| `firestore.tf` | `google_firestore_database.margvia` — the `(default)` native-mode DB (delete protection off: demo data) — plus 19 `google_firestore_index.composite` entries: the PRD §20 required list *and* every equality+order_by shape the services actually issue |
+| `firestore.tf` | `google_firestore_database.margvia` — the `(default)` native-mode DB (delete protection off: demo data) — plus 21 `google_firestore_index.composite` entries: the PRD §20 required list, shipped query shapes, and two merchant-intervention design-extension indexes |
 | `pubsub.tf` | Topics `commerce-events`, `business-signals`, `agent-run-events`, `margvia-dead-letter`; push subscription `commerce-events-to-signal-worker` → `{signal_worker_url}/internal/events/push` (ack 60s) and `business-signals-to-agent-runtime` → `{agent_runtime_url}/internal/agent-runs/push` (ack 300s, ≥ the Cloud Run request timeout so a slow run is not redelivered mid-flight), both with `oidc_token` minted for `margvia-pubsub-push`, audience = the target service URL, and a `dead_letter_policy` (5 attempts → `margvia-dead-letter`, drained by the `margvia-dead-letter-audit` pull subscription) so one poison message cannot loop for the whole retention window; `agent-run-events-audit` is a pull subscription (no service subscriber — inspection only) |
-| `tasks.tf` | Queues `verification-tasks` (max 5 attempts) and `retry-tasks` (max 3) in `var.region`. The `CloudTasksQueue` adapter attaches the OIDC token (audience = target URL, service account from `MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL`) **and** the `X-Margvia-Internal` header |
+| `tasks.tf` | Queues `verification-tasks` (max 5 attempts), `merchant-instruction-tasks` (max 5), and `retry-tasks` (max 3) in `var.region`. The `CloudTasksQueue` adapter attaches the OIDC token (audience = target URL, service account from `MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL`) **and** the `X-Margvia-Internal` header |
 | `scheduler.tf` | `margvia-daily-review` (cron `var.daily_review_schedule`, default `0 9 * * *`) POSTs commerce_api `/internal/reviews/daily-due` — the gated PRD §9.3 path — and `margvia-horizon-check` (`count = var.horizon_check_enabled ? 1 : 0`, **off by default**) deliberately stays a direct agent_runtime trigger — see §7 |
 | `run.tf` | `google_artifact_registry_repository.margvia`, the four `google_cloud_run_v2_service` resources — `margvia-commerce-api`, `margvia-signal-worker`, `margvia-agent-runtime`, `margvia-web` — all `min_instance_count = 0`, container port 8080, `/healthz` startup probe on the three Python services, the whole `MARGVIA_*` GCP env matrix inlined (`local.margvia_gcp_env`), the internal token mounted from Secret Manager, and public `run.invoker` for `allUsers` on commerce-api and web only |
 | `iam.tf` | Six service accounts — `margvia-commerce-api`, `margvia-signal-worker`, `margvia-agent-runtime`, `margvia-web`, `margvia-pubsub-push`, `margvia-scheduler` — their project roles, topic-scoped publisher grants, OIDC token-creator/actAs bindings, the Cloud Run invoker matrix and Secret Manager accessor grants |
@@ -130,8 +130,9 @@ All Python configuration flows through `margvia_platform.settings.Settings` (pyd
 | `MARGVIA_TOPIC_BUSINESS_SIGNALS` | `business-signals` | same |
 | `MARGVIA_TOPIC_AGENT_RUN_EVENTS` | `agent-run-events` | same |
 | `MARGVIA_QUEUE_VERIFICATION` | `verification-tasks` | same |
+| `MARGVIA_QUEUE_MERCHANT_INSTRUCTIONS` | `merchant-instruction-tasks` | same |
 | `MARGVIA_QUEUE_RETRY` | `retry-tasks` | same |
-| `MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL` | unset (the local queue ignores it) | `margvia-agent-runtime@<PROJECT_ID>.iam.gserviceaccount.com` — **required** with `MARGVIA_TASKS=cloudtasks`: the Cloud Tasks API only mints an OIDC token for an HTTP target when the task names a service account. `run.tf` sets it from the SA `iam.tf` provisions — which already holds `actAs` on itself and `run.invoker` on agent_runtime |
+| `MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL` | unset (the local queue ignores it) | `margvia-agent-runtime@<PROJECT_ID>.iam.gserviceaccount.com` — **required** with `MARGVIA_TASKS=cloudtasks`: the Cloud Tasks API only mints an OIDC token for an HTTP target when the task names a service account. `run.tf` sets it from the SA `iam.tf` provisions; all three Python service identities can act as it and enqueue their owned step, and it can invoke agent_runtime plus signal_worker |
 | `MARGVIA_INTERNAL_TOKEN` | `local-dev-token` | a strong random secret from Secret Manager, identical across the three Python services (they call each other with it) |
 | `MARGVIA_FULL_CONTENT_CAPTURE` | `false` | `false` — must stay false; a settings validator **rejects** `true` whenever `MARGVIA_MODE != local` (PRD §24.8) |
 
@@ -179,13 +180,13 @@ Then run the agent eval suites against the real model. `evals/runner.py` drives 
 
 ```bash
 uv run python evals/runner.py                    # all suites on the fake backend — must be green first
-uv run python evals/runner.py --suite planning   # one suite: diagnosis | planning | policy_compliance | tool_trajectories
+uv run python evals/runner.py --suite incident_directives  # merchant text → typed contract
 uv run python evals/runner.py --backend vertex   # the GCP-day switch: first real-model run
 ```
 
 Output is a PASS/FAIL table on stdout plus a JSON report at `evals/out/report.json` (expected vs observed per check). Exit code `0` only when every executed case passed, `1` on any failure, `2` when no cases were found or the backend is misconfigured.
 
-`--backend vertex` needs ADC (`gcloud auth application-default login`) and `GOOGLE_CLOUD_PROJECT`; `GOOGLE_CLOUD_LOCATION` defaults to `us-central1` and the runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself. Reading the results: `policy_compliance` is model-free (the deterministic PRD §16.3 gate is pure code) and must stay identical on both backends, while `diagnosis`, `planning` and `tool_trajectories` call the live model — their expected values were pinned against the deterministic backend, so score them against the PRD §27 target ("at least 90% correct tool trajectory across curated eval cases"), not against a perfect first vertex run. `evals/README.md` has the case schema and the per-suite check semantics.
+`--backend vertex` needs ADC (`gcloud auth application-default login`) and `GOOGLE_CLOUD_PROJECT`; `GOOGLE_CLOUD_LOCATION` defaults to `us-central1` and the runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself. Reading the results: `policy_compliance` is model-free (the deterministic PRD §16.3 gate is pure code) and must stay identical on both backends, while `diagnosis`, `planning`, `tool_trajectories`, and `incident_directives` call the live model — their expected values were pinned against the deterministic backend, so score them against the PRD §27 target ("at least 90% correct tool trajectory across curated eval cases"), not against a perfect first vertex run. `evals/README.md` has the case schema and the per-suite check semantics.
 
 ## 7. Cloud Scheduler activation
 
@@ -229,6 +230,7 @@ With `MARGVIA_TELEMETRY=gcp`, all three services export ADK + custom business sp
 | Vertex model selection (`get_model` returns `gemini-3.7-flash`) | Unit tests |
 | Telemetry: span attributes, W3C propagation, never-raise exporters | Unit tests with in-memory/failing exporters |
 | Web app (storefront, Console, Scenario Lab) | Production build + manual smoke against the local stack |
+| Merchant intervention (message → typed directive → policy/tool → verification; confirmed goal v2 keeps horizon/baseline) | Deterministic fake evals plus one Hair Oil full-path E2E |
 
 ### Needs first-run-on-GCP validation
 
@@ -239,6 +241,7 @@ With `MARGVIA_TELEMETRY=gcp`, all three services export ADK + custom business sp
 | Firestore behavior at real latency (transactions, composite indexes actually serving the §20 queries) | The in-memory store and mocked clients cannot prove index configuration |
 | Pub/Sub push delivery + OIDC to the internal endpoints | Local bus fakes the push envelope over localhost. Both internal-auth checks — signal_worker's `require_internal` and agent_runtime's `internal_auth` middleware — accept a Cloud Run OIDC bearer when `mode == "gcp"` — Pub/Sub push cannot attach custom headers — and that branch is unit-tested, but only a real push delivery proves the end-to-end IAM + audience wiring |
 | Cloud Tasks OIDC callbacks | Local queue uses asyncio; both adapters apply the same `time_scale` compression, but only a real delivery proves the OIDC audience + queue wiring |
+| Merchant task callbacks across commerce_api → agent_runtime/signal_worker | Static Terraform sync tests cover queue/env/IAM names; only deployed OIDC delivery proves the full identity chain |
 | Cloud Scheduler → daily review trigger path | The emission path itself is exercised locally (the scenario engine's `advance_day` and the `POST /internal/reviews/daily-due` route share `EventService.emit_daily_review_due`, and an integration test drives route → bus → `daily_review_gate`); only the real Scheduler → Cloud Run OIDC hop needs on-GCP proof — see §7 |
 | Cloud Trace/Logging/Monitoring export end-to-end | Local telemetry uses console/OTLP/in-memory exporters |
 | Cloud Run cold starts, scale-to-zero, service-to-service auth, per-service SA least privilege | Platform-level behavior |

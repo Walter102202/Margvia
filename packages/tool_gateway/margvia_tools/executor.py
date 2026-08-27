@@ -96,6 +96,7 @@ class ToolCallRequest:
     root_trigger_id: str
     idempotency_key: str
     expected_resource_version: int | None = None
+    goal_version: int = 1
 
 
 @dataclass
@@ -123,6 +124,7 @@ class PlanExecutionContext:
     workflow_run_id: str
     correlation_id: str
     root_trigger_id: str
+    goal_version: int = 1
     signal_id: str | None = None
     actor: str = "agent"
     model_version: str | None = None
@@ -291,6 +293,7 @@ class ToolGateway:
                 action_id=req.action_id,
                 plan_id=req.plan_id,
                 goal_id=req.goal_id,
+                goal_version=req.goal_version,
                 incident_id=req.incident_id,
                 workflow_run_id=req.workflow_run_id,
                 signal_id=req.signal_id,
@@ -409,6 +412,7 @@ class ToolGateway:
                     f"{ctx.workflow_run_id}:{plan.plan_id}:step-{step.step}"
                 ),
                 expected_resource_version=None,
+                goal_version=ctx.goal_version,
             )
             result, ledger_id = await self._execute(
                 req,
@@ -455,6 +459,7 @@ class ToolGateway:
                 root_trigger_id=ctx.root_trigger_id,
                 idempotency_key=compensation_idempotency_key(prior_action_id),
                 expected_resource_version=None,
+                goal_version=ctx.goal_version,
             )
             comp_result, comp_ledger_id = await self._execute(
                 comp_req, actor=COMPENSATION_ACTOR, model_version=ctx.model_version
@@ -519,6 +524,7 @@ class ToolGateway:
             root_trigger_id=str(original["root_trigger_id"]),
             idempotency_key=rollback_idempotency_key(action_id),
             expected_resource_version=None,
+            goal_version=int(original.get("goal_version", 1)),
         )
         result, _ = await self._execute(req, actor=requested_by)
         return result

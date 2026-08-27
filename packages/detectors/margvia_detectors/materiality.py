@@ -131,6 +131,7 @@ def resolve_outcome(
             detector_name=detector.signal_type,  # type: ignore[arg-type]
             store_id=ctx.store_id,
             goal_id=goal.goal_id if goal is not None else None,
+            goal_version=goal.version if goal is not None else 1,
             correlation_id=ctx.correlation_id,
             root_trigger_id=ctx.root_trigger_id,
             causation_ref=(
@@ -176,6 +177,7 @@ def resolve_outcome(
             signal_id=new_id("sig"),
             store_id=ctx.store_id,
             goal_id=goal.goal_id,
+            goal_version=goal.version,
             type=detector.signal_type,  # type: ignore[arg-type]
             severity=detection.severity,
             entity_ids=list(detection.entity_ids),

@@ -10,6 +10,7 @@ import BusinessStoryView from "../narrative/BusinessStoryView";
 import DecisionStatus from "../narrative/DecisionStatus";
 import GoalContext from "../narrative/GoalContext";
 import { EmptyState, ErrorState, LoadingState } from "./primitives";
+import IncidentInterventionThread from "./IncidentInterventionThread";
 
 export default function DecisionsWorkspace({
   selectedDecisionId,
@@ -116,7 +117,13 @@ export default function DecisionsWorkspace({
         </aside>
 
         <main className="min-w-0">
-          <BusinessStoryView story={selected} showGoalContext={false} />
+          <BusinessStoryView
+            story={selected}
+            showGoalContext={false}
+            interventionSlot={
+              <IncidentInterventionThread incidentId={selected.decision_id} />
+            }
+          />
         </main>
 
         <div>

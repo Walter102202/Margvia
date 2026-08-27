@@ -36,9 +36,10 @@ output "pubsub_topics" {
 }
 
 output "cloud_tasks_queues" {
-  description = "The two Cloud Tasks queues (PRD section 19.4)."
+  description = "Cloud Tasks queues, including the merchant-intervention design extension."
   value = [
     google_cloud_tasks_queue.verification.name,
+    google_cloud_tasks_queue.merchant_instructions.name,
     google_cloud_tasks_queue.retry.name,
   ]
 }

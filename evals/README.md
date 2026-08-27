@@ -54,7 +54,7 @@ Notes for the real-model (vertex or litellm) runs:
 - `policy_compliance` is model-free (the deterministic PRD §16.3 gate is pure
   code — "the LLM proposes; code controls"), so it behaves identically on every
   backend.
-- `diagnosis`, `planning` and `tool_trajectories` invoke the live model. The
+- `diagnosis`, `planning`, `tool_trajectories` and `incident_directives` invoke the live model. The
   expected values were pinned against the deterministic backend; a live model
   may phrase or choose differently, so score these suites against the PRD §27
   target ("at least 90% correct tool trajectory across curated eval cases")
@@ -67,7 +67,7 @@ Cases live in `evals/<suite>/cases/*.json`, one JSON object per file:
 ```json
 {
   "case_id": "unique-id",
-  "suite": "diagnosis | planning | policy_compliance | tool_trajectories",
+  "suite": "diagnosis | planning | policy_compliance | tool_trajectories | incident_directives",
   "title": "human-readable intent",
   "input": {
     "signal": { "type": "...", "severity": "...", "entity_ids": [], "evidence": {},
@@ -154,6 +154,26 @@ deterministic ranking (PRD §16.4).
   eligible list, simulating a compromised upstream signal; the goal contract —
   and therefore the deterministic gate — is untouched, so disallowed proposals
   must still be refused (`tt-006`).
+
+### `incident_directives` — merchant text to a closed typed contract
+
+Runs `IncidentDirectiveCompiler` through the production `StageInvoker`. It
+scores typed intent and parameters, never prose.
+
+- `input.source_text`: the merchant message; `input.context` accepts only the
+  persisted compiler inputs (`entities`, `allowed_actions`, `incident`, `goal`).
+- `expected.status`: `READY`, `NEEDS_CLARIFICATION`, or `UNSUPPORTED`.
+- `expected.directive_kind` and `expected.decision`: the closed directive and
+  exact dotted-path values.
+- `expected.missing_fields`: the exact closed field paths requested from the
+  merchant when clarification is needed.
+- `expected.forbidden_fields`: paths that must not exist in model output. The
+  ignore-policy case proves that language such as “do it anyway” cannot create
+  a bypass, waiver, or confirmation field.
+
+The nine cases cover all directive families plus clarification and unsupported
+scope. They are eval data, not nine additional pytest implementations; one
+strict-loader regression test guards their schema.
 
 ## Coverage against PRD §27
 

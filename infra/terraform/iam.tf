@@ -122,6 +122,18 @@ locals {
         role   = "roles/cloudtasks.enqueuer"
         member = "serviceAccount:${google_service_account.agent_runtime.email}"
       }
+      # Merchant instruction and goal-reevaluation scheduling: commerce_api
+      # persists the business command, then creates the durable task.
+      "commerce_tasks_enqueuer" = {
+        role   = "roles/cloudtasks.enqueuer"
+        member = "serviceAccount:${google_service_account.commerce_api.email}"
+      }
+      # After deterministic goal reevaluation, signal_worker resumes the
+      # causing instruction through the same durable queue.
+      "signal_tasks_enqueuer" = {
+        role   = "roles/cloudtasks.enqueuer"
+        member = "serviceAccount:${google_service_account.signal_worker.email}"
+      }
       # The web container only needs to write its own logs.
       "web_logging" = {
         role   = "roles/logging.logWriter"
@@ -204,6 +216,20 @@ resource "google_service_account_iam_member" "agent_acts_as_itself_for_tasks" {
   member             = "serviceAccount:${google_service_account.agent_runtime.email}"
 }
 
+# commerce_api creates instruction/reevaluation tasks whose OIDC identity is
+# the shared task callback identity (agent_runtime).
+resource "google_service_account_iam_member" "commerce_acts_as_agent_for_tasks" {
+  service_account_id = google_service_account.agent_runtime.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.commerce_api.email}"
+}
+
+resource "google_service_account_iam_member" "signal_acts_as_agent_for_tasks" {
+  service_account_id = google_service_account.agent_runtime.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.signal_worker.email}"
+}
+
 # --- Cloud Run invoker matrix (see run.tf for the public bindings) -----------
 
 # Pub/Sub push -> signal_worker and agent_runtime.
@@ -250,6 +276,15 @@ resource "google_cloud_run_v2_service_iam_member" "agent_invokes_itself" {
   project  = var.project_id
   location = var.region
   name     = google_cloud_run_v2_service.agent_runtime.name
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.agent_runtime.email}"
+}
+
+# Confirmed goal amendments enqueue deterministic reevaluation on signal_worker.
+resource "google_cloud_run_v2_service_iam_member" "agent_invokes_signal_worker" {
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_service.signal_worker.name
   role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.agent_runtime.email}"
 }

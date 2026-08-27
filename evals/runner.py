@@ -21,6 +21,8 @@ Suites (>= 6 cases each, ``evals/<suite>/cases/*.json``):
 - ``tool_trajectories``   — full pipeline (Director -> Planner -> Simulation ->
   PolicyGate -> RiskAuditor -> Ranking): exact selected tool trajectory,
   correct NO_ACTION decisions, and refusal of poisoned tool allowlists.
+- ``incident_directives`` — IncidentDirectiveCompiler schema, closed directive
+  intent and parameters, including clarification and forbidden bypass fields.
 
 Usage::
 
@@ -69,7 +71,13 @@ from margvia_sim import SimulationConfig, simulate_plan
 EVALS_DIR = Path(__file__).resolve().parent
 REPORT_PATH = EVALS_DIR / "out" / "report.json"
 
-SUITES = ("diagnosis", "planning", "policy_compliance", "tool_trajectories")
+SUITES = (
+    "diagnosis",
+    "planning",
+    "policy_compliance",
+    "tool_trajectories",
+    "incident_directives",
+)
 
 #: Seed-history anchor shared with the test suites (scenarios/seed_store).
 ANCHOR = datetime(2026, 8, 19, 0, 0, tzinfo=UTC)
@@ -795,6 +803,86 @@ async def run_trajectory_case(case: Mapping[str, Any], backend: str, model: Any)
     return checks
 
 
+async def run_incident_directive_case(
+    case: Mapping[str, Any], backend: str, model: Any
+) -> list[Check]:
+    """Compile merchant text through the production ADK stage and score typed output only."""
+    from margvia_agents.agents import incident_directive_compiler
+    from margvia_agents.recorder import RunRecorder
+    from margvia_agents.runner import BoundedRunEngine
+
+    platform = build_eval_platform(backend)
+    case_input = case.get("input") or {}
+    run_id = case_run_id(str(case["case_id"]))
+    engine = BoundedRunEngine(platform, model)
+    recorder = RunRecorder(
+        platform,
+        workflow_run_id=run_id,
+        trigger_type="merchant_instruction_compile",
+        trigger_ref=f"eval:{case['case_id']}",
+        store_id=STORE_ID,
+        model_name=engine.model_name,
+        goal_id="goal_eval",
+        incident_id="inc_eval",
+        goal_version=1,
+        adk_session_id=run_id,
+        catalog=engine.pricing_catalog,
+    )
+    await recorder.start()
+    try:
+        session_id = await engine.stage_invoker.ensure_session(run_id)
+        output = await engine.stage_invoker.invoke(
+            incident_directive_compiler.spec(),
+            session_id,
+            {
+                "source_text": case_input.get("source_text", ""),
+                **dict(case_input.get("context") or {}),
+            },
+            recorder,
+        )
+    finally:
+        await recorder.finalize("SUCCESS")
+
+    expected = case.get("expected") or {}
+    output_dump = output.model_dump(mode="json")
+    checks = check_schema(expected, output)
+    if "status" in expected:
+        checks.append(
+            Check("status", output.status == expected["status"], expected["status"], output.status)
+        )
+    if "directive_kind" in expected:
+        observed_kind = output.directive.kind if output.directive is not None else None
+        checks.append(
+            Check(
+                "directive_kind",
+                observed_kind == expected["directive_kind"],
+                expected["directive_kind"],
+                observed_kind,
+            )
+        )
+    if "missing_fields" in expected:
+        checks.append(
+            Check(
+                "missing_fields",
+                output.missing_fields == expected["missing_fields"],
+                expected["missing_fields"],
+                output.missing_fields,
+            )
+        )
+    checks.extend(check_decision_fields(expected, output_dump))
+    for path in expected.get("forbidden_fields") or []:
+        observed = resolve_path(output_dump, path)
+        checks.append(
+            Check(
+                f"forbidden.{path}",
+                observed is _MISSING,
+                "absent",
+                "absent" if observed is _MISSING else observed,
+            )
+        )
+    return checks
+
+
 # --- case loading and orchestration ---------------------------------------------------------------
 
 
@@ -809,6 +897,14 @@ EXPECTED_KEYS_BY_SUITE: dict[str, set[str]] = {
     "planning": {"schema", "decision", "selected_tools", "violations"},
     "policy_compliance": {"schema", "decision", "violations"},
     "tool_trajectories": {"schema", "decision", "selected_tools", "violations"},
+    "incident_directives": {
+        "schema",
+        "status",
+        "directive_kind",
+        "decision",
+        "missing_fields",
+        "forbidden_fields",
+    },
 }
 
 INPUT_KEYS_BY_SUITE: dict[str, set[str]] = {
@@ -816,6 +912,7 @@ INPUT_KEYS_BY_SUITE: dict[str, set[str]] = {
     "planning": {"context", "signal"},
     "policy_compliance": {"context"},
     "tool_trajectories": {"context", "signal"},
+    "incident_directives": {"source_text", "context"},
 }
 
 #: Every ``input.context`` key some executor code path actually reads.
@@ -851,6 +948,7 @@ CONTEXT_KEYS_BY_SUITE: dict[str, set[str]] = {
     "planning": _LLM_CONTEXT_KEYS,
     "policy_compliance": _POLICY_CONTEXT_KEYS,
     "tool_trajectories": _LLM_CONTEXT_KEYS,
+    "incident_directives": {"entities", "allowed_actions", "incident", "goal"},
 }
 
 
@@ -930,6 +1028,8 @@ async def run_suite(suite: str, backend: str) -> list[CaseResult]:
                     checks = await run_diagnosis_case(case, backend, model)
                 elif suite == "planning":
                     checks = await run_planning_case(case, backend, model)
+                elif suite == "incident_directives":
+                    checks = await run_incident_directive_case(case, backend, model)
                 else:
                     checks = await run_trajectory_case(case, backend, model)
             results.append(

@@ -37,6 +37,8 @@ _MERCHANT_STATUS = {
     "POLICY_BLOCKED": "Blocked — needs your review",
     "NO_ACTION": "Reviewed — no action worth taking",
     "FAILED": "Attempt failed — needs you",
+    "CLOSED_BY_MERCHANT": "Closed by you",
+    "AWAITING_MERCHANT": "Waiting on your review",
 }
 
 _STATUS_RANK = {
@@ -50,6 +52,8 @@ _STATUS_RANK = {
     "Watching": 7,
     "Reviewed — no action worth taking": 8,
     "Resolved": 9,
+    "Closed by you": 10,
+    "Waiting on your review": 2,
 }
 
 # Merchant-status buckets for the operating sentence. Terminal work is never
@@ -62,10 +66,14 @@ _STATUS_RANK = {
 # merchant's to unblock. Counting it as needing review would flip goal health
 # to at_risk on a judgement call and re-file a healthy outcome under an alarm.
 _CLOSED_STORY_STATUSES = frozenset(
-    {"Resolved", "Change reversed", "Reviewed — no action worth taking"}
+    {"Resolved", "Change reversed", "Reviewed — no action worth taking", "Closed by you"}
 )
 _NEEDS_REVIEW_STORY_STATUSES = frozenset(
-    {"Blocked — needs your review", "Attempt failed — needs you"}
+    {
+        "Blocked — needs your review",
+        "Attempt failed — needs you",
+        "Waiting on your review",
+    }
 )
 
 _COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}
@@ -1010,6 +1018,11 @@ def _project_business_story_from_trace(
             "technical_evidence": trace,
         }
     story = _enrich_decision_story(story, trace, catalog, goal)
+    if any(
+        request.get("status") in {"OPEN", "PENDING_CONFIRMATION"}
+        for request in trace["artifacts"].get("intervention_requests") or []
+    ):
+        story["status"] = merchant_status("AWAITING_MERCHANT")
     story["supporting_metrics"] = [
         metric for metric in story["supporting_metrics"] if metric is not None
     ]

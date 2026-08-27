@@ -18,6 +18,7 @@ def make_action() -> ActionRecord:
         action_id="act_018",
         plan_id="plan_001",
         goal_id="goal_001",
+        goal_version=3,
         incident_id="inc_001",
         workflow_run_id="run_007",
         signal_id="sig_123",
@@ -55,6 +56,7 @@ def test_action_record_json_round_trip_is_stable():
         "action_id",
         "plan_id",
         "goal_id",
+        "goal_version",
         "incident_id",
         "workflow_run_id",
         "correlation_id",
@@ -107,6 +109,8 @@ def make_verification(**overrides) -> VerificationRun:
     data = dict(
         verification_run_id="ver_001",
         goal_id="goal_001",
+        planned_goal_version=3,
+        evaluated_goal_version=3,
         incident_id="inc_001",
         plan_id="plan_001",
         action_id="act_018",
@@ -139,6 +143,8 @@ def test_verification_run_round_trip_and_linkage():
     assert dumped["outcome"] == "SUCCESS"
     assert dumped["next_decision"] == "RESOLVE"
     assert dumped["action_id"] == "act_018"
+    assert dumped["planned_goal_version"] == 3
+    assert dumped["evaluated_goal_version"] == 3
     assert VerificationRun.model_validate(dumped) == run
 
 

@@ -386,6 +386,8 @@ const MERCHANT_STATUS_BY_INCIDENT: Record<string, MerchantDecisionStatus> = {
   POLICY_BLOCKED: "Blocked — needs your review",
   NO_ACTION: "Reviewed — no action worth taking",
   FAILED: "Attempt failed — needs you",
+  CLOSED_BY_MERCHANT: "Closed by you",
+  AWAITING_MERCHANT: "Waiting on your review",
 };
 
 /** Generic versions of the console's per-signal story headlines. */

@@ -299,6 +299,22 @@ describe("cycle status", () => {
     assert.equal(status.status, "Reviewed — no action worth taking");
   });
 
+  test("merchant acceptance stays closed instead of falling back to watching", () => {
+    const status = cycleStatus(
+      cycle({
+        decision_id: "inc_closed",
+        incident: {
+          incident_id: "inc_closed",
+          status: "CLOSED_BY_MERCHANT",
+          severity: "high",
+          signal_type: "inventory_plan_at_risk",
+        },
+      }),
+      [],
+    );
+    assert.equal(status.status, "Closed by you");
+  });
+
   test("with no incident it derives from the triggered detector and stays Watching", () => {
     const status = cycleStatus(
       cycle({

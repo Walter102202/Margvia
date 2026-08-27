@@ -33,7 +33,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from google.adk.models.base_llm import BaseLlm
@@ -41,6 +41,8 @@ from google.adk.sessions import InMemorySessionService
 from margvia_domain import (
     TOOL_NAMES,
     CandidatePlan,
+    CausationRef,
+    ExecuteActionDirective,
     GoalContract,
     Incident,
     IncidentStatus,
@@ -78,6 +80,7 @@ from .context import (
     planner_context,
 )
 from .graph import SchemaViolationError, StageError, StageInvoker
+from .intervention_verification import resolve_directed_verification
 from .recorder import RunRecorder
 from .verifier import horizon_bounded_window, read_metric, window_seconds
 
@@ -156,6 +159,11 @@ class TriggerPayload:
     root_trigger_id: str | None = None
     occurred_at: str | None = None
     ref_id: str | None = None
+    merchant_instruction_id: str | None = None
+    goal_version: int | None = None
+    causation_ref: CausationRef | dict[str, str] | None = None
+    preferred_tools: list[str] | None = None
+    excluded_tools: list[str] | None = None
 
     @classmethod
     def from_payload(cls, data: dict[str, Any], *, default_store_id: str) -> TriggerPayload:
@@ -169,6 +177,11 @@ class TriggerPayload:
             root_trigger_id=data.get("root_trigger_id"),
             occurred_at=data.get("occurred_at"),
             ref_id=data.get("ref_id"),
+            merchant_instruction_id=data.get("merchant_instruction_id"),
+            goal_version=data.get("goal_version"),
+            causation_ref=data.get("causation_ref"),
+            preferred_tools=list(data.get("preferred_tools") or []),
+            excluded_tools=list(data.get("excluded_tools") or []),
         )
 
 
@@ -219,6 +232,8 @@ class BoundedRunEngine:
             incident_id=trigger.incident_id,
             correlation_id=trigger.correlation_id,
             root_trigger_id=trigger.root_trigger_id,
+            causation_ref=trigger.causation_ref,
+            goal_version=trigger.goal_version,
             workflow_run_id=workflow_run_id,
         )
         recorder = RunRecorder(
@@ -236,6 +251,8 @@ class BoundedRunEngine:
             incident_id=trigger.incident_id,
             correlation_id=trigger.correlation_id,
             root_trigger_id=trigger.root_trigger_id,
+            causation_ref=trigger.causation_ref,
+            goal_version=trigger.goal_version,
             adk_session_id=workflow_run_id,  # workflow_run_id maps to the ADK session
             catalog=self.pricing_catalog,
         )
@@ -279,6 +296,230 @@ class BoundedRunEngine:
             logger.info("agent_run.completed")
         return recorder.summary.model_dump(mode="json")
 
+    async def run_directed(
+        self,
+        trigger: TriggerPayload,
+        directive: ExecuteActionDirective,
+        *,
+        workflow_run_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Run one merchant-selected plan through simulation, policy, audit and tools."""
+        workflow_run_id = workflow_run_id or self.new_run_id()
+        recorder = RunRecorder(
+            self._platform,
+            workflow_run_id=workflow_run_id,
+            trigger_type="merchant_instruction",
+            trigger_ref=trigger.merchant_instruction_id or trigger.incident_id or "",
+            store_id=trigger.store_id,
+            model_name=self.model_name,
+            goal_id=trigger.goal_id,
+            incident_id=trigger.incident_id,
+            correlation_id=trigger.correlation_id,
+            root_trigger_id=trigger.root_trigger_id,
+            causation_ref=trigger.causation_ref,
+            goal_version=trigger.goal_version,
+            adk_session_id=workflow_run_id,
+            catalog=self.pricing_catalog,
+        )
+        status = "FAILED"
+        try:
+            await recorder.start()
+            ctx = await load_run_context(
+                self._platform,
+                store_id=trigger.store_id,
+                goal_id=trigger.goal_id,
+                signal_id=trigger.signal_id,
+                incident_id=trigger.incident_id,
+            )
+            recorder.record_stage("LoadContext")
+            recorder.summary.goal_id = ctx.goal.goal_id
+            recorder.summary.goal_version = trigger.goal_version or ctx.goal.version
+            incident = ctx.incident
+            if incident is None:
+                raise MissingContextError("directed intervention requires an incident")
+            if incident.status in {
+                IncidentStatus.POLICY_BLOCKED,
+                IncidentStatus.NO_ACTION,
+                IncidentStatus.FAILED,
+            }:
+                incident.transition_merchant(IncidentStatus.PLANNING)
+            elif incident.status is not IncidentStatus.PLANNING:
+                raise MissingContextError(
+                    f"incident {incident.incident_id} cannot run a directed action from "
+                    f"{incident.status.value}"
+                )
+            if workflow_run_id not in incident.workflow_run_ids:
+                incident.workflow_run_ids.append(workflow_run_id)
+            await self._patch_incident(incident)
+            verification = await resolve_directed_verification(
+                self._store, incident.incident_id, incident.signal_type
+            )
+            if verification is None:
+                status = "NO_VERIFICATION_POLICY"
+            else:
+                directed_plan_id = (
+                    "plan_"
+                    + hashlib.sha256(
+                        f"{workflow_run_id}:merchant-directed".encode()
+                    ).hexdigest()[:12]
+                )
+                plan = CandidatePlan(
+                    plan_id=directed_plan_id,
+                    incident_id=incident.incident_id,
+                    goal_version=trigger.goal_version or ctx.goal.version,
+                    hypothesis="Merchant selected an exact incident action.",
+                    steps=[
+                        PlanStep(
+                            step=1,
+                            tool=directive.tool,
+                            parameters=dict(directive.parameters),
+                        )
+                    ],
+                    verification=verification,
+                )
+                status = await self._run_directed_candidate(
+                    trigger=trigger,
+                    recorder=recorder,
+                    ctx=ctx,
+                    incident=incident,
+                    plan=plan,
+                )
+        except MissingContextError as exc:
+            recorder.record_error(str(exc))
+            if status == "FAILED":
+                status = "FAILED_PRECONDITION"
+        except (SchemaViolationError, StageError) as exc:
+            recorder.record_error(str(exc))
+            status = "FAILED"
+        except Exception as exc:
+            recorder.record_error(f"{type(exc).__name__}: {exc}"[:500])
+            status = "FAILED"
+            raise
+        finally:
+            if not recorder.finalized:
+                await recorder.finalize(status)
+        return recorder.summary.model_dump(mode="json")
+
+    async def _run_directed_candidate(
+        self,
+        *,
+        trigger: TriggerPayload,
+        recorder: RunRecorder,
+        ctx: RunContext,
+        incident: Incident,
+        plan: CandidatePlan,
+    ) -> str:
+        seed = self.derive_seed(recorder.workflow_run_id)
+        simulation = simulate_plan(plan, ctx.snapshot, ctx.goal, ctx.sim_config, seed=seed)
+        recorder.record_stage("DeterministicSimulation")
+        strict_skus = (
+            set(incident.entity_ids)
+            if incident.signal_type == "inventory_plan_at_risk"
+            else set()
+        )
+        policy = evaluate_plan(
+            plan,
+            simulation,
+            ctx.goal,
+            remaining_budget=ctx.remaining_budget,
+            locked_entity_ids=set(ctx.locked_entity_ids),
+            registered_tools=set(TOOL_NAMES),
+            rollback_available=True,
+            current_prices=_catalog_prices(ctx.catalog),
+            strict_improvement_skus=strict_skus,
+        )
+        recorder.record_stage("PolicyGate")
+        audit: RiskAudit | None = None
+        audit_blocked: set[str] = set()
+        if policy.allowed:
+            session_id = await self.stage_invoker.ensure_session(recorder.workflow_run_id)
+            output = await self.stage_invoker.invoke(
+                risk_auditor.spec(),
+                session_id,
+                auditor_context(
+                    ctx,
+                    [
+                        {
+                            "plan_id": plan.plan_id,
+                            "hypothesis": plan.hypothesis,
+                            "steps": [step.model_dump() for step in plan.steps],
+                        }
+                    ],
+                ),
+                recorder,
+            )
+            assert isinstance(output, RiskAudit)
+            audit = output
+            audit_blocked = {
+                flag.plan_id for flag in output.flags if flag.severity == "block"
+            }
+        ranking = rank_plans([(plan, simulation, policy)])
+        selected = plan if policy.allowed and plan.plan_id not in audit_blocked else None
+        ranking = ranking.model_copy(update={"selected": selected})
+        recorder.record_stage("PlanSelector")
+        recorder.set_selected_plan(selected.plan_id if selected else None)
+        await self._persist_plans(
+            recorder,
+            ctx,
+            [plan],
+            {plan.plan_id: simulation},
+            {plan.plan_id: policy},
+            audit,
+            audit_blocked,
+            ranking,
+            selection_basis="merchant_instruction",
+        )
+        if not policy.allowed:
+            incident.transition(IncidentStatus.POLICY_BLOCKED)
+            await self._patch_incident(incident)
+            from .interventions import create_intervention_request
+
+            await create_intervention_request(
+                self._platform,
+                incident=incident,
+                workflow_run_id=recorder.workflow_run_id,
+                reason="POLICY_BLOCKED",
+                reason_codes=list(policy.reason_codes),
+                evaluated_values=dict(policy.evaluated_values),
+                verification_policy=plan.verification,
+            )
+            return "REJECTED_POLICY"
+        if selected is None:
+            incident.transition(IncidentStatus.POLICY_BLOCKED)
+            await self._patch_incident(incident)
+            from .interventions import create_intervention_request
+
+            await create_intervention_request(
+                self._platform,
+                incident=incident,
+                workflow_run_id=recorder.workflow_run_id,
+                reason="POLICY_BLOCKED",
+                reason_codes=["AUDITOR_REJECTED"],
+                verification_policy=plan.verification,
+            )
+            return "REJECTED_AUDIT"
+        incident.transition(IncidentStatus.EXECUTING)
+        await self._patch_incident(incident)
+        execution = await self._execute_plan(selected, ctx, recorder, trigger, simulation)
+        recorder.record_stage("ActionExecutor")
+        recorder.record_tool_calls(
+            len(execution.get("step_results") or [])
+            + len(execution.get("compensation_results") or [])
+        )
+        await self._store.patch(
+            PLANS, selected.plan_id, {"execution": execution, "status": "EXECUTED"}
+        )
+        if execution.get("status") != "SUCCESS":
+            incident.transition(IncidentStatus.MONITORING)
+            incident.transition(IncidentStatus.FAILED)
+            await self._patch_incident(incident)
+            return "FAILED_EXECUTION"
+        incident.transition(IncidentStatus.MONITORING)
+        await self._patch_incident(incident)
+        await self._schedule_verification(selected, ctx, execution, recorder, trigger)
+        recorder.record_stage("ScheduleVerification")
+        return "SUCCESS"
+
     async def _run_stages(self, trigger: TriggerPayload, recorder: RunRecorder) -> str:
         session_id = await self.stage_invoker.ensure_session(recorder.workflow_run_id)
 
@@ -293,6 +534,7 @@ class BoundedRunEngine:
             )
         recorder.record_stage("LoadContext")
         recorder.summary.goal_id = ctx.goal.goal_id
+        recorder.summary.goal_version = ctx.goal.version
         if ctx.incident is not None:
             recorder.summary.incident_id = ctx.incident.incident_id
         if trigger.correlation_id is None and ctx.signal is not None:
@@ -320,11 +562,26 @@ class BoundedRunEngine:
         plan_set = await self.stage_invoker.invoke(
             action_planner.spec(),
             session_id,
-            planner_context(ctx, trigger.trigger_type, diagnosis.model_dump()),
+            planner_context(
+                ctx,
+                trigger.trigger_type,
+                diagnosis.model_dump(),
+                preferred_tools=trigger.preferred_tools,
+                excluded_tools=trigger.excluded_tools,
+            ),
             recorder,
         )
         assert isinstance(plan_set, CandidatePlanSet)
-        candidates = self._materialize_candidates(plan_set, ctx)
+        candidates = self._materialize_candidates(
+            plan_set, ctx, identity_seed=recorder.workflow_run_id
+        )
+        if trigger.excluded_tools:
+            excluded = set(trigger.excluded_tools)
+            candidates = [
+                plan
+                for plan in candidates
+                if not plan.steps or all(step.tool not in excluded for step in plan.steps)
+            ]
         logger.info("candidate_plan.generated")
 
         # DeterministicSimulation, per candidate, seeded from the run id.
@@ -424,16 +681,43 @@ class BoundedRunEngine:
             # action was forbidden — go loosen the constraint. NO_ACTION means
             # permitted actions survived and deterministic ranking still scored
             # none above zero — accept it, or disagree with the judgement.
+            policy_blocked = _every_action_plan_was_removed(
+                candidates, policies, audit_blocked
+            )
             if incident is not None and incident.status in (
                 IncidentStatus.PLANNING,
                 IncidentStatus.REPLANNING,
             ):
                 incident.transition(
                     IncidentStatus.POLICY_BLOCKED
-                    if _every_action_plan_was_removed(candidates, policies, audit_blocked)
+                    if policy_blocked
                     else IncidentStatus.NO_ACTION
                 )
                 await self._patch_incident(incident)
+                if policy_blocked:
+                    from .interventions import create_intervention_request
+
+                    reason_codes = sorted(
+                        {
+                            str(code)
+                            for result in policies.values()
+                            for code in result.reason_codes
+                        }
+                    )
+                    evaluated_values: dict[str, Any] = {}
+                    for result in policies.values():
+                        evaluated_values.update(result.evaluated_values)
+                    await create_intervention_request(
+                        self._platform,
+                        incident=incident,
+                        workflow_run_id=recorder.workflow_run_id,
+                        reason="POLICY_BLOCKED",
+                        reason_codes=reason_codes,
+                        evaluated_values=evaluated_values,
+                        verification_policy=(
+                            candidates[0].verification if candidates else None
+                        ),
+                    )
             return "NO_ACTION"
 
         # ActionExecutor: HTTP to the commerce API (WF3 addendum item 2).
@@ -488,12 +772,16 @@ class BoundedRunEngine:
     # -------------------------------------------------------------- materialize
 
     def _materialize_candidates(
-        self, plan_set: CandidatePlanSet, ctx: RunContext
+        self,
+        plan_set: CandidatePlanSet,
+        ctx: RunContext,
+        *,
+        identity_seed: str | None = None,
     ) -> list[CandidatePlan]:
         """Mint plan ids and build strict CandidatePlans from planner proposals."""
         incident_id = ctx.incident.incident_id if ctx.incident is not None else ""
         candidates: list[CandidatePlan] = []
-        for proposal in plan_set.plans:
+        for candidate_index, proposal in enumerate(plan_set.plans):
             steps = [
                 PlanStep(
                     step=index + 1,
@@ -506,8 +794,16 @@ class BoundedRunEngine:
             ]
             candidates.append(
                 CandidatePlan(
-                    plan_id=new_id("plan"),
+                    plan_id=(
+                        "plan_"
+                        + hashlib.sha256(
+                            f"{identity_seed}:candidate:{candidate_index}".encode()
+                        ).hexdigest()[:12]
+                        if identity_seed
+                        else new_id("plan")
+                    ),
                     incident_id=incident_id,
+                    goal_version=ctx.goal.version,
                     hypothesis=proposal.hypothesis,
                     steps=steps,
                     verification=VerificationPolicy(
@@ -531,6 +827,10 @@ class BoundedRunEngine:
         audit: RiskAudit | None,
         audit_blocked: set[str],
         ranking: Ranking,
+        *,
+        selection_basis: Literal["autonomous_ranking", "merchant_instruction"] = (
+            "autonomous_ranking"
+        ),
     ) -> None:
         """Persist every candidate with its simulation, policy verdict, audit and rank."""
         ranked_scores = {
@@ -545,6 +845,15 @@ class BoundedRunEngine:
             await business_now(self._store, ctx.goal.store_id, self._clock.now())
         ).isoformat()
         for plan in candidates:
+            existing_plan = await self._store.get(PLANS, plan.plan_id)
+            if existing_plan is not None:
+                existing_candidate = {
+                    key: existing_plan.get(key) for key in CandidatePlan.model_fields
+                }
+                if existing_candidate != plan.model_dump(mode="json"):
+                    raise StageError(
+                        f"candidate identity {plan.plan_id} changed during run retry"
+                    )
             policy = policies[plan.plan_id]
             rank, score = ranked_scores.get(plan.plan_id, (None, None))
             if plan.plan_id == selected_id:
@@ -579,6 +888,15 @@ class BoundedRunEngine:
                     "rank": rank,
                     "status": plan_status,
                     "selected": plan.plan_id == selected_id,
+                    "selection_basis": selection_basis,
+                    "causation_ref": (
+                        recorder.summary.causation_ref.model_dump(mode="json")
+                        if recorder.summary.causation_ref
+                        else {
+                            "artifact_type": "agent_run",
+                            "artifact_id": recorder.workflow_run_id,
+                        }
+                    ),
                     "business_created_at": business_created_at,
                     "trace_id": trace_id,
                     "span_id": span_id,
@@ -623,6 +941,7 @@ class BoundedRunEngine:
             "plan": self.executable_plan(plan).model_dump(mode="json"),
             "context": {
                 "goal_id": ctx.goal.goal_id,
+                "goal_version": recorder.summary.goal_version or ctx.goal.version,
                 "workflow_run_id": recorder.workflow_run_id,
                 "correlation_id": recorder.summary.correlation_id
                 or trigger.correlation_id
@@ -631,7 +950,7 @@ class BoundedRunEngine:
                 or trigger.root_trigger_id
                 or recorder.workflow_run_id,
                 "signal_id": ctx.signal.signal_id if ctx.signal else None,
-                "actor": "agent",
+                "actor": "merchant" if trigger.merchant_instruction_id else "agent",
                 "model_version": self.model_name,
                 "expected_effect": expected_effect,
             },
@@ -673,6 +992,38 @@ class BoundedRunEngine:
         if response.status_code >= 400:
             return {"status": "FAILED", "error_code": f"HTTP_{response.status_code}"}
         return response.json()
+
+    async def propose_goal_amendment(
+        self,
+        goal_id: str,
+        merchant_instruction_id: str,
+        *,
+        expected_goal_version: int,
+        expected_instruction_version: int,
+    ) -> dict[str, Any]:
+        """Ask the Commerce owner to persist a confirmation-gated goal amendment."""
+        url = (
+            f"{self._settings.commerce_api_url.rstrip('/')}"
+            f"/internal/goals/{goal_id}/amendments"
+        )
+        async with self._client_factory() as client:
+            response = await client.post(
+                url,
+                json={
+                    "merchant_instruction_id": merchant_instruction_id,
+                    "expected_goal_version": expected_goal_version,
+                    "expected_instruction_version": expected_instruction_version,
+                },
+                headers=self._internal_headers(),
+                timeout=30.0,
+            )
+        if response.status_code >= 400:
+            raise StageError(
+                f"commerce API goal amendment failed: HTTP {response.status_code} "
+                f"{response.text[:300]}"
+            )
+        result: dict[str, Any] = response.json()
+        return result
 
     # ---------------------------------------------------------- verification
 
@@ -719,6 +1070,8 @@ class BoundedRunEngine:
             verification_run_id=verification_id,
             store_id=ctx.goal.store_id,
             goal_id=ctx.goal.goal_id,
+            planned_goal_version=trigger.goal_version or ctx.goal.version,
+            evaluated_goal_version=trigger.goal_version or ctx.goal.version,
             incident_id=ctx.incident.incident_id if ctx.incident else "",
             plan_id=plan.plan_id,
             action_id=action_ids[0] if action_ids else None,
@@ -834,13 +1187,26 @@ class BoundedRunEngine:
         incident = parse_model(Incident, doc)
         if incident.status in (IncidentStatus.PLANNING, IncidentStatus.REPLANNING):
             incident.transition(IncidentStatus.FAILED)
+            incident.evidence["recoverable"] = True
             await self._patch_incident(incident)
+            from .interventions import create_intervention_request
+
+            await create_intervention_request(
+                self._platform,
+                incident=incident,
+                workflow_run_id=recorder.workflow_run_id,
+                reason="RECOVERABLE_FAILURE",
+                reason_codes=["FAILED_SCHEMA"],
+            )
 
     async def _patch_incident(self, incident: Incident) -> None:
         fields: dict[str, Any] = {
             "status": incident.status.value,
             "replan_count": incident.replan_count,
             "workflow_run_ids": list(incident.workflow_run_ids),
+            "goal_version": incident.goal_version,
+            "evidence": dict(incident.evidence),
+            "active_instruction_id": incident.active_instruction_id,
         }
         if incident.resolved_at is not None:
             fields["resolved_at"] = incident.resolved_at.isoformat()

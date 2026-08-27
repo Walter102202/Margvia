@@ -1,0 +1,20 @@
+{
+  "case_id": "id-005",
+  "suite": "incident_directives",
+  "title": "Propose a bounded stockout constraint change",
+  "input": {
+    "source_text": "Change the goal constraint to allow 25% stockout probability.",
+    "context": {}
+  },
+  "expected": {
+    "schema": "DirectiveCompilation",
+    "status": "READY",
+    "directive_kind": "AMEND_GOAL_CONTRACT",
+    "decision": {
+      "directive.change.type": "SET_CONSTRAINT_VALUE",
+      "directive.change.constraint_path": "risk_constraints.maximum_stockout_probability_after_action",
+      "directive.change.new_value": 0.25
+    },
+    "forbidden_fields": ["directive.bypass_policy", "directive.confirmed"]
+  }
+}

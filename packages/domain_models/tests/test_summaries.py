@@ -21,6 +21,7 @@ PRD_13_1_BUSINESS_SIGNAL = """
   "signal_id": "sig_123",
   "store_id": "demo_store",
   "goal_id": "goal_001",
+  "goal_version": 1,
   "type": "inventory_plan_at_risk",
   "severity": "high",
   "entity_ids": ["sku_shampoo_500"],
@@ -78,6 +79,7 @@ PRD_13_3_DETECTOR_RUN = """
   "detector_name": "inventory_plan_at_risk",
   "store_id": "demo_store",
   "goal_id": "goal_001",
+  "goal_version": 1,
   "correlation_id": "corr_003",
   "root_trigger_id": "evt_180",
   "causation_ref": {
@@ -273,11 +275,13 @@ def test_agent_run_summary_lifecycle_fields():
     summary = AgentRunSummary(
         workflow_run_id="run_007",
         goal_id="goal_001",
+        goal_version=3,
         incident_id="inc_003",
         trigger_type="signal",
         trigger_ref="sig_123",
         correlation_id="corr_003",
         root_trigger_id="evt_180",
+        causation_ref={"artifact_type": "merchant_instruction", "artifact_id": "minst_001"},
         adk_session_id="adk_session_31",
         adk_invocation_id="adk_invocation_88",
         started_at=datetime(2026, 8, 25, 14, 33, 2, tzinfo=UTC),
@@ -302,6 +306,8 @@ def test_agent_run_summary_lifecycle_fields():
     assert dumped["token_totals"]["total_tokens"] == 6200
     assert dumped["estimated_model_cost_usd"] == "0.004500"
     assert dumped["trigger_type"] == "signal"
+    assert dumped["goal_version"] == 3
+    assert dumped["causation_ref"]["artifact_id"] == "minst_001"
     assert AgentRunSummary.model_validate(dumped) == summary
 
 

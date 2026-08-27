@@ -24,6 +24,7 @@ import type {
   BusinessStory,
   GoalContract,
   GoalContractDraft,
+  GoalAmendment,
   GoalCosts,
   GuidedGoalCompileRequest,
   GuidedGoalCompileResponse,
@@ -31,6 +32,7 @@ import type {
   Incident,
   IncidentList,
   IncidentTrace,
+  IncidentThread,
   IngestResult,
   InventoryAdjustmentIn,
   InventoryInboundIn,
@@ -45,6 +47,8 @@ import type {
   ScenarioSummary,
   SessionIn,
   StorefrontView,
+  SubmitIncidentMessage,
+  MerchantInstruction,
   StorefrontPurchaseIn,
   StorefrontPurchaseResult,
   ToolCallRequest,
@@ -212,6 +216,37 @@ export const api = {
   },
   incidentTrace: (incidentId: string) =>
     get<IncidentTrace>(`/v1/incidents/${encodeURIComponent(incidentId)}/trace`),
+  incidentThread: (incidentId: string) =>
+    get<IncidentThread>(`/v1/incidents/${encodeURIComponent(incidentId)}/thread`),
+  submitIncidentMessage: (incidentId: string, body: SubmitIncidentMessage) =>
+    post<MerchantInstruction>(
+      `/v1/incidents/${encodeURIComponent(incidentId)}/messages`,
+      body,
+    ),
+  confirmGoalAmendment: (
+    goalId: string,
+    amendmentId: string,
+    body: {
+      expected_goal_store_version: number;
+      expected_goal_version: number;
+      expected_amendment_version: number;
+    },
+  ) =>
+    post<{ amendment: GoalAmendment; event_id: string; reevaluation_status: string }>(
+      `/v1/goals/${encodeURIComponent(goalId)}/amendments/` +
+        `${encodeURIComponent(amendmentId)}/confirm`,
+      body,
+    ),
+  declineGoalAmendment: (
+    goalId: string,
+    amendmentId: string,
+    body: { expected_amendment_version: number },
+  ) =>
+    post<GoalAmendment>(
+      `/v1/goals/${encodeURIComponent(goalId)}/amendments/` +
+        `${encodeURIComponent(amendmentId)}/decline`,
+      body,
+    ),
   action: (actionId: string) => get<ActionRecord>(`/v1/actions/${encodeURIComponent(actionId)}`),
   rollbackAction: (actionId: string) =>
     post<ToolCallResult>(`/v1/actions/${encodeURIComponent(actionId)}/rollback`),
@@ -486,6 +521,16 @@ export function useIncidentTrace(
   return useSWR<IncidentTrace, ApiError>(
     incidentId ? `incidents/${incidentId}/trace` : null,
     () => api.incidentTrace(incidentId as string),
+    live,
+  );
+}
+
+export function useIncidentThread(
+  incidentId: string | null | undefined,
+): SWRResponse<IncidentThread, ApiError> {
+  return useSWR<IncidentThread, ApiError>(
+    incidentId ? `incidents/${incidentId}/thread` : null,
+    () => api.incidentThread(incidentId as string),
     live,
   );
 }

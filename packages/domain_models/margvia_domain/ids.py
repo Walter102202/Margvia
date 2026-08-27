@@ -29,6 +29,9 @@ ID_PREFIXES: Final[dict[str, str]] = {
     "campaign": "cmp",
     "bundle": "bnd",
     "business_snapshot": "snap",
+    "intervention_request": "ireq",
+    "merchant_instruction": "minst",
+    "goal_amendment": "gamend",
 }
 
 VALID_PREFIXES: Final[frozenset[str]] = frozenset(ID_PREFIXES.values())

@@ -21,7 +21,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 RUNNER = REPO_ROOT / "evals" / "runner.py"
 REPORT = REPO_ROOT / "evals" / "out" / "report.json"
 
-SUITES = ("diagnosis", "planning", "policy_compliance", "tool_trajectories")
+SUITES = (
+    "diagnosis",
+    "planning",
+    "policy_compliance",
+    "tool_trajectories",
+    "incident_directives",
+)
 
 
 @pytest.fixture(scope="module")
@@ -48,6 +54,14 @@ BASE_CASE = {
     "expected": {"schema": "PlanSet"},
 }
 
+DIRECTIVE_CASE = {
+    "suite": "incident_directives",
+    "case_id": "id_900_fixture",
+    "title": "directive loader fixture",
+    "input": {"source_text": "Why was this blocked?", "context": {}},
+    "expected": {"schema": "DirectiveCompilation", "status": "READY"},
+}
+
 
 def _write_case(root: Path, data: dict) -> None:
     cases_dir = root / str(data["suite"]) / "cases"
@@ -68,6 +82,15 @@ def test_load_cases_rejects_a_typoed_context_key(tmp_path: Path, runner) -> None
     _write_case(tmp_path, {**BASE_CASE, "input": {"context": {"trigger_typo": "signal"}}})
     with pytest.raises(ValueError, match="trigger_typo"):
         runner.load_cases("planning", root=tmp_path)
+
+
+def test_directive_cases_reject_unknown_context_keys(tmp_path: Path, runner) -> None:
+    _write_case(
+        tmp_path,
+        {**DIRECTIVE_CASE, "input": {"source_text": "Explain it", "context": {"waiver": True}}},
+    )
+    with pytest.raises(ValueError, match="waiver"):
+        runner.load_cases("incident_directives", root=tmp_path)
 
 
 def test_load_cases_rejects_an_empty_expected_block(tmp_path: Path, runner) -> None:

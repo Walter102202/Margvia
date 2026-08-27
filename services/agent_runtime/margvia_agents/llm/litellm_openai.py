@@ -35,6 +35,7 @@ from ..graph import STAGE_MARKER_PREFIX
 #: named that exact set; ``max`` is not in this model's vocabulary).
 STAGE_REASONING_EFFORT: Final[dict[str, str]] = {
     "ObjectiveCompiler": "medium",
+    "IncidentDirectiveCompiler": "medium",
     "CommerceDirector": "medium",
     "ActionPlanner": "xhigh",
     "RiskAuditor": "medium",

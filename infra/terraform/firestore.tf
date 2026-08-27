@@ -111,6 +111,15 @@ locals {
       collection = "actions"
       fields     = [["incident_id", "ASCENDING"], ["started_at", "ASCENDING"]]
     }
+    # Merchant-intervention design extension: incident thread and goal history.
+    merchant_instructions_store_incident_created = {
+      collection = "merchant_instructions"
+      fields     = [["store_id", "ASCENDING"], ["incident_id", "ASCENDING"], ["created_at", "ASCENDING"]]
+    }
+    goal_amendments_store_goal_created = {
+      collection = "goal_amendments"
+      fields     = [["store_id", "ASCENDING"], ["goal_id", "ASCENDING"], ["created_at", "ASCENDING"]]
+    }
     # commerce_api Scenario Lab: latest run per scenario.
     scenario_runs_scenario_virtual_start = {
       collection = "scenario_runs"

@@ -32,6 +32,7 @@ class DetectorRun(DomainModel):
     detector_name: SignalType
     store_id: str
     goal_id: str | None = None
+    goal_version: int = Field(default=1, ge=1)
     correlation_id: str
     root_trigger_id: str
     causation_ref: CausationRef | None = None
@@ -151,6 +152,7 @@ class BusinessSignal(DomainModel):
     signal_id: str
     store_id: str
     goal_id: str | None = None
+    goal_version: int = Field(default=1, ge=1)
     type: SignalType
     severity: Severity
     entity_ids: list[str] = Field(default_factory=list)
@@ -228,11 +230,13 @@ class AgentRunSummary(DomainModel):
     workflow_run_id: str
     store_id: str = "demo_store"
     goal_id: str | None = None
+    goal_version: int | None = Field(default=None, ge=1)
     incident_id: str | None = None
     trigger_type: TriggerType
     trigger_ref: str
     correlation_id: str | None = None
     root_trigger_id: str | None = None
+    causation_ref: CausationRef | None = None
     adk_session_id: str | None = None
     adk_invocation_id: str | None = None
     started_at: datetime

@@ -25,7 +25,9 @@ from margvia_platform import Platform, Settings, build_platform
 from margvia_tools.executor import ToolGateway
 
 from .domain.event_service import EventService
+from .domain.goal_amendment_service import GoalAmendmentService
 from .domain.goal_service import GoalService
+from .domain.intervention_service import InterventionService
 from .domain.sandbox_service import SandboxService
 from .domain.scenario_engine import ScenarioEngine
 from .domain.storefront_purchase_service import StorefrontPurchaseService
@@ -40,6 +42,7 @@ from .routes import (
     incidents,
     internal_actions,
     internal_reviews,
+    interventions,
     sandbox,
     scenario,
     storefront,
@@ -129,6 +132,8 @@ def create_app(
     app.state.goal_service = GoalService(
         platform, PRODUCER_VERSION, client_factory, id_token_provider=id_token_provider
     )
+    app.state.goal_amendment_service = GoalAmendmentService(platform, PRODUCER_VERSION)
+    app.state.intervention_service = InterventionService(platform)
     app.state.scenario_engine = ScenarioEngine(
         platform, event_service, PRODUCER_VERSION, base_dir=scenarios_dir
     )
@@ -138,6 +143,9 @@ def create_app(
     app.include_router(dashboard.router)
     app.include_router(decisions.router)
     app.include_router(incidents.router)
+    app.include_router(interventions.router)
+    app.include_router(interventions.goal_router)
+    app.include_router(interventions.internal_router)
     app.include_router(detector_runs.router)
     app.include_router(actions.router)
     app.include_router(commerce.router)

@@ -168,7 +168,8 @@ async def test_publish_payload_matches_locked_contract(platform):
     assert payload == {
         "trigger_type": "signal",
         "store_id": STORE_ID,
-        "goal_id": "goal_001",
+            "goal_id": "goal_001",
+            "goal_version": 1,
         "signal_id": result.signal_ids[0],
         "incident_id": result.incident_ids[0],
         "correlation_id": event.correlation_id,

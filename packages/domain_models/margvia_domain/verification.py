@@ -36,6 +36,8 @@ class VerificationRun(DomainModel):
     verification_run_id: str
     store_id: str = "demo_store"
     goal_id: str
+    planned_goal_version: int = Field(default=1, ge=1)
+    evaluated_goal_version: int = Field(default=1, ge=1)
     incident_id: str
     plan_id: str | None = None
     action_id: str | None = None

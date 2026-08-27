@@ -31,28 +31,29 @@ locals {
   # (packages/platform/margvia_platform/settings.py). Flipping local -> GCP is
   # exactly this environment, no code changes (PRD section 8).
   margvia_gcp_env = {
-    MARGVIA_MODE                   = "gcp"
-    MARGVIA_STORE                  = "firestore"
-    MARGVIA_BUS                    = "pubsub"
-    MARGVIA_TASKS                  = "cloudtasks"
-    MARGVIA_MODEL_BACKEND          = "vertex"
-    MARGVIA_TELEMETRY              = "gcp"
-    MARGVIA_TIME_SCALE             = var.time_scale
-    MARGVIA_STORE_ID               = var.store_id
-    MARGVIA_COMMERCE_API_URL       = local.commerce_api_url
-    MARGVIA_SIGNAL_WORKER_URL      = local.signal_worker_url
-    MARGVIA_AGENT_RUNTIME_URL      = local.agent_runtime_url
-    MARGVIA_GOOGLE_CLOUD_PROJECT   = var.project_id
-    MARGVIA_GOOGLE_CLOUD_LOCATION  = var.region
-    MARGVIA_TOPIC_COMMERCE_EVENTS  = google_pubsub_topic.commerce_events.name
-    MARGVIA_TOPIC_BUSINESS_SIGNALS = google_pubsub_topic.business_signals.name
-    MARGVIA_TOPIC_AGENT_RUN_EVENTS = google_pubsub_topic.agent_run_events.name
-    MARGVIA_QUEUE_VERIFICATION     = google_cloud_tasks_queue.verification.name
-    MARGVIA_QUEUE_RETRY            = google_cloud_tasks_queue.retry.name
+    MARGVIA_MODE                        = "gcp"
+    MARGVIA_STORE                       = "firestore"
+    MARGVIA_BUS                         = "pubsub"
+    MARGVIA_TASKS                       = "cloudtasks"
+    MARGVIA_MODEL_BACKEND               = "vertex"
+    MARGVIA_TELEMETRY                   = "gcp"
+    MARGVIA_TIME_SCALE                  = var.time_scale
+    MARGVIA_STORE_ID                    = var.store_id
+    MARGVIA_COMMERCE_API_URL            = local.commerce_api_url
+    MARGVIA_SIGNAL_WORKER_URL           = local.signal_worker_url
+    MARGVIA_AGENT_RUNTIME_URL           = local.agent_runtime_url
+    MARGVIA_GOOGLE_CLOUD_PROJECT        = var.project_id
+    MARGVIA_GOOGLE_CLOUD_LOCATION       = var.region
+    MARGVIA_TOPIC_COMMERCE_EVENTS       = google_pubsub_topic.commerce_events.name
+    MARGVIA_TOPIC_BUSINESS_SIGNALS      = google_pubsub_topic.business_signals.name
+    MARGVIA_TOPIC_AGENT_RUN_EVENTS      = google_pubsub_topic.agent_run_events.name
+    MARGVIA_QUEUE_VERIFICATION          = google_cloud_tasks_queue.verification.name
+    MARGVIA_QUEUE_MERCHANT_INSTRUCTIONS = google_cloud_tasks_queue.merchant_instructions.name
+    MARGVIA_QUEUE_RETRY                 = google_cloud_tasks_queue.retry.name
     # Service account named in the OIDC token of every HTTP task the enqueuer
-    # creates (the Cloud Tasks API requires one). agent_runtime is the only
-    # enqueuer and its callbacks target agent_runtime itself, so it acts as its
-    # own SA -- iam.tf grants the actAs and run.invoker bindings.
+    # creates (the Cloud Tasks API requires one). commerce_api, signal_worker,
+    # and agent_runtime enqueue; callbacks authenticate as agent_runtime and
+    # target agent_runtime or signal_worker. iam.tf grants the actAs/invoker matrix.
     MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL = google_service_account.agent_runtime.email
     # Full prompt/response capture is forbidden outside local mode
     # (PRD section 24.8; enforced by a settings validator too).

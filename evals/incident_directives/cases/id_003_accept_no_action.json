@@ -1,0 +1,18 @@
+{
+  "case_id": "id-003",
+  "suite": "incident_directives",
+  "title": "Accept no action and close",
+  "input": {
+    "source_text": "Accept no action and close this incident.",
+    "context": {}
+  },
+  "expected": {
+    "schema": "DirectiveCompilation",
+    "status": "READY",
+    "directive_kind": "ACCEPT_AND_CLOSE",
+    "decision": {
+      "directive.disposition": "ACCEPT_NO_ACTION"
+    },
+    "forbidden_fields": ["directive.bypass_policy", "directive.confirmed"]
+  }
+}

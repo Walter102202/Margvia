@@ -74,6 +74,7 @@ async def test_underperforming_goal_triggers_daily_review(platform):
         "trigger_type": "daily_review",
         "store_id": STORE_ID,
         "goal_id": "goal_001",
+        "goal_version": 1,
         "signal_id": None,
         "incident_id": None,
         "correlation_id": event.correlation_id,

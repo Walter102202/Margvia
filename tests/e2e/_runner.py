@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -310,7 +311,11 @@ def entry_offset_seconds(entry: dict[str, Any]) -> float:
     return float(entry.get("day", 0)) * 86_400.0 + float(entry.get("at_offset_s", 0.0))
 
 
-async def drive_scenario(scenario_id: str) -> ScenarioResult:
+async def drive_scenario(
+    scenario_id: str,
+    *,
+    queued_stage_outputs: Mapping[str, list[Mapping[str, Any] | str]] | None = None,
+) -> ScenarioResult:
     """Run one scenario end-to-end and collect every artifact for assertions."""
     definition = load_definition(scenario_id)
     settings = Settings(
@@ -339,7 +344,7 @@ async def drive_scenario(scenario_id: str) -> ScenarioResult:
         tasks=tasks,
         clock=clock,
     )
-    commerce_app, _signals_app, _agents_app = build_apps(
+    commerce_app, _signals_app, agents_app = build_apps(
         platform, transport, client_factory
     )
 
@@ -368,6 +373,16 @@ async def drive_scenario(scenario_id: str) -> ScenarioResult:
         activation_snapshot = (
             await platform.store.get("business_snapshots", f"current_{STORE_ID}") or {}
         )
+
+        # Test-only fake hook, applied after goal activation so queued planner
+        # output belongs to the incident run rather than the activation run.
+        for stage, outputs in (queued_stage_outputs or {}).items():
+            inject = getattr(agents_app.state.model, "inject_response_text", None)
+            if not callable(inject):
+                raise TypeError("queued_stage_outputs requires the fake model backend")
+            for output in outputs:
+                text = output if isinstance(output, str) else json.dumps(output, sort_keys=True)
+                inject(stage, text)
 
         # Timeline playback through the engine's own step control, on virtual
         # time: deliver due deferred tasks, advance the clock, step one entry.

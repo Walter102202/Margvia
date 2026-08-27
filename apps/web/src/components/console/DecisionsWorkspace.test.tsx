@@ -45,6 +45,11 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/lib/api", () => ({
+  api: {
+    submitIncidentMessage: vi.fn(),
+    confirmGoalAmendment: vi.fn(),
+    declineGoalAmendment: vi.fn(),
+  },
   useDecisions: () => ({
     data: { decisions: [inventoryStory, campaignStory], count: 2 },
     error: undefined,
@@ -63,6 +68,24 @@ vi.mock("@/lib/api", () => ({
       isLoading: !data && decisionId !== "inc_missing",
     };
   },
+  useIncident: (incidentId: string) => ({
+    data: { incident_id: incidentId, goal_version: 1, _version: 1 },
+  }),
+  useIncidentThread: (incidentId: string) => ({
+    data: {
+      incident_id: incidentId,
+      requests: [],
+      instructions: [],
+      amendments: [],
+      goal_revisions: [],
+      turns: [],
+      goal_comparisons: [],
+      active_instruction_id: null,
+      can_submit: true,
+      allowed_directives: ["REQUEST_EXPLANATION"],
+    },
+    mutate: vi.fn(),
+  }),
 }));
 
 afterEach(() => {

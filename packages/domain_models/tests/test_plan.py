@@ -16,6 +16,7 @@ PRD_16_1_CANDIDATE_PLAN = """
 {
   "plan_id": "plan_001",
   "incident_id": "inc_001",
+  "goal_version": 1,
   "hypothesis": "Replacing the constrained bundle item preserves demand while removing stockout risk.",
   "steps": [
     {

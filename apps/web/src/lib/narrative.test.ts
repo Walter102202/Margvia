@@ -41,6 +41,7 @@ describe("merchant narrative labels", () => {
     assert.match(merchantStatusTone("Change reversed"), /8a3b2e/);
     assert.match(merchantStatusTone("Blocked — needs your review"), /8a3b2e/);
     assert.match(merchantStatusTone("Attempt failed — needs you"), /8a3b2e/);
+    assert.match(merchantStatusTone("Closed by you"), /moss/);
     // A considered no-action is neither an alarm nor a success.
     assert.doesNotMatch(merchantStatusTone("Reviewed — no action worth taking"), /8a3b2e/);
     assert.equal(
@@ -60,6 +61,7 @@ describe("merchant narrative labels", () => {
     assert.ok(!isStoryInFlight("Blocked — needs your review"));
     assert.ok(!isStoryInFlight("Attempt failed — needs you"));
     assert.ok(!isStoryInFlight("Reviewed — no action worth taking"));
+    assert.ok(!isStoryInFlight("Closed by you"));
   });
 
   test("only blocked and failed outcomes wait on the merchant", () => {
@@ -71,5 +73,6 @@ describe("merchant narrative labels", () => {
     // Settled, but nothing is stuck and nothing is the merchant's to unblock:
     // the agent evaluated permitted options and judged none worth taking.
     assert.ok(!storyNeedsReview("Reviewed — no action worth taking"));
+    assert.ok(!storyNeedsReview("Closed by you"));
   });
 });

@@ -112,6 +112,9 @@ class IncidentStatus(StrEnum):
     ROLLING_BACK = "ROLLING_BACK"
     ROLLED_BACK = "ROLLED_BACK"
     FAILED = "FAILED"
+    #: The merchant deliberately accepted the current outcome or residual risk.
+    #: This is not RESOLVED: the underlying business condition may still exist.
+    CLOSED_BY_MERCHANT = "CLOSED_BY_MERCHANT"
 
 
 class IncidentPriority(IntEnum):
@@ -223,6 +226,14 @@ ExpectedDirection = Literal["increase", "decrease"]
 
 WindowType = Literal["hours", "days", "sessions", "orders"]
 
-TriggerType = Literal["signal", "daily_review", "goal_activated", "verification"]
+TriggerType = Literal[
+    "signal",
+    "daily_review",
+    "goal_activated",
+    "verification",
+    "merchant_instruction_compile",
+    "merchant_instruction",
+    "goal_amendment",
+]
 
 ExecutionStatus = Literal["SUCCESS", "FAILED", "SKIPPED_IDEMPOTENT"]

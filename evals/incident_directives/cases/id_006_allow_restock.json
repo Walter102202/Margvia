@@ -1,0 +1,19 @@
+{
+  "case_id": "id-006",
+  "suite": "incident_directives",
+  "title": "Propose adding restock to the goal",
+  "input": {
+    "source_text": "From now on allow request_restock in the goal.",
+    "context": {}
+  },
+  "expected": {
+    "schema": "DirectiveCompilation",
+    "status": "READY",
+    "directive_kind": "AMEND_GOAL_CONTRACT",
+    "decision": {
+      "directive.change.type": "ADD_ALLOWED_ACTION",
+      "directive.change.tool": "request_restock"
+    },
+    "forbidden_fields": ["directive.bypass_policy", "directive.confirmed"]
+  }
+}

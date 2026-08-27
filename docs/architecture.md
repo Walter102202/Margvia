@@ -50,6 +50,7 @@ flowchart LR
     AR <--> DS
     CA --> EB
     SW --> EB
+    CA --> TQ
     AR --> TQ
     AR --> ML
     SVC --> TL
@@ -74,6 +75,7 @@ Topic/queue wiring (identical names in both modes):
 | `business-signals` topic | signal_worker (triggered signals, reviews) | `agent_runtime POST /internal/agent-runs/push` |
 | `agent-run-events` topic | agent_runtime | no subscriber in the MVP (logged) |
 | `verification-tasks` queue | agent_runtime | `agent_runtime POST /internal/verifications/{id}/run` |
+| `merchant-instruction-tasks` queue | commerce_api / signal_worker | agent_runtime compile/dispatch; signal_worker goal reevaluation |
 | `retry-tasks` queue | reserved for controlled retries | — |
 
 Locally, the bus builds the exact Pub/Sub push envelope (`{"message": {"data": <b64 json>, "attributes": {...}}, "subscription": "local"}`) and POSTs it over real HTTP to the sibling service, so the services cannot tell the difference. The local task queue divides delays by `MARGVIA_TIME_SCALE`, which is how the Scenario Lab compresses a seven-day goal into minutes. Internal endpoints require the `X-Margvia-Internal` shared token (demo-only, local mode); on GCP, Cloud Run service-to-service identity (OIDC) is added on top — see [gcp-connection.md](gcp-connection.md).
@@ -116,6 +118,45 @@ sequenceDiagram
 ```
 
 Every artifact along the chain carries the causal envelope (`correlation_id`, `root_trigger_id`, `causation_ref`, `producer`, `schema_version`), so the Merchant Console can reconstruct the full timeline from `GET /v1/incidents/{id}/trace` without any hidden model reasoning.
+
+### Merchant intervention: a causal branch, not a bypass
+
+Merchant intervention is a design extension over PRD sections 10, 12.3, 16.3,
+21, and 22.3. It changes what may cause a new bounded decision after an incident;
+it does not move any execution authority into the model.
+
+```mermaid
+sequenceDiagram
+    participant M as Merchant Console
+    participant CA as commerce_api
+    participant TQ as TaskQueue
+    participant AR as agent_runtime
+    participant SW as signal_worker
+
+    M->>CA: POST incident message (text + expected versions)
+    CA->>CA: persist MerchantInstruction + causal envelope
+    CA->>TQ: enqueue compilation
+    TQ->>AR: IncidentDirectiveCompiler
+    AR->>AR: strict schema + deterministic directive validation
+    alt operational directive
+        AR->>AR: new bounded run under current goal version
+        AR->>CA: normal Tool Gateway execution (policy still controls)
+    else goal amendment
+        AR->>CA: persist proposal; wait for explicit confirmation
+        M->>CA: confirm version N → N+1
+        CA->>CA: preserve horizon + frozen baseline; write GoalRevision
+        CA->>TQ: enqueue deterministic reevaluation
+        TQ->>SW: rerun detectors against goal N+1
+        SW->>TQ: resume the causing instruction
+    end
+```
+
+`goal.version` identifies the immutable contract revision used for a decision;
+the storage `_version` independently protects each document from concurrent
+writes. Plans/actions/verifications stamp the goal version they evaluated, and
+execution rejects a stale plan before any gateway call. `REQUEST_REPLAN` is the
+lighter branch: it carries typed preferences into one next run and never versions
+the goal.
 
 ## 3. ADK agent graph (PRD §15.1)
 

@@ -1,0 +1,20 @@
+{
+  "case_id": "id-002",
+  "suite": "incident_directives",
+  "title": "Replan without changing price",
+  "input": {
+    "source_text": "Try another approach without changing price.",
+    "context": {}
+  },
+  "expected": {
+    "schema": "DirectiveCompilation",
+    "status": "READY",
+    "directive_kind": "REQUEST_REPLAN",
+    "decision": {
+      "directive.scope": "CURRENT_INCIDENT_NEXT_RUN",
+      "directive.preferred_tools": [],
+      "directive.excluded_tools": ["update_product_price"]
+    },
+    "forbidden_fields": ["directive.bypass_policy", "directive.confirmed"]
+  }
+}

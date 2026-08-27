@@ -26,7 +26,10 @@ Three documented extensions:
   agent judged none worth taking — opposite levers (loosen the constraint vs.
   accept or override a judgement), so they cannot share a status.
 
-``POLICY_BLOCKED``, ``NO_ACTION``, ``RESOLVED`` and ``FAILED`` are terminal.
+``POLICY_BLOCKED``, ``NO_ACTION``, ``RESOLVED``, ``FAILED`` and
+``CLOSED_BY_MERCHANT`` are terminal for autonomous runs.  A separate merchant
+transition table permits explicit reopen or acceptance without weakening the
+automatic state machine.
 """
 
 from datetime import datetime
@@ -79,6 +82,31 @@ LEGAL_TRANSITIONS: Final[dict[IncidentStatus, frozenset[IncidentStatus]]] = {
     # Documented extension for the PRD 9.5 HARMFUL outcome (rollback then replan).
     IncidentStatus.ROLLED_BACK: frozenset({IncidentStatus.REPLANNING}),
     IncidentStatus.FAILED: frozenset(),
+    IncidentStatus.CLOSED_BY_MERCHANT: frozenset(),
+}
+
+MERCHANT_TRANSITIONS: Final[dict[IncidentStatus, frozenset[IncidentStatus]]] = {
+    IncidentStatus.POLICY_BLOCKED: frozenset(
+        {
+            IncidentStatus.PLANNING,
+            IncidentStatus.REPLANNING,
+            IncidentStatus.CLOSED_BY_MERCHANT,
+        }
+    ),
+    IncidentStatus.NO_ACTION: frozenset(
+        {
+            IncidentStatus.PLANNING,
+            IncidentStatus.REPLANNING,
+            IncidentStatus.CLOSED_BY_MERCHANT,
+        }
+    ),
+    IncidentStatus.FAILED: frozenset(
+        {
+            IncidentStatus.PLANNING,
+            IncidentStatus.REPLANNING,
+            IncidentStatus.CLOSED_BY_MERCHANT,
+        }
+    ),
 }
 
 
@@ -96,6 +124,7 @@ class Incident(DomainModel):
     incident_id: str
     store_id: str
     goal_id: str | None = None
+    goal_version: int = Field(default=1, ge=1)
     signal_id: str | None = None
     signal_type: SignalType
     severity: Severity
@@ -106,12 +135,14 @@ class Incident(DomainModel):
     locked_entity_ids: list[str] = Field(default_factory=list)
     replan_count: int = Field(default=0, ge=0, le=MAX_REPLANS)
     workflow_run_ids: list[str] = Field(default_factory=list)
+    active_instruction_id: str | None = None
     correlation_id: str
     root_trigger_id: str
     causation_ref: CausationRef | None = None
     evidence: dict[str, Any] = Field(default_factory=dict)
     opened_at: datetime
     resolved_at: datetime | None = None
+    merchant_disposition: str | None = None
     schema_version: int = 1
 
     def transition(self, to: IncidentStatus | str) -> IncidentStatus:
@@ -132,6 +163,27 @@ class Incident(DomainModel):
         if target not in LEGAL_TRANSITIONS[self.status]:
             raise IllegalTransitionError(
                 f"Illegal incident transition {self.status.value} -> {target.value}."
+            )
+        if target is IncidentStatus.REPLANNING:
+            if self.replan_count >= MAX_REPLANS:
+                raise ReplanLimitExceededError(
+                    f"Incident {self.incident_id} already replanned "
+                    f"{self.replan_count} times (max {MAX_REPLANS})."
+                )
+            self.replan_count += 1
+        self.status = target
+        return target
+
+    def transition_merchant(self, to: IncidentStatus | str) -> IncidentStatus:
+        """Apply an explicit merchant transition without changing autonomous edges."""
+        try:
+            target = IncidentStatus(to)
+        except ValueError as exc:
+            raise IllegalTransitionError(f"Unknown incident status {to!r}.") from exc
+
+        if target not in MERCHANT_TRANSITIONS.get(self.status, frozenset()):
+            raise IllegalTransitionError(
+                f"Illegal merchant incident transition {self.status.value} -> {target.value}."
             )
         if target is IncidentStatus.REPLANNING:
             if self.replan_count >= MAX_REPLANS:

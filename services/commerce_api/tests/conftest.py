@@ -29,7 +29,7 @@ class RecordingBus:
 
 
 class RecordingTaskQueue:
-    """TaskQueue fake; the commerce API never enqueues tasks itself."""
+    """TaskQueue fake recording durable work submitted by the commerce API."""
 
     def __init__(self) -> None:
         self.enqueued: list[dict[str, Any]] = []
@@ -43,7 +43,13 @@ class RecordingTaskQueue:
         headers: dict[str, str],
     ) -> str:
         self.enqueued.append(
-            {"queue": queue, "target_url": target_url, "payload": payload}
+            {
+                "queue": queue,
+                "target_url": target_url,
+                "payload": payload,
+                "delay_seconds": delay_seconds,
+                "headers": headers,
+            }
         )
         return f"task_{len(self.enqueued)}"
 

@@ -12,6 +12,7 @@ Each stage module exposes:
 from . import (  # noqa: F401
     action_planner,
     commerce_director,
+    incident_directive_compiler,
     objective_compiler,
     risk_auditor,
     verifier_summary,

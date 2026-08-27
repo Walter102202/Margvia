@@ -532,7 +532,9 @@ async def load_incident_docs(store: DocumentStore, store_id: str) -> list[dict]:
     return await store.query(INCIDENTS, [("store_id", "==", store_id)])
 
 
-def parse_open_incidents(docs: list[dict]) -> list[Incident]:
+def parse_open_incidents(
+    docs: list[dict], include_incident_id: str | None = None
+) -> list[Incident]:
     """Non-terminal incidents parsed as domain models (unparseable docs skipped)."""
     incidents: list[Incident] = []
     for doc in docs:
@@ -540,7 +542,7 @@ def parse_open_incidents(docs: list[dict]) -> list[Incident]:
             incident = parse_model(Incident, doc)
         except ValidationError:
             continue
-        if not incident.is_terminal:
+        if not incident.is_terminal or incident.incident_id == include_incident_id:
             incidents.append(incident)
     incidents.sort(key=lambda incident: incident.incident_id)
     return incidents

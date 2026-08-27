@@ -56,7 +56,8 @@ export type IncidentStatus =
   | "REPLANNING"
   | "ROLLING_BACK"
   | "ROLLED_BACK"
-  | "FAILED";
+  | "FAILED"
+  | "CLOSED_BY_MERCHANT";
 
 export type GoalStatus = "draft" | "active" | "paused" | "completed" | "cancelled";
 
@@ -400,6 +401,8 @@ export type MerchantDecisionStatus =
   | "Change reversed"
   | "Blocked — needs your review"
   | "Reviewed — no action worth taking"
+  | "Closed by you"
+  | "Waiting on your review"
   | "Attempt failed — needs you"
   | "Resolved";
 
@@ -505,6 +508,7 @@ export interface Incident extends VersionedDoc {
   incident_id: string;
   store_id: string;
   goal_id: string | null;
+  goal_version: number;
   signal_id: string | null;
   signal_type: SignalType;
   severity: Severity;
@@ -521,13 +525,128 @@ export interface Incident extends VersionedDoc {
   evidence: Record<string, unknown>;
   opened_at: string;
   resolved_at: string | null;
-  human_interventions?: Array<Record<string, unknown>>;
+  merchant_disposition: string | null;
   schema_version: number;
 }
 
 export interface IncidentList {
   incidents: Incident[];
   count: number;
+}
+
+export type DirectiveKind =
+  | "EXECUTE_ACTION"
+  | "REQUEST_REPLAN"
+  | "ACCEPT_AND_CLOSE"
+  | "REQUEST_EXPLANATION"
+  | "AMEND_GOAL_CONTRACT";
+
+export type MerchantInstructionStatus =
+  | "RECEIVED"
+  | "QUEUE_FAILED"
+  | "COMPILING"
+  | "NEEDS_CLARIFICATION"
+  | "UNSUPPORTED"
+  | "FAILED_SCHEMA"
+  | "VALIDATED"
+  | "AWAITING_CONFIRMATION"
+  | "DECLINED"
+  | "QUEUED"
+  | "PROCESSING"
+  | "APPLIED"
+  | "REJECTED_POLICY"
+  | "REJECTED_AUDIT"
+  | "REJECTED_STATE"
+  | "STALE_VERSION"
+  | "FAILED";
+
+export type GoalAmendmentStatus =
+  | "AWAITING_CONFIRMATION"
+  | "CONFIRMED_PENDING_REEVALUATION"
+  | "CONFIRMED"
+  | "DECLINED"
+  | "STALE"
+  | "INVALID";
+
+export interface InterventionRequest extends VersionedDoc {
+  intervention_request_id: string;
+  reason: string;
+  reason_codes: string[];
+  evaluated_values: Record<string, unknown>;
+  allowed_directives: DirectiveKind[];
+  status: "OPEN" | "PENDING_CONFIRMATION" | "ANSWERED" | "EXPIRED" | "CANCELLED";
+  created_at: string;
+}
+
+export interface MerchantInstruction extends VersionedDoc {
+  merchant_instruction_id: string;
+  source_text: string;
+  status: MerchantInstructionStatus;
+  directive: Record<string, unknown> | null;
+  result_refs: Record<string, unknown>;
+  validation_errors: Array<{
+    code: string;
+    message: string;
+    details: Record<string, unknown>;
+  }>;
+  created_at: string;
+  compiled_at: string | null;
+}
+
+export interface GoalAmendment extends VersionedDoc {
+  goal_amendment_id: string;
+  goal_id: string;
+  base_goal_version: number;
+  proposed_goal_version: number;
+  change: Record<string, unknown> & { type: string };
+  before_value: unknown;
+  after_value: unknown;
+  effect: "RELAXATION" | "TIGHTENING" | "PERMISSION_ADDED" | "PERMISSION_REMOVED";
+  expected_goal_store_version: number;
+  horizon_preserved: boolean;
+  baseline_preserved: boolean;
+  status: GoalAmendmentStatus;
+}
+
+export interface GoalRevision extends VersionedDoc {
+  goal_revision_id: string;
+  goal_id: string;
+  version: number;
+  contract_hash: string;
+  amendment_id: string | null;
+  baseline_weekly_revenue: number | null;
+}
+
+export interface GoalComparison {
+  from_version: number;
+  to_version: number;
+  change: Record<string, unknown> & { type: string; before: unknown; after: unknown };
+  effect: GoalAmendment["effect"];
+  before_policy?: Record<string, unknown>;
+  after_policy?: Record<string, unknown>;
+}
+
+export interface IncidentThread {
+  incident_id: string;
+  requests: InterventionRequest[];
+  instructions: MerchantInstruction[];
+  amendments: GoalAmendment[];
+  goal_revisions: GoalRevision[];
+  turns: Array<Record<string, unknown> & { role: "assistant" | "merchant" | "margvia" }>;
+  goal_comparisons: GoalComparison[];
+  active_instruction_id: string | null;
+  can_submit: boolean;
+  allowed_directives: DirectiveKind[];
+}
+
+export interface SubmitIncidentMessage {
+  source_text: string;
+  expected_incident_version: number;
+  expected_goal_version: number;
+  idempotency_key: string;
+  intervention_request_id?: string;
+  parent_instruction_id?: string;
+  channel: "console";
 }
 
 /** PRD 22.3 stage sequence as assembled by trace_service.STAGE_ORDER. */
@@ -537,6 +656,12 @@ export type TraceStage =
   | "detector_run"
   | "signal"
   | "incident_opened"
+  | "intervention_requested"
+  | "merchant_instruction"
+  | "directive_compiled"
+  | "goal_amendment_proposed"
+  | "goal_amendment_confirmed"
+  | "goal_reevaluated"
   | "agent_run"
   | "plans_generated"
   | "plan_simulated"
@@ -546,6 +671,7 @@ export type TraceStage =
   | "event_generated"
   | "verification_scheduled"
   | "verification_result"
+  | "merchant_terminal_decision"
   | "terminal_decision";
 
 export interface TraceEntry {
@@ -581,6 +707,10 @@ export interface IncidentTrace {
     actions: ActionRecord[];
     generated_events: Array<Record<string, unknown>>;
     verifications: Array<Record<string, unknown>>;
+    intervention_requests: InterventionRequest[];
+    merchant_instructions: MerchantInstruction[];
+    goal_amendments: GoalAmendment[];
+    goal_revisions: GoalRevision[];
   };
   trace_refs: TraceRef[];
 }
@@ -597,6 +727,7 @@ export interface ActionRecord extends VersionedDoc {
   incident_id?: string | null;
   plan_id?: string | null;
   goal_id?: string | null;
+  goal_version?: number;
   signal_id?: string | null;
   workflow_run_id?: string | null;
   tool_call_id?: string;

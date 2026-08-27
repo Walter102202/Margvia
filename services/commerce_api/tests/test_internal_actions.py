@@ -8,6 +8,11 @@ from .conftest import seed_commerce
 @pytest.fixture
 async def seeded(platform):
     await seed_commerce(platform.store)
+    await platform.store.put(
+        "goals",
+        "goal_i1",
+        {"goal_id": "goal_i1", "store_id": "demo_store", "version": 1},
+    )
     return platform
 
 
@@ -165,6 +170,53 @@ async def test_execute_plan_invalid_plan_422(client, seeded, internal_headers):
         "/internal/plans/execute", json=body, headers=internal_headers
     )
     assert response.status_code == 422
+
+
+async def test_execute_plan_rejects_stale_goal_before_any_tool(
+    client, seeded, internal_headers
+):
+    await seeded.store.put(
+        "goals",
+        "goal_i1",
+        {"goal_id": "goal_i1", "store_id": "demo_store", "version": 2},
+    )
+    body = {
+        "plan": {
+            "plan_id": "plan_stale_goal",
+            "incident_id": "inc_i1",
+            "goal_version": 1,
+            "hypothesis": "A stale plan must never execute.",
+            "steps": [
+                {
+                    "step": 1,
+                    "tool": "update_product_price",
+                    "parameters": {"sku": "SKU-1", "new_price": 22.0},
+                }
+            ],
+            "verification": {
+                "primary_metric": "net_revenue",
+                "expected_direction": "increase",
+                "success_threshold": 0.05,
+                "window_type": "hours",
+                "window_value": 6,
+            },
+        },
+        "context": {
+            "goal_id": "goal_i1",
+            "goal_version": 1,
+            "workflow_run_id": "run_stale",
+            "correlation_id": "corr_i1",
+            "root_trigger_id": "evt_i1",
+        },
+    }
+
+    response = await client.post(
+        "/internal/plans/execute", json=body, headers=internal_headers
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "STALE_GOAL_VERSION"
+    assert await seeded.store.query("actions") == []
 
 
 async def test_internal_rollback_restores_before_state(client, seeded, internal_headers):

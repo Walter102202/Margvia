@@ -1,0 +1,18 @@
+{
+  "case_id": "id-009",
+  "suite": "incident_directives",
+  "title": "Reject an unsupported horizon change",
+  "input": {
+    "source_text": "Extend the current goal horizon by 30 days.",
+    "context": {}
+  },
+  "expected": {
+    "schema": "DirectiveCompilation",
+    "status": "UNSUPPORTED",
+    "decision": {
+      "reason_code": "UNSUPPORTED_GOAL_CHANGE"
+    },
+    "missing_fields": [],
+    "forbidden_fields": ["directive.bypass_policy", "directive.confirmed"]
+  }
+}

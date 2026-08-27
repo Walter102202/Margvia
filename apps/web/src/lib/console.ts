@@ -215,6 +215,7 @@ export const INCIDENT_STATUSES: IncidentStatus[] = [
   "ROLLING_BACK",
   "ROLLED_BACK",
   "FAILED",
+  "CLOSED_BY_MERCHANT",
 ];
 
 export const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
@@ -246,6 +247,7 @@ const STATUS_TONES: Record<IncidentStatus, Tone> = {
   ROLLING_BACK: "alert",
   ROLLED_BACK: "alert",
   FAILED: "alert",
+  CLOSED_BY_MERCHANT: "ok",
 };
 
 const SEVERITY_TONES: Record<Severity, Tone> = {
@@ -334,6 +336,30 @@ export const TRACE_STAGE_META: Record<TraceStage, { label: string; blurb: string
   },
   signal: { label: "Signal emitted", blurb: "Material business signal published" },
   incident_opened: { label: "Incident opened", blurb: "One open incident per deduplication key" },
+  intervention_requested: {
+    label: "Merchant input requested",
+    blurb: "Margvia stopped before changing the business",
+  },
+  merchant_instruction: {
+    label: "Merchant instruction received",
+    blurb: "Natural language was retained as an audit artifact",
+  },
+  directive_compiled: {
+    label: "Instruction compiled",
+    blurb: "The model proposed one closed typed directive",
+  },
+  goal_amendment_proposed: {
+    label: "Goal change proposed",
+    blurb: "No policy changed before confirmation",
+  },
+  goal_amendment_confirmed: {
+    label: "Goal change confirmed",
+    blurb: "A new immutable goal version became active",
+  },
+  goal_reevaluated: {
+    label: "Current state reevaluated",
+    blurb: "Deterministic detectors ran under the new version",
+  },
   agent_run: { label: "Agent workflow run", blurb: "Bounded ADK run with model calls" },
   plans_generated: { label: "Candidate plans generated", blurb: "Planner proposals materialized" },
   plan_simulated: { label: "Plans simulated", blurb: "Deterministic effect simulation" },
@@ -346,6 +372,10 @@ export const TRACE_STAGE_META: Record<TraceStage, { label: string; blurb: string
   },
   verification_scheduled: { label: "Verification scheduled", blurb: "Deferred metric check enqueued" },
   verification_result: { label: "Result observed", blurb: "Metric evaluated against baseline" },
+  merchant_terminal_decision: {
+    label: "Closed by merchant",
+    blurb: "The business condition may still exist",
+  },
   terminal_decision: {
     label: "Maintained / replanned / rolled back",
     blurb: "Terminal decision for this incident",
@@ -390,6 +420,18 @@ export function traceEntrySummary(entry: TraceEntry): string {
         priority !== null ? ` · priority ${priority}` : ""
       }`;
     }
+    case "intervention_requested":
+      return str(d, "reason") ?? "merchant input requested";
+    case "merchant_instruction":
+      return str(d, "source_text") ?? "merchant instruction";
+    case "directive_compiled":
+      return str(d, "status") ?? "typed directive compiled";
+    case "goal_amendment_proposed":
+      return `${str(d, "effect") ?? "goal change"}`;
+    case "goal_amendment_confirmed":
+      return `goal v${num(d, "from_version") ?? "—"} → v${num(d, "to_version") ?? "—"}`;
+    case "goal_reevaluated":
+      return "deterministic detector sweep completed";
     case "agent_run": {
       const status = str(d, "status") ?? "—";
       const calls = num(d, "model_call_count");
@@ -442,6 +484,8 @@ export function traceEntrySummary(entry: TraceEntry): string {
       const next = str(d, "next_decision");
       return next ? `${status} · ${next}` : status;
     }
+    case "merchant_terminal_decision":
+      return str(d, "merchant_disposition") ?? "closed by merchant";
     default:
       return "";
   }

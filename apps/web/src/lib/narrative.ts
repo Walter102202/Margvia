@@ -14,7 +14,10 @@ export const SETTLED_STATUSES: ReadonlySet<MerchantDecisionStatus> = new Set([
   "Change reversed",
   "Blocked — needs your review",
   "Reviewed — no action worth taking",
+  "Closed by you",
+  "Waiting on your review",
   "Attempt failed — needs you",
+  "Waiting on your review",
 ]);
 
 export function isStoryInFlight(status: MerchantDecisionStatus): boolean {
@@ -46,9 +49,11 @@ export function merchantStatusTone(status: MerchantDecisionStatus): string {
     case "Measuring results":
       return "border-brass/50 bg-brass/10 text-brass";
     case "Resolved":
+    case "Closed by you":
       return "border-moss/50 bg-moss/10 text-moss";
     case "Change reversed":
     case "Blocked — needs your review":
+    case "Waiting on your review":
     case "Attempt failed — needs you":
       return "border-[#8a3b2e]/50 bg-[#8a3b2e]/10 text-[#8a3b2e]";
     // Explicit, not a fallthrough: a considered no-action is neither good news

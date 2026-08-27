@@ -555,7 +555,12 @@ def director_context(ctx: RunContext, trigger_type: str) -> dict[str, Any]:
 
 
 def planner_context(
-    ctx: RunContext, trigger_type: str, diagnosis: dict[str, Any]
+    ctx: RunContext,
+    trigger_type: str,
+    diagnosis: dict[str, Any],
+    *,
+    preferred_tools: list[str] | None = None,
+    excluded_tools: list[str] | None = None,
 ) -> dict[str, Any]:
     """PRD 15.4 context for the ActionPlanner stage."""
     goal = ctx.goal
@@ -566,12 +571,19 @@ def planner_context(
         if signal_block
         else list(goal.allowed_actions)
     )
+    preferred = list(preferred_tools or [])
+    excluded = set(excluded_tools or [])
+    eligible = [tool for tool in eligible if tool not in excluded]
+    preferred_rank = {tool: index for index, tool in enumerate(preferred)}
+    eligible.sort(key=lambda tool: (preferred_rank.get(tool, len(preferred)), tool))
     return {
         "trigger_type": trigger_type,
         "diagnosis": diagnosis,
         "signal": signal_block,
         "eligible_actions": eligible,
         "allowed_actions": list(goal.allowed_actions),
+        "preferred_tools": preferred,
+        "excluded_tools": sorted(excluded),
         "locked_entity_ids": project_entity_ids(sorted(ctx.locked_entity_ids)),
         "constraints": {
             "minimum_gross_margin_pct": goal.hard_constraints.minimum_gross_margin_pct,

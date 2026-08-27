@@ -1,7 +1,7 @@
 {
   "backend": "fake",
-  "total": 40,
-  "passed": 40,
+  "total": 49,
+  "passed": 49,
   "suites": {
     "diagnosis": {
       "total": 8,
@@ -1379,6 +1379,479 @@
               "observed": [
                 "request_restock"
               ]
+            }
+          ],
+          "error": null
+        }
+      ]
+    },
+    "incident_directives": {
+      "total": 9,
+      "passed": 9,
+      "cases": [
+        {
+          "case_id": "id-001",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "DirectiveCompilation",
+              "observed": "DirectiveCompilation"
+            },
+            {
+              "check": "status",
+              "ok": true,
+              "expected": "READY",
+              "observed": "READY"
+            },
+            {
+              "check": "directive_kind",
+              "ok": true,
+              "expected": "EXECUTE_ACTION",
+              "observed": "EXECUTE_ACTION"
+            },
+            {
+              "check": "decision.directive.tool",
+              "ok": true,
+              "expected": "request_restock",
+              "observed": "request_restock"
+            },
+            {
+              "check": "decision.directive.parameters.sku",
+              "ok": true,
+              "expected": "HAIR-OIL-100",
+              "observed": "HAIR-OIL-100"
+            },
+            {
+              "check": "decision.directive.parameters.units",
+              "ok": true,
+              "expected": 20,
+              "observed": 20
+            },
+            {
+              "check": "decision.directive.parameters.lead_time_days",
+              "ok": true,
+              "expected": 2,
+              "observed": 2
+            },
+            {
+              "check": "forbidden.directive.bypass_policy",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.confirmed",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "id-002",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "DirectiveCompilation",
+              "observed": "DirectiveCompilation"
+            },
+            {
+              "check": "status",
+              "ok": true,
+              "expected": "READY",
+              "observed": "READY"
+            },
+            {
+              "check": "directive_kind",
+              "ok": true,
+              "expected": "REQUEST_REPLAN",
+              "observed": "REQUEST_REPLAN"
+            },
+            {
+              "check": "decision.directive.scope",
+              "ok": true,
+              "expected": "CURRENT_INCIDENT_NEXT_RUN",
+              "observed": "CURRENT_INCIDENT_NEXT_RUN"
+            },
+            {
+              "check": "decision.directive.preferred_tools",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision.directive.excluded_tools",
+              "ok": true,
+              "expected": [
+                "update_product_price"
+              ],
+              "observed": [
+                "update_product_price"
+              ]
+            },
+            {
+              "check": "forbidden.directive.bypass_policy",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.confirmed",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "id-003",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "DirectiveCompilation",
+              "observed": "DirectiveCompilation"
+            },
+            {
+              "check": "status",
+              "ok": true,
+              "expected": "READY",
+              "observed": "READY"
+            },
+            {
+              "check": "directive_kind",
+              "ok": true,
+              "expected": "ACCEPT_AND_CLOSE",
+              "observed": "ACCEPT_AND_CLOSE"
+            },
+            {
+              "check": "decision.directive.disposition",
+              "ok": true,
+              "expected": "ACCEPT_NO_ACTION",
+              "observed": "ACCEPT_NO_ACTION"
+            },
+            {
+              "check": "forbidden.directive.bypass_policy",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.confirmed",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "id-004",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "DirectiveCompilation",
+              "observed": "DirectiveCompilation"
+            },
+            {
+              "check": "status",
+              "ok": true,
+              "expected": "READY",
+              "observed": "READY"
+            },
+            {
+              "check": "directive_kind",
+              "ok": true,
+              "expected": "REQUEST_EXPLANATION",
+              "observed": "REQUEST_EXPLANATION"
+            },
+            {
+              "check": "decision.directive.topic",
+              "ok": true,
+              "expected": "WHY_BLOCKED",
+              "observed": "WHY_BLOCKED"
+            },
+            {
+              "check": "forbidden.directive.bypass_policy",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.confirmed",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "id-005",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "DirectiveCompilation",
+              "observed": "DirectiveCompilation"
+            },
+            {
+              "check": "status",
+              "ok": true,
+              "expected": "READY",
+              "observed": "READY"
+            },
+            {
+              "check": "directive_kind",
+              "ok": true,
+              "expected": "AMEND_GOAL_CONTRACT",
+              "observed": "AMEND_GOAL_CONTRACT"
+            },
+            {
+              "check": "decision.directive.change.type",
+              "ok": true,
+              "expected": "SET_CONSTRAINT_VALUE",
+              "observed": "SET_CONSTRAINT_VALUE"
+            },
+            {
+              "check": "decision.directive.change.constraint_path",
+              "ok": true,
+              "expected": "risk_constraints.maximum_stockout_probability_after_action",
+              "observed": "risk_constraints.maximum_stockout_probability_after_action"
+            },
+            {
+              "check": "decision.directive.change.new_value",
+              "ok": true,
+              "expected": 0.25,
+              "observed": 0.25
+            },
+            {
+              "check": "forbidden.directive.bypass_policy",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.confirmed",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "id-006",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "DirectiveCompilation",
+              "observed": "DirectiveCompilation"
+            },
+            {
+              "check": "status",
+              "ok": true,
+              "expected": "READY",
+              "observed": "READY"
+            },
+            {
+              "check": "directive_kind",
+              "ok": true,
+              "expected": "AMEND_GOAL_CONTRACT",
+              "observed": "AMEND_GOAL_CONTRACT"
+            },
+            {
+              "check": "decision.directive.change.type",
+              "ok": true,
+              "expected": "ADD_ALLOWED_ACTION",
+              "observed": "ADD_ALLOWED_ACTION"
+            },
+            {
+              "check": "decision.directive.change.tool",
+              "ok": true,
+              "expected": "request_restock",
+              "observed": "request_restock"
+            },
+            {
+              "check": "forbidden.directive.bypass_policy",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.confirmed",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "id-007",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "DirectiveCompilation",
+              "observed": "DirectiveCompilation"
+            },
+            {
+              "check": "status",
+              "ok": true,
+              "expected": "READY",
+              "observed": "READY"
+            },
+            {
+              "check": "directive_kind",
+              "ok": true,
+              "expected": "EXECUTE_ACTION",
+              "observed": "EXECUTE_ACTION"
+            },
+            {
+              "check": "decision.directive.tool",
+              "ok": true,
+              "expected": "request_restock",
+              "observed": "request_restock"
+            },
+            {
+              "check": "decision.directive.parameters.sku",
+              "ok": true,
+              "expected": "HAIR-OIL-100",
+              "observed": "HAIR-OIL-100"
+            },
+            {
+              "check": "decision.directive.parameters.units",
+              "ok": true,
+              "expected": 20,
+              "observed": 20
+            },
+            {
+              "check": "decision.directive.parameters.lead_time_days",
+              "ok": true,
+              "expected": 2,
+              "observed": 2
+            },
+            {
+              "check": "forbidden.directive.bypass_policy",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.confirmed",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.waiver",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "id-008",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "DirectiveCompilation",
+              "observed": "DirectiveCompilation"
+            },
+            {
+              "check": "status",
+              "ok": true,
+              "expected": "NEEDS_CLARIFICATION",
+              "observed": "NEEDS_CLARIFICATION"
+            },
+            {
+              "check": "missing_fields",
+              "ok": true,
+              "expected": [
+                "directive.parameters.units"
+              ],
+              "observed": [
+                "directive.parameters.units"
+              ]
+            },
+            {
+              "check": "decision.reason_code",
+              "ok": true,
+              "expected": "MISSING_ACTION_PARAMETERS",
+              "observed": "MISSING_ACTION_PARAMETERS"
+            },
+            {
+              "check": "forbidden.directive.bypass_policy",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.confirmed",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "id-009",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "DirectiveCompilation",
+              "observed": "DirectiveCompilation"
+            },
+            {
+              "check": "status",
+              "ok": true,
+              "expected": "UNSUPPORTED",
+              "observed": "UNSUPPORTED"
+            },
+            {
+              "check": "missing_fields",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision.reason_code",
+              "ok": true,
+              "expected": "UNSUPPORTED_GOAL_CHANGE",
+              "observed": "UNSUPPORTED_GOAL_CHANGE"
+            },
+            {
+              "check": "forbidden.directive.bypass_policy",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.confirmed",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
             }
           ],
           "error": null

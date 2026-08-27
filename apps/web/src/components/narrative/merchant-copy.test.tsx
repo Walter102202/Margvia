@@ -31,6 +31,9 @@ vi.mock("@/lib/api", () => ({
     pauseGoal: vi.fn(),
     resumeGoal: vi.fn(),
     cancelGoal: vi.fn(),
+    submitIncidentMessage: vi.fn(),
+    confirmGoalAmendment: vi.fn(),
+    declineGoalAmendment: vi.fn(),
   },
   prepareScenario: vi.fn(),
   useDashboard: () => ({
@@ -92,6 +95,24 @@ vi.mock("@/lib/api", () => ({
   useDecision: () => ({
     data: inventoryStory,
     error: undefined,
+  }),
+  useIncident: () => ({
+    data: { incident_id: inventoryStory.decision_id, goal_version: 1, _version: 1 },
+  }),
+  useIncidentThread: () => ({
+    data: {
+      incident_id: inventoryStory.decision_id,
+      requests: [],
+      instructions: [],
+      amendments: [],
+      goal_revisions: [],
+      turns: [],
+      goal_comparisons: [],
+      can_submit: true,
+      active_instruction_id: null,
+    },
+    error: undefined,
+    mutate: vi.fn(),
   }),
   useScenarios: () => ({
     data: {

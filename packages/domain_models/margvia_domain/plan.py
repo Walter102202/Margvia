@@ -45,6 +45,7 @@ class CandidatePlan(DomainModel):
 
     plan_id: str
     incident_id: str
+    goal_version: int = Field(default=1, ge=1)
     hypothesis: str
     steps: list[PlanStep] = Field(default_factory=list)
     verification: VerificationPolicy

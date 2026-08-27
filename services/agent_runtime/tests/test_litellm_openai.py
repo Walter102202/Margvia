@@ -16,6 +16,7 @@ from google.genai import types
 from margvia_agents.agents import (
     action_planner,
     commerce_director,
+    incident_directive_compiler,
     objective_compiler,
     risk_auditor,
     verifier_summary,
@@ -97,6 +98,7 @@ def test_stage_reasoning_effort_covers_every_stage_with_approved_levels():
         for module in (
             action_planner,
             commerce_director,
+            incident_directive_compiler,
             objective_compiler,
             risk_auditor,
             verifier_summary,

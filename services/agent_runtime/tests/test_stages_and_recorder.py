@@ -8,6 +8,7 @@ import pytest
 from margvia_agents.agents import (
     action_planner,
     commerce_director,
+    incident_directive_compiler,
     objective_compiler,
     risk_auditor,
     verifier_summary,
@@ -22,6 +23,7 @@ from .conftest import AUTH, signal_trigger_payload
 ALL_STAGES = [
     objective_compiler,
     commerce_director,
+    incident_directive_compiler,
     action_planner,
     risk_auditor,
     verifier_summary,
@@ -47,8 +49,8 @@ def test_template_hash_is_sha256_of_the_instruction() -> None:
 def test_stage_names_are_distinct_and_versioned() -> None:
     names = [module.STAGE_NAME for module in ALL_STAGES]
     template_ids = [module.PROMPT_TEMPLATE_ID for module in ALL_STAGES]
-    assert len(set(names)) == len(names) == 5
-    assert len(set(template_ids)) == len(template_ids) == 5
+    assert len(set(names)) == len(names) == 6
+    assert len(set(template_ids)) == len(template_ids) == 6
 
 
 def test_output_schemas_are_strict() -> None:

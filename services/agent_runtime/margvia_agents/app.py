@@ -5,6 +5,7 @@ Endpoints:
 - ``POST /internal/agent-runs/push``            — Pub/Sub push envelope (WF3 item 1)
 - ``POST /internal/agent-runs``                 — direct JSON trigger
 - ``POST /internal/compile``                    — Objective Compiler proxy (WF3 item 5)
+- ``POST /internal/merchant-instructions/{id}/compile`` — typed incident directive
 - ``POST /internal/verifications/{id}/run``     — deferred verification callback
 - ``GET  /healthz``                             — liveness (no auth)
 
@@ -38,8 +39,15 @@ from margvia_platform import Platform, Settings, build_platform
 from margvia_platform.ports import VersionConflictError
 from margvia_platform.security import INTERNAL_HEADER, internal_request_allowed
 from opentelemetry import context as otel_context
+from pydantic import BaseModel, Field
 
 from .context import MissingContextError
+from .interventions import (
+    InstructionInProgressError,
+    InstructionNotFoundError,
+    InstructionProcessor,
+    InstructionStaleError,
+)
 from .llm.factory import get_model
 from .runner import BoundedRunEngine, TriggerPayload
 from .verifier import VerificationEngine
@@ -69,6 +77,11 @@ DELIVERY_MARKERS = "agent_run_deliveries"
 #: permanent — so the transport keeps retrying until the claim completes,
 #: fails (reclaimable), or this lease expires (reclaimable).
 DELIVERY_LEASE_SECONDS = 900.0
+
+
+class CompileInstructionTask(BaseModel):
+    expected_instruction_version: int = Field(ge=1)
+    attempt: int = Field(default=0, ge=0)
 
 
 def _parse_claimed_at(value: Any) -> datetime | None:
@@ -108,12 +121,14 @@ def create_app(
     model = get_model(settings)
     engine = BoundedRunEngine(platform, model, http_client_factory=http_client_factory)
     verifier = VerificationEngine(platform, engine)
+    instruction_processor = InstructionProcessor(platform, engine)
 
     app = FastAPI(title="Margvia agent_runtime", version="0.1.0")
     app.state.platform = platform
     app.state.model = model
     app.state.engine = engine
     app.state.verifier = verifier
+    app.state.instruction_processor = instruction_processor
 
     @app.middleware("http")
     async def internal_auth(request: Request, call_next):  # type: ignore[no-untyped-def]
@@ -342,6 +357,66 @@ def create_app(
             ),
         )
         return JSONResponse(status_code=200, content=result)
+
+    @app.post("/internal/merchant-instructions/{instruction_id}/compile")
+    async def compile_merchant_instruction(
+        instruction_id: str, body: CompileInstructionTask
+    ) -> JSONResponse:
+        try:
+            result = await instruction_processor.compile(
+                instruction_id,
+                body.expected_instruction_version,
+                body.attempt,
+            )
+        except InstructionNotFoundError:
+            return JSONResponse(
+                status_code=404,
+                content={"detail": {"code": "INSTRUCTION_NOT_FOUND"}},
+            )
+        except InstructionStaleError:
+            return JSONResponse(
+                status_code=409,
+                content={"detail": {"code": "STALE_INSTRUCTION_VERSION"}},
+            )
+        except InstructionInProgressError:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "IN_PROGRESS", "duplicate": True},
+            )
+        content = dict(result.instruction)
+        if result.duplicate:
+            content["duplicate"] = True
+        return JSONResponse(status_code=200, content=content)
+
+    @app.post("/internal/merchant-instructions/{instruction_id}/dispatch")
+    async def dispatch_merchant_instruction(
+        instruction_id: str, body: CompileInstructionTask
+    ) -> JSONResponse:
+        try:
+            result = await instruction_processor.dispatch(
+                instruction_id,
+                body.expected_instruction_version,
+                body.attempt,
+            )
+        except InstructionNotFoundError:
+            return JSONResponse(
+                status_code=404,
+                content={"detail": {"code": "INSTRUCTION_NOT_FOUND"}},
+            )
+        except InstructionStaleError:
+            return JSONResponse(
+                status_code=409,
+                content={"detail": {"code": "STALE_INSTRUCTION_VERSION"}},
+            )
+        except InstructionInProgressError:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "IN_PROGRESS", "duplicate": True},
+            )
+        content = dict(result.instruction)
+        if result.duplicate:
+            content["duplicate"] = True
+        return JSONResponse(status_code=200, content=content)
 
     @app.post("/internal/verifications/{verification_id}/run")
     async def run_verification(

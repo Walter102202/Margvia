@@ -8,6 +8,7 @@ from typing import Literal, get_args
 
 EventType = Literal[
     "goal.activated",
+    "goal.amended",
     "goal.daily_review_due",
     "goal.horizon_ended",
     "order.created",

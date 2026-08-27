@@ -12,10 +12,12 @@ import json
 import re
 from datetime import datetime
 from pathlib import Path
+from typing import get_args
 
 from margvia_agents.agents import (
     action_planner,
     commerce_director,
+    incident_directive_compiler,
     objective_compiler,
     risk_auditor,
     verifier_summary,
@@ -23,8 +25,16 @@ from margvia_agents.agents import (
 from margvia_agents.agents.schemas import COMPILER_ALLOWED_ACTIONS
 from margvia_agents.llm.fake import _STAGE_GENERATORS
 from margvia_commerce.domain.narrative_service import _MERCHANT_STATUS as MERCHANT_STATUS
+from margvia_commerce.domain.trace_service import STAGE_ORDER
 from margvia_detectors import REGISTRY
 from margvia_domain.enums import SIGNAL_TYPES, TOOL_NAMES, IncidentStatus
+from margvia_domain.intervention import (
+    AMENDABLE_CONSTRAINTS,
+    ConstraintPath,
+    DirectiveKind,
+    GoalAmendmentStatus,
+    MerchantInstructionStatus,
+)
 from margvia_domain.summaries import (
     DIRECT_CONSTRAINT_BY_SIGNAL,
     INDIRECT_EXPLANATION_BY_SIGNAL,
@@ -87,6 +97,7 @@ def test_fake_llm_generates_for_every_adk_stage():
         module.spec().name
         for module in (
             objective_compiler,
+            incident_directive_compiler,
             commerce_director,
             action_planner,
             risk_auditor,
@@ -138,6 +149,38 @@ def test_web_tool_and_signal_unions_mirror_the_domain_enums():
 def test_web_incident_status_union_mirrors_the_domain_enum():
     """A third enum the web duplicates — and the one the merchant copy keys off."""
     assert _web_union_members("IncidentStatus") == {status.value for status in IncidentStatus}
+
+
+def test_intervention_registries_match_domain_and_web_contracts():
+    assert _web_union_members("DirectiveKind") == set(get_args(DirectiveKind))
+    assert _web_union_members("MerchantInstructionStatus") == {
+        status.value for status in MerchantInstructionStatus
+    }
+    assert _web_union_members("GoalAmendmentStatus") == {
+        status.value for status in GoalAmendmentStatus
+    }
+    assert _web_union_members("TraceStage") == set(STAGE_ORDER)
+    assert set(AMENDABLE_CONSTRAINTS) == set(get_args(ConstraintPath))
+
+
+def test_merchant_intervention_gcp_surfaces_are_wired_together():
+    tasks = (REPO_ROOT / "infra/terraform/tasks.tf").read_text(encoding="utf-8")
+    run = (REPO_ROOT / "infra/terraform/run.tf").read_text(encoding="utf-8")
+    outputs = (REPO_ROOT / "infra/terraform/outputs.tf").read_text(encoding="utf-8")
+    firestore = (REPO_ROOT / "infra/terraform/firestore.tf").read_text(encoding="utf-8")
+    iam = (REPO_ROOT / "infra/terraform/iam.tf").read_text(encoding="utf-8")
+
+    assert 'google_cloud_tasks_queue" "merchant_instructions' in tasks
+    assert 'name     = "merchant-instruction-tasks"' in tasks
+    assert "MARGVIA_QUEUE_MERCHANT_INSTRUCTIONS" in run
+    assert "google_cloud_tasks_queue.merchant_instructions.name" in outputs
+    assert 'collection = "merchant_instructions"' in firestore
+    assert 'collection = "goal_amendments"' in firestore
+    assert '"commerce_tasks_enqueuer"' in iam
+    assert '"commerce_acts_as_agent_for_tasks"' in iam
+    assert '"signal_tasks_enqueuer"' in iam
+    assert '"signal_acts_as_agent_for_tasks"' in iam
+    assert '"agent_invokes_signal_worker"' in iam
 
 
 def _web_merchant_status_table() -> dict[str, str]:

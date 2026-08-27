@@ -20,7 +20,7 @@ import logging
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from margvia_domain import AgentRunSummary, ModelCallSummary, ModelUsage
+from margvia_domain import AgentRunSummary, CausationRef, ModelCallSummary, ModelUsage
 from margvia_domain.business_clock import business_now
 from margvia_domain.ids import new_id
 from margvia_obs import current_trace_ids
@@ -81,6 +81,8 @@ class RunRecorder:
         incident_id: str | None = None,
         correlation_id: str | None = None,
         root_trigger_id: str | None = None,
+        causation_ref: CausationRef | dict[str, str] | None = None,
+        goal_version: int | None = None,
         adk_session_id: str | None = None,
         catalog: PricingCatalog | None = None,
     ) -> None:
@@ -102,6 +104,8 @@ class RunRecorder:
             trigger_ref=trigger_ref,
             correlation_id=correlation_id,
             root_trigger_id=root_trigger_id,
+            causation_ref=causation_ref,
+            goal_version=goal_version,
             adk_session_id=adk_session_id,
             started_at=platform.clock.now(),
             status="RUNNING",

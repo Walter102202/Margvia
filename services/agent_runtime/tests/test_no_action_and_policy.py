@@ -247,6 +247,12 @@ async def test_all_candidates_blocked_marks_incident_policy_blocked(
     # A NO_ACTION candidate passes the gate but scores 0 -> never selected (PRD 16.4).
     zero_step = [plan for plan in plans if not plan["steps"]]
     assert zero_step and all(plan["policy"]["allowed"] for plan in zero_step)
+    requests = await platform.store.query(
+        "intervention_requests", [("incident_id", "==", "inc_margin000001")]
+    )
+    assert len(requests) == 1
+    assert requests[0]["status"] == "OPEN"
+    assert requests[0]["reason"] == "POLICY_BLOCKED"
 
 
 async def test_deliberate_no_action_is_not_labeled_policy_blocked(
@@ -283,6 +289,9 @@ async def test_deliberate_no_action_is_not_labeled_policy_blocked(
     assert plans
     assert all(plan["policy"]["allowed"] for plan in plans)
     assert all(plan["policy"]["reason_codes"] == [] for plan in plans)
+    assert await platform.store.query(
+        "intervention_requests", [("incident_id", "==", "inc_margin000001")]
+    ) == []
 
 
 def _plan(plan_id: str, *, steps: int) -> CandidatePlan:

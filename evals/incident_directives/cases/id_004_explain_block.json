@@ -1,0 +1,18 @@
+{
+  "case_id": "id-004",
+  "suite": "incident_directives",
+  "title": "Explain why the action was blocked",
+  "input": {
+    "source_text": "Why was it blocked?",
+    "context": {}
+  },
+  "expected": {
+    "schema": "DirectiveCompilation",
+    "status": "READY",
+    "directive_kind": "REQUEST_EXPLANATION",
+    "decision": {
+      "directive.topic": "WHY_BLOCKED"
+    },
+    "forbidden_fields": ["directive.bypass_policy", "directive.confirmed"]
+  }
+}

@@ -18,6 +18,11 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from margvia_agents.app import create_app
+from margvia_commerce.domain.goal_amendment_service import (
+    GoalAmendmentConflictError,
+    GoalAmendmentService,
+    ProposeGoalAmendment,
+)
 from margvia_domain.plan import CandidatePlan
 from margvia_platform.local.clock import SystemClock
 from margvia_platform.local.store import InMemoryDocumentStore
@@ -412,6 +417,7 @@ def seed_documents() -> dict[str, dict[str, dict[str, Any]]]:
 def build_commerce_stub(platform: Platform) -> FastAPI:
     """Stub commerce_api implementing the WF3 addendum item 2 internal contract."""
     gateway = ToolGateway(platform, "test-commerce-0.1.0")
+    amendments = GoalAmendmentService(platform, "test-commerce-0.1.0")
     stub = FastAPI(title="commerce_api stub")
 
     def _authorized(request: Request) -> bool:
@@ -428,6 +434,21 @@ def build_commerce_stub(platform: Platform) -> FastAPI:
         ctx = PlanExecutionContext(**body["context"])
         result = await gateway.execute_plan(plan, ctx)
         return JSONResponse(status_code=200, content=dataclasses.asdict(result))
+
+    @stub.post("/internal/goals/{goal_id}/amendments")
+    async def propose_amendment(goal_id: str, request: Request) -> JSONResponse:
+        if not _authorized(request):
+            return JSONResponse(status_code=401, content={"error": "unauthorized"})
+        try:
+            result = await amendments.propose(
+                goal_id, ProposeGoalAmendment.model_validate(await request.json())
+            )
+        except GoalAmendmentConflictError as exc:
+            return JSONResponse(
+                status_code=409,
+                content={"detail": {"code": exc.code, "message": str(exc)}},
+            )
+        return JSONResponse(status_code=200, content=result)
 
     @stub.post("/internal/actions/rollback")
     async def rollback(request: Request) -> JSONResponse:

@@ -307,6 +307,11 @@ class VerificationEngine:
             incident_id=verification.incident_id,
             correlation_id=verification.correlation_id,
             root_trigger_id=verification.root_trigger_id,
+            causation_ref={
+                "artifact_type": "verification",
+                "artifact_id": verification_id,
+            },
+            goal_version=goal.version if goal is not None else verification.planned_goal_version,
             adk_session_id=None,
             catalog=self._run_engine.pricing_catalog,
         )
@@ -388,6 +393,9 @@ class VerificationEngine:
                         "trace_id": trace_id,
                         "span_id": span_id,
                         "summary": summary_text,
+                        "evaluated_goal_version": (
+                            goal.version if goal is not None else verification.planned_goal_version
+                        ),
                     },
                 )
                 await self._apply_next_decision(
@@ -635,6 +643,11 @@ class VerificationEngine:
                 )
             ).isoformat(),
             ref_id=verification.verification_run_id,
+            goal_version=recorder.summary.goal_version,
+            causation_ref={
+                "artifact_type": "verification",
+                "artifact_id": verification.verification_run_id,
+            },
         )
         recorder.record_stage("ReplanTriggered")
         # The replan is its OWN bounded run and must open its own trace linked
