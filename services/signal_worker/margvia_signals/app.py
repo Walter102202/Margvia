@@ -38,13 +38,17 @@ from margvia_obs import (
     setup_telemetry,
 )
 from margvia_platform import Platform, Settings, build_platform
+from margvia_platform.leases import COMPLETED, DeliveryLeases
+from margvia_platform.ports import VersionConflictError
 from margvia_platform.security import INTERNAL_HEADER, internal_request_allowed
 from opentelemetry import context as otel_context
 from pydantic import BaseModel, Field, ValidationError
 
-from margvia_signals.ingest import handle
+from margvia_signals.ingest import MARKER_FIELD, handle
 
 SERVICE_NAME = "signal-worker"
+#: Reevaluation delivery leases; see ``reevaluate_goal_amendment``.
+REEVALUATION_MARKERS = "signal_worker_deliveries"
 
 logger = logging.getLogger("margvia_signals.app")
 
@@ -172,6 +176,15 @@ def create_app(platform: Platform | None = None) -> FastAPI:
         logger.info("event.ingested")
         return JSONResponse(status_code=200, content=result.as_dict())
 
+    #: One lease per (amendment, attempt). The amendment's own status only
+    #: says whether the reevaluation is DONE; a Cloud Tasks redelivery that
+    #: lands while it is still running passes that check and would rerun the
+    #: detectors and re-enqueue the resumed instruction. Same discipline as
+    #: the compile/dispatch hops in agent_runtime (PRD section 26).
+    reevaluation_leases = DeliveryLeases(
+        platform.store, platform.clock, REEVALUATION_MARKERS, store_id=settings.store_id
+    )
+
     @app.post("/internal/goals/amendments/{amendment_id}/reevaluate")
     async def reevaluate_goal_amendment(
         amendment_id: str,
@@ -195,11 +208,58 @@ def create_app(platform: Platform | None = None) -> FastAPI:
             return JSONResponse(
                 status_code=409, content={"error": "AMENDMENT_NOT_PENDING_REEVALUATION"}
             )
+        claim_key = f"reevaluate:{amendment_id}:{body.attempt}"
+        standing = await reevaluation_leases.claim(
+            claim_key,
+            {"goal_amendment_id": amendment_id, "event_id": body.event_id, "attempt": body.attempt},
+        )
+        if standing is not None:
+            if standing.get("claim_status") == COMPLETED:
+                logger.warning("duplicate reevaluation suppressed; echoing completed result")
+                return JSONResponse(
+                    status_code=200,
+                    content={**dict(standing.get("reevaluation_result") or {}), "duplicate": True},
+                )
+            logger.warning("duplicate reevaluation deferred; winner still in progress")
+            return JSONResponse(
+                status_code=503, content={"status": "IN_PROGRESS", "duplicate": True}
+            )
+        try:
+            outcome = await _reevaluate(amendment_id, amendment, body)
+        except VersionConflictError:
+            # Someone moved the incident or the instruction between our read
+            # and our write. Retryable, so release the lease and say so —
+            # not a 500 that hides which of the two it was.
+            logger.warning("goal amendment reevaluation raced; releasing lease")
+            await reevaluation_leases.fail(claim_key)
+            return JSONResponse(
+                status_code=409, content={"error": "AMENDMENT_REEVALUATION_RACED"}
+            )
+        except Exception:
+            await reevaluation_leases.fail(claim_key)
+            raise
+        if isinstance(outcome, JSONResponse):
+            await reevaluation_leases.fail(claim_key)
+            return outcome
+        await reevaluation_leases.close(claim_key, {"reevaluation_result": outcome})
+        return JSONResponse(status_code=200, content=outcome)
+
+    async def _reevaluate(
+        amendment_id: str, amendment: dict[str, Any], body: GoalAmendmentReevaluationTask
+    ) -> dict[str, Any] | JSONResponse:
+        """Rerun the detectors under the new goal version; returns the result
+        document, or the error response when the amendment cannot be resumed."""
         event_doc = await platform.store.get("events", body.event_id)
         if event_doc is None:
             return JSONResponse(status_code=404, content={"error": "event not found"})
+        # A retry after a late failure finds the event already stamped by the
+        # first delivery's ``handle``; the marker is ours, not the event's.
         event = RawEvent.model_validate(
-            {key: value for key, value in event_doc.items() if not key.startswith("_")}
+            {
+                key: value
+                for key, value in event_doc.items()
+                if not key.startswith("_") and key != MARKER_FIELD
+            }
         )
         result = await handle(
             platform,
@@ -281,7 +341,7 @@ def create_app(platform: Platform | None = None) -> FastAPI:
             },
             expected_version=int(latest_amendment["_version"]),
         )
-        return JSONResponse(status_code=200, content=result_doc)
+        return result_doc
 
     @app.get("/healthz")
     @app.post("/healthz")

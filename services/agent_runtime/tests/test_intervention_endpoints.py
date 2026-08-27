@@ -1,5 +1,7 @@
 """Asynchronous, causal compilation of durable merchant instructions."""
 
+import asyncio
+
 import pytest
 
 from .conftest import AUTH
@@ -71,3 +73,46 @@ async def test_compile_retry_recovers_a_failed_dispatch_handoff(
     assert recovered.duplicate is True
     assert len(platform.tasks.tasks) == 1
     assert len(await platform.store.query("agent_runs")) == 1
+
+
+async def test_a_redelivery_that_meets_a_live_claim_is_deferred_not_duplicated(
+    client, agent_app, platform, monkeypatch
+) -> None:
+    # The lease exists for exactly this moment: Cloud Tasks redelivers while the
+    # first delivery is still compiling. A terminal-state check alone would let
+    # both through; the claim must answer the second one 503 so it comes back
+    # later, and the model must run once.
+    instruction = await seed_instruction_chain(platform)
+    invoker = agent_app.state.instruction_processor._engine.stage_invoker
+    original_invoke = invoker.invoke
+    inside_model = asyncio.Event()
+    release_model = asyncio.Event()
+
+    async def held_invoke(*args, **kwargs):
+        inside_model.set()
+        await release_model.wait()
+        return await original_invoke(*args, **kwargs)
+
+    monkeypatch.setattr(invoker, "invoke", held_invoke)
+    path = (
+        f"/internal/merchant-instructions/{instruction['merchant_instruction_id']}/compile"
+    )
+    task = {"expected_instruction_version": instruction["_version"], "attempt": 0}
+
+    winner = asyncio.create_task(client.post(path, json=task, headers=AUTH))
+    await inside_model.wait()
+    redelivery = await client.post(path, json=task, headers=AUTH)
+    assert redelivery.status_code == 503, redelivery.text
+    assert redelivery.json() == {"status": "IN_PROGRESS", "duplicate": True}
+
+    release_model.set()
+    first = await winner
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "VALIDATED"
+
+    late = await client.post(path, json=task, headers=AUTH)
+    assert late.status_code == 200
+    assert late.json()["duplicate"] is True
+
+    assert len(await platform.store.query("agent_runs")) == 1
+    assert len(platform.tasks.tasks) == 1

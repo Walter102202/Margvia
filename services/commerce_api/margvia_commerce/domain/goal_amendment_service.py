@@ -17,7 +17,6 @@ from margvia_domain import (
     MerchantInstruction,
     RemoveAllowedAction,
     SetConstraintValue,
-    new_id,
 )
 from margvia_domain.business_clock import business_now
 from margvia_events import RawEvent, envelope_attributes, new_child_event
@@ -110,6 +109,18 @@ def _write_path(data: dict[str, Any], path: str, value: Any) -> None:
     current[segments[-1]] = value
 
 
+def _amendment_id_for(store_id: str, merchant_instruction_id: str) -> str:
+    """One amendment per instruction, by construction.
+
+    A random id would make two concurrent proposals of the same instruction
+    two documents, the loser's an orphan the merchant could still confirm.
+    Deriving the id from the instruction turns the second ``put`` into a
+    version conflict instead, on any store.
+    """
+    digest = hashlib.sha256(f"{store_id}:{merchant_instruction_id}".encode()).hexdigest()
+    return f"gamend_{digest[:12]}"
+
+
 class GoalAmendmentService:
     def __init__(self, platform: Platform, producer_version: str) -> None:
         self._platform = platform
@@ -119,6 +130,12 @@ class GoalAmendmentService:
         self._producer_version = producer_version
 
     async def propose(self, goal_id: str, command: ProposeGoalAmendment) -> dict:
+        amendment_id = _amendment_id_for(
+            self._settings.store_id, command.merchant_instruction_id
+        )
+        standing = await self._store.get(GOAL_AMENDMENTS, amendment_id)
+        if standing is not None:
+            return standing
         prior = await self._store.query(
             GOAL_AMENDMENTS,
             [
@@ -145,6 +162,11 @@ class GoalAmendmentService:
                 "STALE_GOAL_VERSION", "the GoalContract business version changed"
             )
         if int(instruction_doc["_version"]) != command.expected_instruction_version:
+            # The instruction moved under us. If what moved it was the other
+            # proposal of this same instruction, answer with its amendment.
+            standing = await self._store.get(GOAL_AMENDMENTS, amendment_id)
+            if standing is not None:
+                return standing
             raise GoalAmendmentConflictError(
                 "STALE_INSTRUCTION_VERSION", "the merchant instruction changed"
             )
@@ -216,7 +238,7 @@ class GoalAmendmentService:
             else None
         )
         amendment = GoalAmendment(
-            goal_amendment_id=new_id("gamend"),
+            goal_amendment_id=amendment_id,
             store_id=self._settings.store_id,
             goal_id=goal_id,
             incident_id=instruction.incident_id,
@@ -239,12 +261,6 @@ class GoalAmendmentService:
             },
             created_at=self._clock.now(),
         )
-        await self._store.put(
-            GOAL_AMENDMENTS,
-            amendment.goal_amendment_id,
-            amendment.model_dump(mode="json"),
-            expected_version=0,
-        )
         history = list(instruction_doc.get("status_history") or [])
         history.append(
             {
@@ -253,32 +269,61 @@ class GoalAmendmentService:
                 "code": None,
                 "artifact_ref": {
                     "artifact_type": "goal_amendment",
-                    "artifact_id": amendment.goal_amendment_id,
+                    "artifact_id": amendment_id,
                 },
             }
         )
-        await self._store.patch(
-            MERCHANT_INSTRUCTIONS,
-            instruction.merchant_instruction_id,
-            {
-                "status": "AWAITING_CONFIRMATION",
-                "status_history": history,
-                "result_refs": {"goal_amendment_id": amendment.goal_amendment_id},
-            },
-            expected_version=int(instruction_doc["_version"]),
-        )
-        if instruction.intervention_request_id:
-            request = await self._store.get(
-                INTERVENTION_REQUESTS, instruction.intervention_request_id
+
+        async def create(txn: Txn) -> dict | None:
+            # Amendment, instruction link and request state move together, or
+            # not at all: a second proposal that lands first is answered with
+            # its document rather than raced for the instruction patch.
+            standing = await txn.get(GOAL_AMENDMENTS, amendment_id)
+            if standing is not None:
+                return standing
+            current_instruction = await txn.get(
+                MERCHANT_INSTRUCTIONS, instruction.merchant_instruction_id
             )
-            if request and request.get("status") == "OPEN":
-                await self._store.patch(
-                    INTERVENTION_REQUESTS,
-                    instruction.intervention_request_id,
-                    {"status": "PENDING_CONFIRMATION"},
-                    expected_version=int(request["_version"]),
+            if (
+                current_instruction is None
+                or int(current_instruction["_version"]) != command.expected_instruction_version
+            ):
+                raise GoalAmendmentConflictError(
+                    "STALE_INSTRUCTION_VERSION", "the merchant instruction changed"
                 )
-        stored = await self._store.get(GOAL_AMENDMENTS, amendment.goal_amendment_id)
+            await txn.put(
+                GOAL_AMENDMENTS,
+                amendment_id,
+                amendment.model_dump(mode="json"),
+                expected_version=0,
+            )
+            await txn.patch(
+                MERCHANT_INSTRUCTIONS,
+                instruction.merchant_instruction_id,
+                {
+                    "status": "AWAITING_CONFIRMATION",
+                    "status_history": history,
+                    "result_refs": {"goal_amendment_id": amendment_id},
+                },
+                expected_version=int(current_instruction["_version"]),
+            )
+            if instruction.intervention_request_id:
+                request = await txn.get(
+                    INTERVENTION_REQUESTS, instruction.intervention_request_id
+                )
+                if request and request.get("status") == "OPEN":
+                    await txn.patch(
+                        INTERVENTION_REQUESTS,
+                        instruction.intervention_request_id,
+                        {"status": "PENDING_CONFIRMATION"},
+                        expected_version=int(request["_version"]),
+                    )
+            return None
+
+        standing = await self._store.run_transaction(create)
+        if standing is not None:
+            return standing
+        stored = await self._store.get(GOAL_AMENDMENTS, amendment_id)
         assert stored is not None
         return stored
 
@@ -320,7 +365,7 @@ class GoalAmendmentService:
             causation=("goal_amendment", amendment_id),
         )
 
-        async def apply(txn: Txn) -> bool:
+        async def apply(txn: Txn) -> Literal["APPLIED", "STALE", "REDELIVER"]:
             current_goal = await txn.get(GOALS, goal_id)
             current_amendment = await txn.get(GOAL_AMENDMENTS, amendment_id)
             if (
@@ -330,6 +375,12 @@ class GoalAmendmentService:
                 or current_amendment.get("store_id") != self._settings.store_id
             ):
                 raise GoalAmendmentNotFoundError(amendment_id)
+            if current_amendment.get("status") == "CONFIRMED_PENDING_REEVALUATION":
+                # The other copy of this confirmation committed between our
+                # read above and this transaction. Checked BEFORE the version
+                # test: that commit bumped the version, and a retry whose work
+                # is done deserves its 200, not STALE_AMENDMENT_VERSION.
+                return "REDELIVER"
             if int(current_amendment["_version"]) != command.expected_amendment_version:
                 raise GoalAmendmentConflictError(
                     "STALE_AMENDMENT_VERSION", "the amendment changed"
@@ -394,7 +445,7 @@ class GoalAmendmentService:
                             {"status": "CANCELLED"},
                             expected_version=int(request["_version"]),
                         )
-                return False
+                return "STALE"
             if int(current_goal["_version"]) != command.expected_goal_store_version:
                 raise GoalAmendmentConflictError(
                     "STALE_GOAL_VERSION", "the goal store version changed"
@@ -549,8 +600,8 @@ class GoalAmendmentService:
 
             return True
 
-        applied = await self._store.run_transaction(apply)
-        if not applied:
+        outcome = await self._store.run_transaction(apply)
+        if outcome == "STALE":
             raise GoalAmendmentConflictError(
                 "AMENDMENT_STALE", "the goal lifecycle or business version changed"
             )

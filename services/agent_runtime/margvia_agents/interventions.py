@@ -23,6 +23,7 @@ from margvia_domain import (
     RequestReplanDirective,
     new_id,
 )
+from margvia_platform.leases import DeliveryLeases
 from margvia_platform.ports import Platform, Txn, VersionConflictError
 from margvia_tools.params import PARAM_MODELS
 from pydantic import Field, ValidationError
@@ -147,15 +148,6 @@ class DirectiveValidationResult(DomainModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
-def _parse_claimed_at(value: Any) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        return None
-
-
 def _without_store_metadata(document: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in document.items() if not key.startswith("_")}
 
@@ -169,6 +161,13 @@ class InstructionProcessor:
         self._clock = platform.clock
         self._settings = platform.settings
         self._engine = engine
+        self._leases = DeliveryLeases(
+            self._store,
+            self._clock,
+            DELIVERY_MARKERS,
+            store_id=self._settings.store_id,
+            lease_seconds=DELIVERY_LEASE_SECONDS,
+        )
 
     async def compile(
         self, instruction_id: str, expected_version: int, attempt: int
@@ -929,56 +928,10 @@ class InstructionProcessor:
     async def _claim(
         self, claim_key: str, fields: dict[str, Any]
     ) -> dict[str, Any] | None:
-        claim = {
-            "claim_key": claim_key,
-            "store_id": self._settings.store_id,
-            "claim_status": "IN_PROGRESS",
-            "claimed_at": self._clock.now().isoformat(),
-            **fields,
-        }
-        try:
-            await self._store.put(DELIVERY_MARKERS, claim_key, claim, expected_version=0)
-            return None
-        except VersionConflictError:
-            existing = await self._store.get(DELIVERY_MARKERS, claim_key) or {}
-        if existing.get("claim_status") == "COMPLETED":
-            return existing
-        claimed_at = _parse_claimed_at(existing.get("claimed_at"))
-        age = (
-            (self._clock.now() - claimed_at).total_seconds()
-            if claimed_at is not None
-            else DELIVERY_LEASE_SECONDS
-        )
-        if existing.get("claim_status") != "FAILED" and age < DELIVERY_LEASE_SECONDS:
-            return existing
-        try:
-            await self._store.put(
-                DELIVERY_MARKERS,
-                claim_key,
-                claim,
-                expected_version=int(existing.get("_version") or 0),
-            )
-            return None
-        except VersionConflictError:
-            return await self._store.get(DELIVERY_MARKERS, claim_key) or existing
+        return await self._leases.claim(claim_key, fields)
 
     async def _close_claim(self, claim_key: str, echo: dict[str, Any]) -> None:
-        await self._store.patch(
-            DELIVERY_MARKERS,
-            claim_key,
-            {
-                "claim_status": "COMPLETED",
-                "closed_at": self._clock.now().isoformat(),
-                **echo,
-            },
-        )
+        await self._leases.close(claim_key, echo)
 
     async def _fail_claim(self, claim_key: str) -> None:
-        try:
-            await self._store.patch(
-                DELIVERY_MARKERS,
-                claim_key,
-                {"claim_status": "FAILED", "closed_at": self._clock.now().isoformat()},
-            )
-        except Exception:
-            pass
+        await self._leases.fail(claim_key)

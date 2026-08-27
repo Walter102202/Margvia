@@ -17,7 +17,6 @@ export const SETTLED_STATUSES: ReadonlySet<MerchantDecisionStatus> = new Set([
   "Closed by you",
   "Waiting on your review",
   "Attempt failed — needs you",
-  "Waiting on your review",
 ]);
 
 export function isStoryInFlight(status: MerchantDecisionStatus): boolean {

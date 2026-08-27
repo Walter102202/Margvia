@@ -1,5 +1,7 @@
 """Explicit confirmation versions a goal without moving horizon or baseline."""
 
+import asyncio
+
 from margvia_domain import (
     DirectiveCompilation,
     InstructionStatusEntry,
@@ -224,3 +226,101 @@ async def test_decline_terminalizes_the_instruction(client, platform, internal_h
     assert stored_instruction["status"] == "DECLINED"
     thread = await client.get(f"/v1/incidents/{stored_instruction['incident_id']}/thread")
     assert thread.json()["active_instruction_id"] is None
+
+
+def _yield_after(monkeypatch, store, method: str) -> None:
+    """Make ``store.<method>`` hand the loop back after answering.
+
+    The in-memory store never awaits real I/O, so two coroutines that both
+    read "nothing here yet" before either writes would otherwise run back to
+    back and never interleave. Firestore interleaves them for free; this is
+    the local stand-in for that window.
+    """
+    original = getattr(store, method)
+
+    async def yielding(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        await asyncio.sleep(0)
+        return result
+
+    monkeypatch.setattr(store, method, yielding)
+
+
+async def test_concurrent_proposals_of_one_instruction_yield_one_amendment(
+    client, platform, internal_headers, monkeypatch
+) -> None:
+    # A second caller (a lease-expiry retry, an operator replay) proposing the
+    # same instruction while the first is mid-flight: both must answer with
+    # the SAME amendment, and the instruction must point at it. A second
+    # amendment document would be an orphan the merchant could later confirm.
+    before, _incident, instruction = await seed_amendment_instruction(platform)
+    _yield_after(monkeypatch, platform.store, "query")
+    body = {
+        "merchant_instruction_id": instruction["merchant_instruction_id"],
+        "expected_goal_version": before["version"],
+        "expected_instruction_version": instruction["_version"],
+    }
+    path = f"/internal/goals/{before['goal_id']}/amendments"
+
+    first, second = await asyncio.gather(
+        client.post(path, json=body, headers=internal_headers),
+        client.post(path, json=body, headers=internal_headers),
+    )
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["goal_amendment_id"] == second.json()["goal_amendment_id"]
+    amendments = await platform.store.query(
+        "goal_amendments",
+        [("merchant_instruction_id", "==", instruction["merchant_instruction_id"])],
+    )
+    assert len(amendments) == 1
+    stored = await platform.store.get(
+        "merchant_instructions", instruction["merchant_instruction_id"]
+    )
+    assert stored["status"] == "AWAITING_CONFIRMATION"
+    assert stored["result_refs"] == {"goal_amendment_id": amendments[0]["goal_amendment_id"]}
+
+
+async def test_a_double_submitted_confirmation_is_answered_idempotently(
+    client, platform, internal_headers, monkeypatch
+) -> None:
+    # The merchant's client retried the confirm (or double-clicked) and both
+    # copies passed the pre-transaction read. One applies; the other must get
+    # the same 200 its retry exists for — not a 409 for a request that worked.
+    before, _incident, instruction = await seed_amendment_instruction(platform)
+    proposed = await client.post(
+        f"/internal/goals/{before['goal_id']}/amendments",
+        json={
+            "merchant_instruction_id": instruction["merchant_instruction_id"],
+            "expected_goal_version": before["version"],
+            "expected_instruction_version": instruction["_version"],
+        },
+        headers=internal_headers,
+    )
+    amendment = proposed.json()
+    _yield_after(monkeypatch, platform.store, "get")
+    path = (
+        f"/v1/goals/{before['goal_id']}/amendments/{amendment['goal_amendment_id']}/confirm"
+    )
+    body = {
+        "expected_goal_store_version": before["_version"],
+        "expected_goal_version": before["version"],
+        "expected_amendment_version": amendment["_version"],
+    }
+
+    first, second = await asyncio.gather(
+        client.post(path, json=body), client.post(path, json=body)
+    )
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["event_id"] == second.json()["event_id"]
+    after = await platform.store.get("goals", before["goal_id"])
+    assert after["version"] == before["version"] + 1
+    events = await platform.store.query("events", [("event_type", "==", "goal.amended")])
+    assert len(events) == 1
+    revisions = await platform.store.query(
+        "goal_revisions", [("goal_id", "==", before["goal_id"])]
+    )
+    assert sorted(item["version"] for item in revisions) == [1, 2]
