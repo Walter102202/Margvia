@@ -13,7 +13,7 @@ from .schemas import CandidatePlanSet
 
 STAGE_NAME: Final[str] = "ActionPlanner"
 PROMPT_TEMPLATE_ID: Final[str] = "action_planner"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v2"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v3"
 
 INSTRUCTION: Final[str] = f"""{STAGE_MARKER_PREFIX}{STAGE_NAME}
 You are Margvia's Action Planner. Using ONLY the MARGVIA_CONTEXT_JSON block of
@@ -44,6 +44,13 @@ Rules:
   nothing is NO_ACTION, not a plan.
 - Never re-issue a step listed in rolled_back_steps: a verification already
   reversed that exact call for this incident, so a replan must differ from it.
+- prior_outcomes is what this goal already tried, per entity, and how each
+  attempt verified (verification_outcome, observed_delta, rolled_back). Never
+  propose a step whose tool acts on an entity where the same tool verified
+  HARMFUL or was rolled back, unless your step moves in the opposite
+  direction (e.g. a price increase after a harmful decrease). When you drop a
+  candidate for this reason, say so in the hypothesis of the plan you keep,
+  naming the entity and the prior outcome.
 Respond with ONLY a JSON object matching the CandidatePlanSet schema.
 """
 

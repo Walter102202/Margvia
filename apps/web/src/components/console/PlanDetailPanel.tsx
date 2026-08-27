@@ -269,7 +269,7 @@ function CandidatePlanCard({ plan }: { plan: LooseDoc }) {
               <li key={index} className="text-[12px] text-[#8a3b2e]">
                 <span className="font-mono uppercase">{str(flag, "severity") ?? "flag"}</span>
                 {" · "}
-                {str(flag, "reason") ?? str(flag, "detail") ?? compactValue(flag)}
+                {str(flag, "concern") ?? str(flag, "reason") ?? str(flag, "detail") ?? compactValue(flag)}
               </li>
             ))}
           </ul>

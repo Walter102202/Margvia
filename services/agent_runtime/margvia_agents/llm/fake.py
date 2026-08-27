@@ -71,6 +71,11 @@ DEFAULT_MIN_CONFIDENCE: Final[float] = 0.60
 from ..agents.objective_compiler import COMPILER_ALLOWED_ACTIONS  # noqa: E402
 from ..agents.schemas import POLICY_ONLY_PARAMETER_KEYS  # noqa: E402
 
+# The outcome memory the stages are asked to honour (PRD 15.4): the fake reads
+# ``prior_outcomes`` with the same deterministic helpers the runner's guard
+# uses, so the local path exercises the memory end to end.
+from ..memory import concern_text, first_conflict, harmful_index  # noqa: E402
+
 
 def _request_char_count(llm_request: LlmRequest) -> int:
     total = 0
@@ -1421,25 +1426,65 @@ def _plan_candidates(context: dict[str, Any]) -> dict[str, Any]:
         plans = _review_plans(context)
     rolled_back = _rolled_back_fingerprints(context)
     plans = [plan for plan in plans if _is_material(plan, context, rolled_back)]
+    # Outcome memory (PRD 15.4): a candidate repeating a call the goal already
+    # verified HARMFUL (or rolled back) on the same entity in the same
+    # direction is not proposed, and the planner says so. Empty memory leaves
+    # every output byte-identical.
+    remembered: list[str] = []
+    barred = harmful_index(context.get("prior_outcomes") or [])
+    if barred:
+        kept: list[dict[str, Any]] = []
+        for plan in plans:
+            conflict = first_conflict(
+                plan["steps"], barred, catalog=_catalog(context), storefront=_storefront(context)
+            )
+            if conflict is None:
+                kept.append(plan)
+            else:
+                remembered.append(_memory_note(*conflict))
+        plans = kept
     plans = plans[:3]
     include_no_action = bool(context.get("include_no_action", True))
     if include_no_action:
         plans.append(_no_action_plan())
     if len(plans) < 2:
         plans.append(_hold_plan() if include_no_action else _no_action_plan())
-    return {
-        "plans": plans[:4],
-        "rationale": "Candidates derived from eligible actions and observed evidence.",
-    }
+    rationale = "Candidates derived from eligible actions and observed evidence."
+    if remembered:
+        note = " Memory: " + "; ".join(remembered) + "."
+        rationale += note
+        # The rationale is not persisted; the hold plan's hypothesis is, so
+        # the memory reaches the Console's decision record.
+        for plan in plans:
+            if not plan["steps"]:
+                plan["hypothesis"] += note
+                break
+    return {"plans": plans[:4], "rationale": rationale}
+
+
+def _memory_note(tool: str, entity: str, row: Mapping[str, Any]) -> str:
+    if row.get("verification_outcome") == "HARMFUL":
+        note = f"not re-proposing {tool} on {entity}: verified HARMFUL on {row.get('verified_at')}"
+        return f"{note}, rolled back" if row.get("rolled_back") else note
+    return f"not re-proposing {tool} on {entity}: rolled back on {row.get('rolled_back_at')}"
 
 
 def _audit(context: dict[str, Any]) -> dict[str, Any]:
     locked = set(context.get("locked_entity_ids") or [])
+    barred = harmful_index(context.get("prior_outcomes") or [])
     flags: list[dict[str, Any]] = []
     approved: list[str] = []
     for plan in context.get("plans") or []:
         plan_id = str(plan.get("plan_id"))
         blocked = False
+        # Outcome memory (PRD 15.4): a plan that slipped past the planner and
+        # repeats a HARMFUL / rolled-back call on the same entity is blocked.
+        conflict = first_conflict(plan.get("steps") or [], barred, catalog=None, storefront=None)
+        if conflict is not None:
+            flags.append(
+                {"plan_id": plan_id, "concern": concern_text(*conflict), "severity": "block"}
+            )
+            blocked = True
         seen_steps: set[str] = set()
         for step in plan.get("steps") or []:
             touched = [

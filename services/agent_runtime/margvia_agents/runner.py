@@ -81,6 +81,7 @@ from .context import (
 )
 from .graph import SchemaViolationError, StageError, StageInvoker
 from .intervention_verification import resolve_directed_verification
+from .memory import merge_memory_flags, repeated_harmful_flags
 from .recorder import RunRecorder
 from .verifier import horizon_bounded_window, read_metric, window_seconds
 
@@ -257,6 +258,39 @@ class BoundedRunEngine:
         evals pass their case-derived run id here on purpose (deterministic).
         """
         return int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16)
+
+    @staticmethod
+    def apply_outcome_memory(
+        passing: list[CandidatePlan],
+        ctx: RunContext,
+        audit: RiskAudit | None,
+        audit_blocked: set[str],
+    ) -> tuple[RiskAudit | None, set[str]]:
+        """Outcome memory guard (PRD 15.4), merged into the audit verdict.
+
+        Runs after the policy gate over the gate-passing plans only and — like
+        the RiskAuditor — can only remove: a plan whose step repeats a
+        ``(tool, entity, direction)`` the goal already verified HARMFUL (or
+        rolled back) is blocked with a ``REPEATS_HARMFUL_ACTION`` flag and
+        persists as ``REJECTED_AUDIT``. The prompts ask the planner and the
+        auditor to remember the same thing; this is the half that does not
+        depend on the model.
+        """
+        flags = repeated_harmful_flags(
+            [
+                {
+                    "plan_id": plan.plan_id,
+                    "steps": [step.model_dump() for step in plan.steps],
+                }
+                for plan in passing
+            ],
+            ctx.prior_outcomes,
+            catalog=ctx.catalog,
+            storefront=ctx.storefront,
+        )
+        for _flag in flags:
+            logger.info("audit.memory_blocked")
+        return merge_memory_flags(audit, audit_blocked, flags)
 
     # -------------------------------------------------------------------- run
 
@@ -493,6 +527,12 @@ class BoundedRunEngine:
             audit_blocked = {
                 flag.plan_id for flag in output.flags if flag.severity == "block"
             }
+            # A merchant-directed call still traverses the outcome memory: a
+            # repeat of a call the goal already verified HARMFUL is stopped by
+            # the same deterministic guard (PRD 15.4; code controls).
+            audit, audit_blocked = self.apply_outcome_memory(
+                [plan], ctx, audit, audit_blocked
+            )
         ranking = rank_plans([(plan, simulation, policy)])
         selected = plan if policy.allowed and plan.plan_id not in audit_blocked else None
         ranking = ranking.model_copy(update={"selected": selected})
@@ -695,6 +735,11 @@ class BoundedRunEngine:
             audit_blocked = {
                 flag.plan_id for flag in audit.flags if flag.severity == "block"
             }
+            # Outcome memory guard (deterministic, PRD 15.4): code controls
+            # what the planner and the auditor may both have forgotten.
+            audit, audit_blocked = self.apply_outcome_memory(
+                passing, ctx, audit, audit_blocked
+            )
 
         # PlanSelector (deterministic ranking, PRD 16.4). Audit-blocked plans are
         # excluded from the ranking input (the auditor can only remove).

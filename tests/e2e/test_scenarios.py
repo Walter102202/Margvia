@@ -856,6 +856,58 @@ def test_weekly_rollback_reverses_a_real_change_and_the_replan_differs(
     assert checked >= weekly.expected["rollbacks_min"] == 1
 
 
+def test_weekly_never_repeats_a_rolled_back_call_anywhere_in_the_goal(
+    weekly: ScenarioResult,
+) -> None:
+    """PRD 15.4 entity outcome memory, asserted across incidents and reviews.
+
+    The replan test above proves the SAME incident does not re-issue the exact
+    call it rolled back. Memory is wider: once a call verified HARMFUL and was
+    rolled back, no later action of the GOAL — another incident, a daily
+    review — repeats its (tool, entity, direction); the opposite direction on
+    the same entity is a different call and stays allowed.
+    """
+    from margvia_agents.memory import outcome_fingerprints, project_prior_outcomes
+
+    rows = project_prior_outcomes(weekly.actions, weekly.verifications, limit=0)
+    by_id = {row["action_id"]: row for row in rows}
+    actions_by_id = {a["action_id"]: a for a in weekly.actions}
+    rollbacks = [
+        a for a in weekly.actions if a["tool"] == "rollback_action" and a["status"] == "SUCCESS"
+    ]
+    assert rollbacks, "the week contains a rollback"
+
+    def repeats(prior: tuple, later: tuple) -> bool:
+        same_call = prior[:2] == later[:2]
+        return same_call and (prior[2] is None or later[2] is None or prior[2] == later[2])
+
+    checked = 0
+    for rollback in rollbacks:
+        target = actions_by_id[str(rollback["parameters"]["action_id"])]
+        memory = by_id[target["action_id"]]
+        assert memory["rolled_back"] is True
+        assert memory["verification_outcome"] == "HARMFUL"
+        assert memory["entity_ids"], "the memory row names the entity it acted on"
+        barred = outcome_fingerprints(memory)
+        later = [
+            a
+            for a in weekly.actions
+            if a["tool"] != "rollback_action"
+            and a["status"] == "SUCCESS"
+            and str(a.get("started_at")) > str(rollback.get("started_at"))
+        ]
+        assert later, "the goal kept operating after the rollback"
+        for action in later:
+            for print_ in outcome_fingerprints(by_id[action["action_id"]]):
+                assert not any(repeats(prior, print_) for prior in barred), (
+                    f"{action['action_id']} ({action['tool']}, incident "
+                    f"{action.get('incident_id')}) repeats the rolled-back call "
+                    f"{sorted(barred)} of {target['action_id']}"
+                )
+        checked += 1
+    assert checked >= weekly.expected["rollbacks_min"] == 1
+
+
 def test_weekly_margin_and_budget_hold(weekly: ScenarioResult) -> None:
     final = _weekly_final(weekly)
     margin = final["rolling_7d_gross_margin_pct"]

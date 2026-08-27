@@ -686,14 +686,30 @@ def _alternatives(
             {
                 "summary": summary,
                 "selected": False,
-                "reason_not_selected": (
-                    "It produced a lower risk-adjusted result than the selected option."
-                    if policy.get("allowed") is not False
-                    else "It did not satisfy the active goal boundaries."
-                ),
+                "reason_not_selected": _reason_not_selected(plan, policy),
             }
         )
     return alternatives
+
+
+def _reason_not_selected(plan: dict, policy: dict) -> str:
+    if policy.get("allowed") is False:
+        return "It did not satisfy the active goal boundaries."
+    if plan.get("status") == "REJECTED_AUDIT":
+        # The outcome-memory guard's flag is machine-readable (PRD 15.4); the
+        # wording is deterministic, never the flag's prose.
+        repeats_harmful = any(
+            str(flag.get("concern") or "").startswith("REPEATS_HARMFUL_ACTION")
+            for flag in plan.get("audit_flags") or []
+            if isinstance(flag, dict)
+        )
+        if repeats_harmful:
+            return (
+                "The safety review stopped it: it would repeat a change this goal"
+                " already verified as harmful and rolled back."
+            )
+        return "The safety review stopped it."
+    return "It produced a lower risk-adjusted result than the selected option."
 
 
 def _project_inventory_story(

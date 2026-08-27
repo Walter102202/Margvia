@@ -39,6 +39,7 @@ INVENTORY = "inventory"
 BUNDLES = "bundles"
 CAMPAIGNS = "campaigns"
 ACTIONS = "actions"
+VERIFICATIONS = "verifications"
 
 #: Incident statuses that still hold resource locks (non-terminal, PRD section 18).
 OPEN_INCIDENT_STATUSES: tuple[str, ...] = (
@@ -90,7 +91,10 @@ class RunContext:
     bundles: list[dict[str, Any]] = field(default_factory=list)
     campaigns: list[dict[str, Any]] = field(default_factory=list)
     storefront: dict[str, Any] = field(default_factory=dict)
-    prior_actions: list[dict[str, Any]] = field(default_factory=list)
+    #: Entity-scoped outcome memory of the goal (PRD 15.4): the goal's most
+    #: recent actions joined with their verification verdict and rollback —
+    #: see :func:`margvia_agents.memory.project_prior_outcomes` for the row.
+    prior_outcomes: list[dict[str, Any]] = field(default_factory=list)
     #: ``{"tool", "parameters"}`` of every action of THIS incident that a
     #: verification already rolled back (PRD 9.5 replan input).
     rolled_back_steps: list[dict[str, Any]] = field(default_factory=list)
@@ -301,17 +305,16 @@ async def load_run_context(
     )
     remaining_budget = max(Decimal(0), remaining)
 
-    # Prior action outcomes for the same goal (compact, PRD 15.4).
-    action_docs = await store.query(ACTIONS, [("goal_id", "==", goal.goal_id)], limit=25)
-    prior_actions = [
-        {
-            "action_id": doc.get("action_id"),
-            "tool": doc.get("tool"),
-            "status": doc.get("status"),
-            "incident_id": doc.get("incident_id"),
-        }
-        for doc in action_docs
-    ]
+    # Prior action outcomes of the goal, per entity (PRD 15.4): every action
+    # joined with its verification verdict and rollback, bounded to the most
+    # recent rows. The ledger is the memory — the model itself keeps none
+    # (one ADK session per bounded run). Lazy import: memory.py reuses the
+    # projection primitives defined below.
+    from .memory import project_prior_outcomes
+
+    action_docs = await store.query(ACTIONS, [("goal_id", "==", goal.goal_id)])
+    verification_docs = await store.query(VERIFICATIONS, [("goal_id", "==", goal.goal_id)])
+    prior_outcomes = project_prior_outcomes(action_docs, verification_docs)
 
     # Steps this incident already rolled back: a replan that re-proposes the
     # exact call a verification just reversed is not a replan (PRD 9.5).
@@ -332,7 +335,7 @@ async def load_run_context(
         bundles=bundles,
         campaigns=campaigns,
         storefront=storefront,
-        prior_actions=prior_actions,
+        prior_outcomes=prior_outcomes,
         rolled_back_steps=rolled_back_steps,
         open_incident_count=len(open_incidents),
     )
@@ -550,7 +553,7 @@ def director_context(ctx: RunContext, trigger_type: str) -> dict[str, Any]:
         "snapshot": _snapshot_context(ctx),
         "open_incident_count": ctx.open_incident_count,
         "locked_entity_ids": project_entity_ids(sorted(ctx.locked_entity_ids)),
-        "prior_actions": ctx.prior_actions,
+        "prior_outcomes": ctx.prior_outcomes,
     }
 
 
@@ -607,6 +610,10 @@ def planner_context(
             "featured_product_id": ctx.storefront.get("featured_product_id"),
         },
         "rolled_back_steps": ctx.rolled_back_steps,
+        # What the goal already tried, per entity, and how it verified (PRD
+        # 15.4): the planner must not re-propose a call that verified HARMFUL
+        # or was rolled back on the same entity in the same direction.
+        "prior_outcomes": ctx.prior_outcomes,
         "conversion": {
             "rate": ctx.snapshot.conversion.conversion_rate,
             "baseline": ctx.snapshot.conversion.baseline_conversion_rate,
@@ -626,4 +633,7 @@ def auditor_context(
     return {
         "plans": plans,
         "locked_entity_ids": project_entity_ids(sorted(ctx.locked_entity_ids)),
+        # The auditor flags a plan repeating a HARMFUL / rolled-back call on
+        # the same entity (PRD 15.4); the runner's deterministic guard backs it.
+        "prior_outcomes": ctx.prior_outcomes,
     }

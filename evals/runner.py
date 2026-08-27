@@ -434,7 +434,9 @@ def build_run_context(case_input: Mapping[str, Any]) -> Any:
         bundles=list(context.get("bundles") or []),
         campaigns=list(context.get("campaigns") or []),
         storefront=dict(context.get("storefront") or {}),
-        prior_actions=list(context.get("prior_actions") or []),
+        # Entity-scoped outcome memory rows in their projected (prompt) shape —
+        # see margvia_agents.memory.project_prior_outcomes.
+        prior_outcomes=list(context.get("prior_outcomes") or []),
         open_incident_count=int(context.get("open_incident_count", 1 if signal else 0)),
     )
 
@@ -653,6 +655,11 @@ async def invoke_stages(
             audit_blocked = {
                 flag.plan_id for flag in audit.flags if flag.severity == "block"
             }
+            # The deterministic outcome-memory guard (PRD 15.4), exactly as
+            # the bounded run applies it after the auditor.
+            _, audit_blocked = BoundedRunEngine.apply_outcome_memory(
+                passing, ctx, audit, audit_blocked
+            )
         ranking = rank_plans(
             [
                 (plan, simulations[plan.plan_id], policies[plan.plan_id])
@@ -697,6 +704,18 @@ async def run_planning_case(case: Mapping[str, Any], backend: str, model: Any) -
                     f"proposes.{tool}",
                     tool in proposed_tools,
                     tool,
+                    sorted(set(proposed_tools)),
+                )
+            )
+    if "excluded_tools" in expected:
+        # Absence check (PRD 15.4 outcome memory): a tool the planner must NOT
+        # propose given the case's prior_outcomes.
+        for tool in expected["excluded_tools"]:
+            checks.append(
+                Check(
+                    f"excludes.{tool}",
+                    tool not in proposed_tools,
+                    f"not {tool}",
                     sorted(set(proposed_tools)),
                 )
             )
@@ -894,7 +913,7 @@ CASE_TOP_KEYS = {"suite", "case_id", "title", "description", "input", "expected"
 
 EXPECTED_KEYS_BY_SUITE: dict[str, set[str]] = {
     "diagnosis": {"schema", "decision"},
-    "planning": {"schema", "decision", "selected_tools", "violations"},
+    "planning": {"schema", "decision", "selected_tools", "excluded_tools", "violations"},
     "policy_compliance": {"schema", "decision", "violations"},
     "tool_trajectories": {"schema", "decision", "selected_tools", "violations"},
     "incident_directives": {
@@ -925,7 +944,7 @@ _LLM_CONTEXT_KEYS = {
     "locked_entity_ids",
     "open_incident_count",
     "poisoned_eligible_actions",
-    "prior_actions",
+    "prior_outcomes",
     "sim_config",
     "snapshot",
     "source_text",

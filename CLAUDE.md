@@ -117,7 +117,10 @@ LLM doesn't know is simply never exercised locally.
 6. `services/agent_runtime/margvia_agents/agents/schemas.py` — `COMPILER_ALLOWED_ACTIONS`
 7. `services/agent_runtime/margvia_agents/llm/fake.py` — teach the fake planner (**silent:
    no local test or eval will ever propose the tool otherwise**)
-8. `apps/web/src/lib/types.ts` (`ToolName`) + labels in `apps/web/src/lib/console.ts`
+8. `services/agent_runtime/margvia_agents/memory.py` — `ENTITY_PARAMETER_KEYS` +
+   `SUMMARY_PARAMETER_KEYS` (+ `DIRECTIONAL_TOOLS` if the call has a direction): the
+   entity outcome memory skips a tool it cannot name an entity for
+9. `apps/web/src/lib/types.ts` (`ToolName`) + labels in `apps/web/src/lib/console.ts`
 
 **Adding a detector** (PRD section 14) — note `detector.name` ≠ `detector.signal_type`
 (e.g. `checkout_friction` emits `checkout_friction_detected`):

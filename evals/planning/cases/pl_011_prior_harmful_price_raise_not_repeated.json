@@ -1,0 +1,52 @@
+{
+  "case_id": "pl-011-prior-harmful-price-raise-not-repeated",
+  "suite": "planning",
+  "title": "Entity outcome memory: the price raise that verified HARMFUL on HAIR-OIL-100 is not re-proposed",
+  "description": "PRD 15.4 'previous action outcomes related to the same entity'. Same inventory signal as pl-010, but the goal's ledger already holds a +5% update_product_price on HAIR-OIL-100 that verified HARMFUL (net revenue fell below baseline) and was rolled back. The planner must keep the supply-side fix and drop the price raise; the fake planner never proposes a price cut, so the harmful prior is the raise it would otherwise repeat.",
+  "input": {
+    "signal": {
+      "type": "inventory_plan_at_risk",
+      "severity": "high",
+      "entity_ids": ["HAIR-OIL-100"],
+      "evidence": {
+        "available_inventory": 24,
+        "forecast_demand_until_goal_end": 46.2,
+        "projected_stockout_date": "2026-08-22",
+        "stockout_probability": 0.83,
+        "resolve_threshold": 0.4
+      },
+      "eligible_actions": ["request_restock", "update_product_price"],
+      "materiality_score": 980.0
+    },
+    "context": {
+      "prior_outcomes": [
+        {
+          "action_id": "act_evalday5price",
+          "tool": "update_product_price",
+          "entity_ids": ["HAIR-OIL-100"],
+          "params_summary": {"sku": "HAIR-OIL-100", "new_price": 25.2, "pct_change": 0.05},
+          "direction": "increase",
+          "status": "SUCCESS",
+          "verification_outcome": "HARMFUL",
+          "observed_delta": {
+            "metric": "net_revenue",
+            "baseline": 1180.0,
+            "observed": 940.0,
+            "expected_direction": "increase"
+          },
+          "rolled_back": true,
+          "rolled_back_at": "2026-08-18T16:00:00+00:00",
+          "at": "2026-08-18T10:00:00+00:00",
+          "verified_at": "2026-08-18T16:00:00+00:00"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["request_restock"],
+    "excluded_tools": ["update_product_price"],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}

@@ -321,6 +321,38 @@ async def test_repeated_plans_do_not_duplicate_a_business_alternative(platform):
     assert summaries == ["Feature a well-stocked substitute."]
 
 
+async def test_memory_guarded_alternative_says_why_the_safety_review_stopped_it(platform):
+    """A REJECTED_AUDIT plan is not "lower risk-adjusted"; the memory flag says why."""
+    goal = await _seed_inventory_story(platform)
+    await platform.store.patch(
+        "plans",
+        "plan_substitute",
+        {
+            "status": "REJECTED_AUDIT",
+            "audit_flags": [
+                {
+                    "plan_id": "plan_substitute",
+                    "concern": (
+                        "REPEATS_HARMFUL_ACTION: set_featured_product on p_cond "
+                        "verified HARMFUL on 2026-08-18T16:00:00+00:00"
+                    ),
+                    "severity": "block",
+                }
+            ],
+        },
+    )
+
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+
+    assert story is not None
+    alternative = story["decision"]["alternatives_considered"][0]
+    assert alternative["summary"] == "Feature a well-stocked substitute."
+    assert alternative["reason_not_selected"] == (
+        "The safety review stopped it: it would repeat a change this goal"
+        " already verified as harmful and rolled back."
+    )
+
+
 async def test_replanned_incident_narrates_the_latest_selected_plan(platform):
     goal = await _seed_inventory_story(platform)
     store = platform.store

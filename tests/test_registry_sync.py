@@ -24,6 +24,12 @@ from margvia_agents.agents import (
 )
 from margvia_agents.agents.schemas import COMPILER_ALLOWED_ACTIONS
 from margvia_agents.llm.fake import _STAGE_GENERATORS
+from margvia_agents.memory import (
+    DIRECTIONAL_TOOLS,
+    ENTITY_PARAMETER_KEYS,
+    STORE_LEVEL_ENTITY,
+    SUMMARY_PARAMETER_KEYS,
+)
 from margvia_commerce.domain.narrative_service import _MERCHANT_STATUS as MERCHANT_STATUS
 from margvia_commerce.domain.trace_service import STAGE_ORDER
 from margvia_detectors import REGISTRY
@@ -89,6 +95,23 @@ def test_every_tool_has_a_simulation_effect():
 def test_compiler_allowed_actions_cover_every_plannable_tool():
     """``rollback_action`` is gateway-internal; every other tool must be plannable."""
     assert set(COMPILER_ALLOWED_ACTIONS) == TOOL_NAMES - {"rollback_action"}
+
+
+def test_outcome_memory_knows_every_plannable_tool():
+    """A tool absent from the memory maps is invisible to the outcome guard (PRD 15.4).
+
+    ``project_prior_outcomes`` skips a ledger row whose tool it cannot name an
+    entity for, so a repeat of a HARMFUL call with that tool would pass the
+    guard silently — the same class of miss as a tool without ``_EFFECTS``.
+    """
+    plannable = TOOL_NAMES - {"rollback_action"}
+    assert set(ENTITY_PARAMETER_KEYS) == plannable
+    assert set(SUMMARY_PARAMETER_KEYS) == plannable
+    assert set(DIRECTIONAL_TOOLS) <= plannable
+    # A tool naming no entity parameter must act on a fixed store-level entity.
+    assert set(STORE_LEVEL_ENTITY) == {
+        tool for tool, keys in ENTITY_PARAMETER_KEYS.items() if not keys
+    }
 
 
 def test_fake_llm_generates_for_every_adk_stage():

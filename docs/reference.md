@@ -275,6 +275,19 @@ markers, which is how the fake backend (and any log reader) knows what it is loo
 - `MARGVIA_SCHEMA_REPAIR:` — header of the single repair retry after a schema-invalid
   output; a second failure is `FAILED_SCHEMA` and no tools execute.
 
+## Entity outcome memory (PRD 15.4)
+
+`services/agent_runtime/margvia_agents/memory.py`. The model is stateless (one
+ADK session per run, `include_contents="none"`); the ledger is the memory.
+
+| Surface | What |
+| --- | --- |
+| `prior_outcomes` (director, planner and auditor context) | The goal's most recent 25 actions joined with their verification and rollback: `{action_id, tool, entity_ids, params_summary, direction, status, verification_outcome, observed_delta, rolled_back, rolled_back_at, at, verified_at}`; every string token-projected |
+| `REPEATS_HARMFUL_ACTION` | Concern-token prefix of a `block` audit flag: the plan repeats a `(tool, entity, direction)` that verified `HARMFUL` or was rolled back within the goal (opposite direction = different call) |
+| `BoundedRunEngine.apply_outcome_memory` | The deterministic guard, after the policy gate, merged into the RiskAuditor verdict; the plan persists as `REJECTED_AUDIT` with the flag, so the Console shows it as an alternative the safety review stopped |
+| `evals` `expected.excluded_tools` (planning suite) | Absence check driven by `input.context.prior_outcomes` (`pl-011`) |
+| `ENTITY_PARAMETER_KEYS`, `SUMMARY_PARAMETER_KEYS`, `DIRECTIONAL_TOOLS` | Per-tool maps the projection and the guard read (which parameters name the entity, which are summarised, which carry a direction); a new tool must be added here or the memory skips it — `tests/test_registry_sync.py` names the miss |
+
 ## Model backends
 
 `margvia_agents.llm.factory.get_model`, switched by `MARGVIA_MODEL_BACKEND`:

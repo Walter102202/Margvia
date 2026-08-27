@@ -26,9 +26,12 @@ from .conftest import AUTH, signal_trigger_payload
 # --- prompt: the minimum-2 / always-NO_ACTION requirement is explicit ------------------------
 
 
-def test_planner_prompt_v2_requires_two_plans_and_a_no_action_plan() -> None:
+def test_planner_prompt_v3_requires_two_plans_and_a_no_action_plan() -> None:
     instruction = action_planner.INSTRUCTION
-    assert action_planner.PROMPT_TEMPLATE_VERSION == "v2"
+    assert action_planner.PROMPT_TEMPLATE_VERSION == "v3"
+    # v3: the entity-scoped outcome memory (PRD 15.4) is an explicit rule.
+    assert "prior_outcomes" in instruction
+    assert "opposite" in instruction
     # The live failure mode: a single (reasonable) plan violating min_length=2.
     assert "minimum of 2 plans" in instruction
     assert "single-plan response" in instruction

@@ -137,6 +137,8 @@ Raw events → state update → DetectorRun → Signal → Incident
   → Scheduled verification → maintain / replan / rollback → cost summary
 ```
 
+The model is stateless (one ADK session per bounded run); the action ledger is the memory. Every run reads the goal's prior action outcomes per entity — verdict, observed delta, rollback — and a deterministic guard removes any plan that would repeat a call the goal already verified as harmful on the same entity (`docs/architecture.md`, "State & memory").
+
 ## Connecting Google Cloud
 
 Everything GCP-facing is implemented and unit-tested with fakes; connecting a real project is configuration only:

@@ -114,6 +114,11 @@ receives the diagnosis).
 - `expected.schema`: `CandidatePlanSet` (2–4 plans, ≤3 steps each — strict).
 - `expected.selected_tools`: every listed tool must appear in at least one
   candidate step ("the §14 principal actions are proposed").
+- `expected.excluded_tools`: every listed tool must appear in NO candidate
+  step — the absence check for the PRD §15.4 entity outcome memory
+  (`pl-011`: a price raise that verified HARMFUL on the same SKU is not
+  re-proposed). Feed the memory through `input.context.prior_outcomes`, rows
+  in the projected shape of `margvia_agents.memory.project_prior_outcomes`.
 - `expected.violations`: **exact** list of proposed tools outside the eligible
   set (normally `[]` — tool-allowlist compliance at the proposal level).
 - `expected.decision`: `PROPOSES_ACTION` (≥1 candidate with steps) or

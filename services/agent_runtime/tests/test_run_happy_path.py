@@ -73,7 +73,9 @@ async def test_model_calls_carry_prd_24_5_fields(
         assert call["model"] == "fake-gemini"
         assert call["model_version"] == "fake-gemini-001"
         assert call["prompt_template_id"]
-        expected_version = "v2" if call["agent_stage"] == "ActionPlanner" else "v1"
+        expected_version = {"ActionPlanner": "v3", "RiskAuditor": "v2"}.get(
+            call["agent_stage"], "v1"
+        )
         assert call["prompt_template_version"] == expected_version
         assert len(call["prompt_template_hash"]) == 64
         assert call["adk_session_id"] == run_summary["workflow_run_id"]

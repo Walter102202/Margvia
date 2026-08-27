@@ -93,6 +93,32 @@ def test_directive_cases_reject_unknown_context_keys(tmp_path: Path, runner) -> 
         runner.load_cases("incident_directives", root=tmp_path)
 
 
+def test_planning_cases_accept_excluded_tools_and_prior_outcomes(tmp_path: Path, runner) -> None:
+    """The PRD 15.4 outcome-memory keys are planning-suite vocabulary."""
+    _write_case(
+        tmp_path,
+        {
+            **BASE_CASE,
+            "input": {"context": {"prior_outcomes": []}},
+            "expected": {"schema": "PlanSet", "excluded_tools": ["update_product_price"]},
+        },
+    )
+    assert runner.load_cases("planning", root=tmp_path)
+
+
+def test_excluded_tools_stays_a_planning_only_key(tmp_path: Path, runner) -> None:
+    _write_case(
+        tmp_path,
+        {
+            **BASE_CASE,
+            "suite": "tool_trajectories",
+            "expected": {"schema": "PlanSet", "excluded_tools": ["update_product_price"]},
+        },
+    )
+    with pytest.raises(ValueError, match="excluded_tools"):
+        runner.load_cases("tool_trajectories", root=tmp_path)
+
+
 def test_load_cases_rejects_an_empty_expected_block(tmp_path: Path, runner) -> None:
     _write_case(tmp_path, {**BASE_CASE, "expected": {}})
     with pytest.raises(ValueError, match="must check something"):
