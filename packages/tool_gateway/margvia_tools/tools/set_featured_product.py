@@ -15,9 +15,14 @@ product to the front of the ``frontpage`` collection, whose manual order is the
 featured row (``margvia_domain.shopify_map``,
 ``stores.storefront.featured_ids``) — the rest of that order keeps its
 positions under it, because ``reorder_storefront`` owns the block in the store
-as well. Reversing the write leads with the previous hero again; what it cannot
-take back is the new hero's membership of the collection, and a storefront that
-named no hero has no lead to restore at all.
+as well. A rollback reverses the store first, from the document the rollback
+restores (``margvia_tools.shopify.reversal``): the restored
+``featured_product_id`` leads the collection again, the rest of the order
+keeping its positions under it. What it does not take back is the new hero's
+membership of the collection, and a storefront that named no hero — or whose
+previous hero has since left the catalog — has no lead to restore: the
+projection emits nothing, the rollback receipt says why, and the local restore
+proceeds.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta

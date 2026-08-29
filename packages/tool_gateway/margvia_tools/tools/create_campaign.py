@@ -32,7 +32,13 @@ opening a second (``margvia_domain.shopify_map``, ``campaigns.campaign_id``).
 Creating has an inverse in the store even though it has none in Margvia — if
 the local commit then loses a version race, the activity is deleted rather
 than left spending the merchant's budget behind a campaign that does not
-exist here.
+exist here. A rollback reverses the store first, from the document the
+rollback restores (``margvia_tools.shopify.reversal``): the activity is
+upserted to the restored status and daily budget — paused, at the daily
+figure the campaign carries under ``offer`` at rollback time — so a
+rolled-back campaign stops spending in the store the moment it stops here. It
+is paused, not deleted: the rollback mirrors the document, and the document
+keeps the campaign.
 """
 
 from margvia_domain.entities import Campaign

@@ -14,7 +14,11 @@ The upsert replaces the activity's whole state, so it carries the campaign's
 current title and daily budget along with the new status — the daily figure
 kept under ``offer``, never the campaign-total ``budget`` beside it. A local
 version conflict re-activates it, because a pause that never committed here
-must not leave the merchant's campaign stopped.
+must not leave the merchant's campaign stopped. A rollback reverses the store
+first, from the document the rollback restores
+(``margvia_tools.shopify.reversal``): the activity is upserted to the restored
+status and the daily budget under ``offer`` as it stands at rollback time —
+active again — so reactivating the campaign here reactivates it in the store.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta

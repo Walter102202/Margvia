@@ -64,6 +64,9 @@ async def test_update_price_rollback_payload_restores_before_values(gateway):
     assert op["doc_id"] == "p_shampoo"
     # field-scoped: exactly the field the tool changed, nothing else
     assert op["restore"] == {"price": 15.0}
+    # The store side of the rollback is projected from the restored document at
+    # rollback time (margvia_tools.shopify.reversal); nothing is frozen here.
+    assert "store_inverses" not in result.rollback_payload
 
 
 async def test_update_discount_rollback_payload_names_only_the_discount(gateway):

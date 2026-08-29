@@ -24,9 +24,16 @@ In real-store mode the order reaches the store first (``write_through``): the
 requested units become a Shopify inventory transfer into the SKU's stocked
 location, so the merchant sees the same expected delivery the forecast is
 already counting on (``margvia_domain.shopify_map``, ``inventory.inbound``).
-That transfer has no inverse in this API, so a rollback cancels the local lot
-alone and leaves the transfer standing for the merchant to close — the honest
-record of an order that really was placed.
+A rollback reverses the store first, from the document the rollback restores
+(``margvia_tools.shopify.reversal``): the lot the restore removes is the
+transfer this action opened, so that transfer is withdrawn with
+``inventoryTransferDelete``, addressed by the id on this action's ledger
+receipt — a row that names no transfer withdraws nothing and says so. The
+transfer opens as a DRAFT; one the merchant has already marked in transit or
+received refuses the delete, and the rollback fails ``EXTERNAL_STORE_REJECTED``
+with the store's own words and the local lot left standing too — the goods are
+moving, and the honest record is that the order cannot be cancelled on either
+side.
 """
 
 from datetime import timedelta

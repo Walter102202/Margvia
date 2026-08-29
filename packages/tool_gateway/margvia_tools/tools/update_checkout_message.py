@@ -14,9 +14,11 @@ In real-store mode the copy reaches the store first (``write_through``): Shopify
 has no first-class checkout-message field outside Plus scripts, so the message
 lands in the ``margvia`` shop metafield the theme reads
 (``margvia_domain.shopify_map``, ``stores.storefront.checkout_message``). A
-rollback rewrites the previous copy — an empty metafield for a store that
-carried none — so the storefront never keeps text the rollback took back. The
-template id stays Margvia's own bookkeeping and is not mirrored.
+rollback reverses the store first, from the document the rollback restores
+(``margvia_tools.shopify.reversal``): the metafield is rewritten with the
+restored copy — an empty metafield for a store that carried none — so the
+storefront never keeps text the rollback took back. The template id stays
+Margvia's own bookkeeping and is not mirrored either way.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta

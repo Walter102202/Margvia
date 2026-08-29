@@ -84,12 +84,26 @@ class ShopifyWriter:
 
     # -- identity ----------------------------------------------------------
 
-    async def link(self, sku: str) -> ShopifyLink:
-        """The active link for ``sku``; raises when the catalog has not been synced."""
-        docs = await self._store.query(
-            SHOPIFY_LINKS,
-            [("store_id", "==", self._store_id), ("sku", "==", sku), ("active", "==", True)],
-            limit=1,
+    async def link(self, sku: str, *, any_status: bool = False) -> ShopifyLink:
+        """The link for ``sku``; raises when the catalog has not been synced.
+
+        An active link addresses a product on sale. The sync marks a link
+        inactive when the product is drafted, so the one write whose whole
+        purpose is to move a product between those two states (the status
+        write) passes ``any_status=True`` and takes the newest link whatever
+        its state, an active one first; every other write keeps requiring an
+        active one — a drafted product's price is not the merchant's shelf.
+        """
+        filters: list[tuple[str, str, Any]] = [
+            ("store_id", "==", self._store_id),
+            ("sku", "==", sku),
+        ]
+        if not any_status:
+            filters.append(("active", "==", True))
+        docs = await self._store.query(SHOPIFY_LINKS, filters)
+        docs.sort(
+            key=lambda d: (bool(d.get("active", True)), str(d.get("_updated_at") or "")),
+            reverse=True,
         )
         if not docs:
             raise ShopifyIdentityError(
@@ -146,8 +160,19 @@ class ShopifyWriter:
     # -- availability ------------------------------------------------------
 
     async def set_product_active(self, sku: str, *, active: bool) -> Receipt:
-        """Publish a product to the storefront or take it down (never archive)."""
-        link = await self.link(sku)
+        """Publish a product to the storefront or take it down (never archive).
+
+        Both directions accept a link the sync drafted. A catalog sync run
+        while the product was off sale marks its link inactive, and the
+        rollback of an ``update_product_status`` (or the merchant asking for
+        the product back) must still be able to name it; and once a product
+        has been published through that drafted link, rolling the publish
+        back must draft it again through the same link — no sync has run in
+        between, so an active-link rule here would leave the product on sale
+        in the store after the ledger said it was undone. The status is an
+        absolute set, so drafting an already-drafted product is harmless.
+        """
+        link = await self.link(sku, any_status=True)
         status = "ACTIVE" if active else "DRAFT"
         await ops.execute(
             self._api,
@@ -388,9 +413,28 @@ class ShopifyWriter:
     async def create_bundle_discount(
         self, bundle_id: str, *, skus: list[str], discount_pct: float, starts_at: str
     ) -> Receipt:
-        """Express a Margvia bundle as a buy-X-get-Y automatic discount."""
+        """Express a Margvia bundle as a buy-X-get-Y automatic discount.
+
+        The discount is looked up by its title before it is created, the way
+        the free-shipping discount is: a lost reply after a create still fails
+        the tool, but the next execution finds the discount it left behind and
+        offers it the requested members at the requested depth instead of
+        adding a second one to the storefront. That reuse only ADDS members —
+        a leftover carrying others keeps them, which is right for the retry
+        the lookup exists for (same bundle, same members) and nothing else.
+        """
         if len(skus) < 2:
             return Receipt(applied=False, detail={"reason": "a bundle needs at least two products"})
+        title = f"{BUNDLE_TITLE_PREFIX} {bundle_id}"
+        existing = await self._find_automatic_discount(title)
+        if existing:
+            # With no previous members every member is offered to its side;
+            # Shopify ignores a product already in the set.
+            receipt = await self.update_bundle_discount(
+                existing, skus_before=[], skus_after=list(skus), discount_pct=discount_pct
+            )
+            receipt.detail["reused"] = True
+            return receipt
         gids = []
         for sku in skus:
             link = await self.link(sku)
@@ -400,7 +444,7 @@ class ShopifyWriter:
             ops.CREATE_BXGY_DISCOUNT,
             {
                 "discount": {
-                    "title": f"{BUNDLE_TITLE_PREFIX} {bundle_id}",
+                    "title": title,
                     "startsAt": starts_at,
                     "customerBuys": {
                         "value": {"quantity": "1"},
@@ -423,6 +467,50 @@ class ShopifyWriter:
         receipt = Receipt(applied=True)
         receipt.record(ops.CREATE_BXGY_DISCOUNT.name, discount=created)
         receipt.detail = {"skus": skus, "discount_pct": discount_pct}
+        return receipt
+
+    async def update_bundle_discount(
+        self,
+        discount_gid: str,
+        *,
+        skus_before: list[str],
+        skus_after: list[str],
+        discount_pct: float,
+    ) -> Receipt:
+        """Move the bundle's discount to new members, keeping the depth honest.
+
+        The buy side is every member but the last, the get side the last
+        member; a swap keeps the substitute in the old member's position, so
+        it changes exactly one side. Only the sides that changed are sent:
+        Shopify treats an omitted ``items`` as untouched. The depth travels with every update because a swap that
+        changes the members' combined price changes what the bundle price
+        saves (``margvia_tools.bundle_pricing``).
+        """
+        before = [(await self.link(sku)).product_gid for sku in skus_before]
+        after = [(await self.link(sku)).product_gid for sku in skus_after]
+        buys: dict[str, Any] = {"value": {"quantity": "1"}}
+        gets: dict[str, Any] = {
+            "value": {
+                "discountOnQuantity": {
+                    "quantity": "1",
+                    "effect": {"percentage": round(discount_pct, 4)},
+                }
+            }
+        }
+        buy_delta = _member_delta(before[:-1], after[:-1])
+        if buy_delta:
+            buys["items"] = {"products": buy_delta}
+        get_delta = _member_delta(before[-1:], after[-1:])
+        if get_delta:
+            gets["items"] = {"products": get_delta}
+        await ops.execute(
+            self._api,
+            ops.UPDATE_BXGY_DISCOUNT,
+            {"id": discount_gid, "discount": {"customerBuys": buys, "customerGets": gets}},
+        )
+        receipt = Receipt(applied=True)
+        receipt.record(ops.UPDATE_BXGY_DISCOUNT.name, discount=discount_gid)
+        receipt.detail = {"skus": list(skus_after), "discount_pct": discount_pct}
         return receipt
 
     async def set_discount_active(self, discount_gid: str, *, active: bool) -> Receipt:
@@ -459,6 +547,19 @@ class ShopifyWriter:
         receipt.detail = {"units": int(units)}
         return receipt
 
+    async def delete_transfer(self, transfer_gid: str) -> Receipt:
+        """Withdraw the transfer a restock opened.
+
+        Expected to succeed only while the transfer is still a DRAFT: once the
+        merchant has marked it in transit or received, the goods are moving and
+        the store's refusal is the honest outcome of the rollback (the live
+        probe pending in :mod:`.operations` settles what the docs say).
+        """
+        await ops.execute(self._api, ops.DELETE_INVENTORY_TRANSFER, {"id": transfer_gid})
+        receipt = Receipt(applied=True)
+        receipt.record(ops.DELETE_INVENTORY_TRANSFER.name, transfer=transfer_gid)
+        return receipt
+
     # -- reads used to address what already exists -------------------------
 
     async def _shop_gid(self) -> str:
@@ -482,19 +583,55 @@ class ShopifyWriter:
         return str(nodes[0]["id"]), str(nodes[0].get("sortOrder") or "")
 
     async def _find_automatic_discount(self, title: str) -> str | None:
-        data = await ops.fetch(
-            self._api,
-            "read_automatic_discounts",
-            """
-            query MargviaDiscount($query: String!) {
-              automaticDiscountNodes(first: 5, query: $query) {
-                nodes { id automaticDiscount { ... on DiscountAutomaticFreeShipping { title } } }
-              }
-            }
-            """,
-            {"query": f"title:'{title}'"},
-        )
-        for node in (data.get("automaticDiscountNodes") or {}).get("nodes") or []:
-            if ((node.get("automaticDiscount") or {}).get("title") or "") == title:
-                return str(node["id"])
-        return None
+        """The id of the automatic discount carrying exactly ``title``, whatever its type.
+
+        ``automaticDiscount`` is a union of the four automatic discount types,
+        so the title is read through a fragment per type: a lookup that only
+        knew one type would miss a same-titled discount of another and create
+        a second one. The search is paged until Shopify has no more to say —
+        a title search is a filter the store applies loosely, and the exact
+        match can sit past the first page.
+        """
+        after: str | None = None
+        while True:
+            data = await ops.fetch(
+                self._api,
+                "read_automatic_discounts",
+                """
+                query MargviaDiscount($query: String!, $after: String) {
+                  automaticDiscountNodes(first: 50, query: $query, after: $after) {
+                    nodes {
+                      id
+                      automaticDiscount {
+                        ... on DiscountAutomaticBxgy { title }
+                        ... on DiscountAutomaticFreeShipping { title }
+                        ... on DiscountAutomaticBasic { title }
+                        ... on DiscountAutomaticApp { title }
+                      }
+                    }
+                    pageInfo { hasNextPage endCursor }
+                  }
+                }
+                """,
+                {"query": f"title:'{title}'", "after": after},
+            )
+            connection = data.get("automaticDiscountNodes") or {}
+            for node in connection.get("nodes") or []:
+                if ((node.get("automaticDiscount") or {}).get("title") or "") == title:
+                    return str(node["id"])
+            page = connection.get("pageInfo") or {}
+            after = page.get("endCursor")
+            if not page.get("hasNextPage") or not after:
+                return None
+
+
+def _member_delta(old: list[str], new: list[str]) -> dict[str, list[str]]:
+    """What one side of a buy-X-get-Y discount must add and remove to become ``new``."""
+    delta: dict[str, list[str]] = {}
+    add = [gid for gid in new if gid not in old]
+    remove = [gid for gid in old if gid not in new]
+    if add:
+        delta["productsToAdd"] = add
+    if remove:
+        delta["productsToRemove"] = remove
+    return delta

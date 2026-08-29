@@ -17,8 +17,12 @@ Shopify's price/compareAtPrice pair: the customer pays the list price net of the
 new markdown and sees the list price struck through beside it. It is never sent
 as a Shopify discount object, which would stack on top of the already
 marked-down price at checkout (``margvia_domain.shopify_map``,
-``products.discount_pct``). A rollback rewrites the same pair from the recorded
-before-state, so lifting a markdown in Margvia lifts it in the store.
+``products.discount_pct``). A rollback reverses the store first, from the
+document the rollback restores (``margvia_tools.shopify.reversal``): the pair
+is rebuilt from the restored product — the markdown this rollback puts back,
+against the list price the product carries at rollback time — so a price
+another action changed after this one survives the rollback in the store
+exactly as it survives it here.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta

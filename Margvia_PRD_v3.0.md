@@ -301,12 +301,12 @@ path, and the mode is selected purely by configuration.
 2. **Real-store mode (flag-gated).** With `MARGVIA_SHOPIFY_ENABLED=true`, Margvia connects one Shopify
    development store in both directions. Inbound: HMAC-verified webhooks over five topics, a catalog sync,
    and authoritative inventory snapshots from Shopify; the simulated write routes answer `409` in that mode.
-   Outbound: twelve of the thirteen merchant-grantable tools apply their change through the Admin API before
-   committing it locally, so a decision changes that store's prices, product status, discounts, storefront
-   order, campaigns and inventory transfers. Four of those changes can be reversed in the store by a
-   rollback; the rest are one-way there (§35.14). The full specification, including everything this mode deliberately
-   does not do, is §35. With the flag off, the behaviour is byte-identical to the simulated store and the
-   Shopify adapter is never imported.
+   Outbound: every merchant-grantable tool applies its change through the Admin API before committing it
+   locally, so a decision changes that store's prices, product status, discounts, bundle members, storefront
+   order, campaigns and inventory transfers — and a rollback reverses each of those changes in the store,
+   from the document the rollback restores (§35.14). The full specification, including everything this mode
+   deliberately does not do, is §35. With the flag off, the behaviour is byte-identical to the simulated
+   store and the Shopify adapter is never imported.
 
 ---
 
@@ -3178,15 +3178,14 @@ the tool-name pattern so it can never be routed as a tool name):
    touches the store.
 
 In simulated mode the gateway writes Margvia's own documents and nothing else. In real-store mode (§35) every
-merchant-grantable tool but `replace_bundle_product` also applies its change in the connected Shopify development
-store through the Admin API, and it applies it **there first**: the store is the likeliest thing to refuse a
-change, so refusing first means nothing happened anywhere and the ledger row is true, whereas committing locally
-first could leave the shop changed while the ledger recorded a failure — the one outcome an audit trail must never
-produce. A store refusal fails the call `EXTERNAL_STORE_REJECTED` and the local commit never runs; a version
-conflict inside the window between the two writes reverses the store write before it propagates (§35.13).
-`replace_bundle_product` is the exception because the Admin mutation that edits a live discount's members is not
-implemented (§35.8). With the flag off, `ApplyInput.shopify` is `None`, no store call is made, and every tool
-behaves exactly as the rest of this section specifies.
+merchant-grantable tool also applies its change in the connected Shopify development store through the Admin
+API, and it applies it **there first**: the store is the likeliest thing to refuse a change, so refusing first
+means nothing happened anywhere and the ledger row is true, whereas committing locally first could leave the shop
+changed while the ledger recorded a failure — the one outcome an audit trail must never produce. A store refusal
+fails the call `EXTERNAL_STORE_REJECTED` and the local commit never runs; a version conflict inside the window
+between the two writes reverses the store write before it propagates (§35.13). Five tools write conditionally
+and can complete without touching the store (§35.8). With the flag off, `ApplyInput.shopify` is `None`, no store
+call is made, and every tool behaves exactly as the rest of this section specifies.
 
 ### 17.1 The action catalog
 
@@ -3395,7 +3394,8 @@ shipping threshold are what its shoppers see — but no payment instrument follo
 creates a Shopify inventory transfer rather than a purchase order, and `create_campaign` upserts a marketing
 activity Shopify only records and never bills against (§35.12). Both are nonetheless real objects in the
 merchant's shop with real operational consequences — a transfer enters the receiving workflow, an activity enters
-the marketing report — and neither is reversed in the store by a rollback (§35.14). Within the sandbox the commitments are real state, and each has a
+the marketing report — and a rollback reverses both in the store: the transfer is withdrawn while it is still a
+draft, the activity is paused (§35.14). Within the sandbox the commitments are real state, and each has a
 deterministic cap. This table is the consolidated map; the rules themselves live in §16.3, the contract fields
 in §10.2.
 
@@ -3429,10 +3429,10 @@ a price change on a product whose discount another action legitimately changed i
 leaves the discount alone. Two sentinels extend the vocabulary: `AT_ROLLBACK_TIME` (stamp the field at rollback
 execution, used for `paused_at`) and `REMOVE_ITEMS` (drop exactly the recorded list elements, used for inbound lots).
 
-In real-store mode a rollback reverses the connected store **before** these restores touch Margvia's documents, and
-only four tools — `update_product_price`, `update_product_status`, `create_bundle` and `pause_bundle` — record a
-store inverse today; rolling back any other tool restores Margvia's documents and leaves the store as the action
-left it (§35.14). The table below is the local half, which is identical in both modes.
+In real-store mode a rollback reverses the connected store **before** these restores touch Margvia's documents,
+for every tool in the table below: the store write is not frozen on the ledger at execution time but computed at
+rollback time from the document the restore produces, so the store ends equal to the restored document (§35.14).
+The table below is the local half, which is identical in both modes.
 
 Per tool:
 
@@ -5008,7 +5008,7 @@ The business timeline joins traces using `goal_id`, `incident_id`, `correlation_
 | `AgentRunSummary`                   | §24.6.                                                                                                                                                                                          |
 | `ModelCallSummary`                  | §24.5.                                                                                                                                                                                          |
 | `Plan`                              | Alternatives, per-candidate simulations, policy results with the evaluated values, audit flags, ranking (`risk_adjusted_score`, `rank`), status ∈ {`SELECTED`, `REJECTED_POLICY`, `REJECTED_AUDIT`, `NOT_SELECTED`}, `selection_basis`, `goal_version`, trace reference. |
-| `Action`                            | Tool, typed parameters, before/after state, generated events, rollback payload, actor, trace reference. In real-store mode the row additionally carries the store receipt — every operation issued and every external id touched — under `constraint_evaluation["shopify"]`, plus the rollback payload's `store_inverses` where the tool records them (§18.3, §35.12); its absence on a successful action means no store write happened (§35.8). |
+| `Action`                            | Tool, typed parameters, before/after state, generated events, rollback payload, actor, trace reference. In real-store mode the row additionally carries the store receipt — every operation issued and every external id touched — under `constraint_evaluation["shopify"]` (§18.3, §35.12); its absence on a successful action means no store write happened (§35.8). A rollback row carries the receipts of its store reversal under `after_state["shopify"]` (§35.14). |
 | `VerificationRun`                   | Metric, captured baseline, observation, outcome, next decision, linked action, `simulation_seed`, requested vs `effective_window_seconds`, `window_shortened`, `business_due_at`, planned and evaluated `goal_version` (§9.5). |
 | `VerificationRun` (`kind: post_rollback`) | Source verification, rollback action(s), copied baseline, post-rollback observation, `attribution` — and deliberately no outcome and no next decision (§9.5.1).                          |
 | `ContextProjection`                 | What the model was shown vs received, with every dropped item and its reason (§15.4); persisted on the run summary (§24.6).                                                                     |
@@ -5632,9 +5632,9 @@ Latency budgets are stated with their measurement status; an unmeasured number i
   `/internal/goals/{id}/amendments` and the three `/internal/history/*` routes on the public URL. With real-store
   mode on, that surface is not a sandbox: `/internal/actions/{tool_name}` is the route through which a caller
   changes a real store's prices, product status, discounts, storefront order, campaigns and inventory transfers,
-  and most of those changes have no reversal in the store (§35.14). Real-store mode is therefore a
-  local-and-tunnelled configuration until the pending fix below lands, and must not be enabled on the deployed
-  demo.
+  and each of those changes lands in the shop before Margvia's own record of it (§35.13). Real-store mode is
+  therefore a local-and-tunnelled configuration until the pending fix below lands, and must not be enabled on
+  the deployed demo.
   > **Pending (v3), hard GCP-day prerequisite:** make the internal-auth predicate per-service — the Commerce
   > API must accept exactly the configured token (no bearer branch) or become IAM-gated; today's single
   > predicate is safe only locally.
@@ -6887,22 +6887,21 @@ entirely behind settings that default off. With the flag off, Shopify routes rem
 adapter is never imported, and the simulated-store path is byte-identical — the deviation record is
 `docs/shopify-connection.md` for the inbound half and `docs/shopify-tools.md` for the outbound half.
 
-The mode **perceives and acts**. Real events flow in through the webhook bridge (§35.3–§35.6), and twelve of the
-thirteen merchant-grantable tools (§17.1) apply their change in the store before committing it locally
-(§35.12–§35.13). Both directions sit behind the same flag with the same defaults-off discipline, and the simulated
-path stays byte-identical: with the flag off `ApplyInput.shopify` is `None` in every tool, no store call is made,
-and a tool behaves exactly as it did before Shopify existed.
+The mode **perceives and acts**. Real events flow in through the webhook bridge (§35.3–§35.6), and every one of
+the thirteen merchant-grantable tools (§17.1) applies its change in the store before committing it locally
+(§35.12–§35.13), and reverses it in the store on rollback (§35.14). Both directions sit behind the same flag with
+the same defaults-off discipline, and the simulated path stays byte-identical: with the flag off
+`ApplyInput.shopify` is `None` in every tool, no store call is made, and a tool behaves exactly as it did before
+Shopify existed.
 
 What may honestly be claimed is that **Margvia operates one connected Shopify development store**: it observes
-that store's own orders, checkouts and stock, decides without being asked, and its decisions change that store's
-prices, product status, discounts, storefront order, campaigns and inventory transfers. Three limits belong in the
-same breath as that claim. Only four tools can reverse their change **in the store** (§35.14) — a campaign, a
-storefront order, a checkout message, a shipping threshold or an inventory transfer is one-way there, and a
-rollback of one of those restores Margvia's documents while the shop keeps the change. Some writes are
-conditional and can complete without touching the store at all (§35.8). And the live proof is narrower than the
-mechanism: the certification drives the full store round trip for two tools, `update_product_price` and
-`request_restock` (§35.10). It is not a production integration — one store, one location, one custom app, no
-OAuth, no approval gate and no production merchant data (§35.8).
+that store's own orders, checkouts and stock, decides without being asked, its decisions change that store's
+prices, product status, discounts, bundle members, storefront order, campaigns and inventory transfers, and every
+one of those changes it can undo, it undoes in the store. Two limits belong in the same breath as that claim.
+Some writes are conditional and can complete without touching the store at all (§35.8). And the live proof is
+exactly as wide as the certification's frozen evidence says it is — the store round trip, write and rollback, read
+back out of Shopify, for the tools the frozen bundle names (§35.10). It is not a production integration — one store, one location, one custom
+app, no OAuth, no approval gate and no production merchant data (§35.8).
 
 ### 35.2 Configuration and the flag boundary
 
@@ -7040,21 +7039,17 @@ per-action approvals are a non-goal in every mode (§6); multiple Shopify locati
 reconciliation; Shopify session/product-view/cart telemetry; OAuth or App Store distribution; production merchant
 data; simulated storefront purchases or Scenario Lab playback while the mode is on (§35.7).
 
-Outbound gaps are named here rather than left to be discovered:
+Outbound limits are named here rather than left to be discovered:
 
-- **`replace_bundle_product` performs no store write.** Changing a live buy-X-get-Y discount's members needs a
-  `discountAutomaticBxgyUpdate` mutation this codebase does not implement, so a component swap changes the bundle
-  in Margvia and leaves the store's discount pointing at the members it was created with. It is the one tool that
-  *never* writes through (§35.12).
-- **Four more tools write conditionally and can complete without touching the store.** `create_bundle` derives its
+- **Five tools write conditionally and can complete without touching the store.** `create_bundle` derives its
   discount depth from the bundle price against the members' combined effective price; a bundle priced at or above
   that total implies no discount, and then no mutation is issued and the bundle document carries no
-  `external_discount_id`. `pause_bundle` writes only when the bundle carries that id, so a bundle created before
-  this feature existed, or one that implied no discount, pauses locally and completely. `reorder_storefront` and
-  `set_featured_product` both compose `reorder_featured`, which issues nothing when the store has no collection
-  with the handle `frontpage`. In each of these cases the tool commits locally, reports `SUCCESS`, emits its
-  event and is verified against Margvia's own documents, while the shop is untouched; the action-ledger row
-  carries no `shopify` key, which is how the case is told apart afterwards.
+  `external_discount_id`. `pause_bundle` and `replace_bundle_product` write only when the bundle carries that id,
+  so a bundle created before this feature existed, or one that implied no discount, pauses or swaps locally and
+  completely. `reorder_storefront` and `set_featured_product` both compose `reorder_featured`, which issues
+  nothing when the store has no collection with the handle `frontpage`. In each of these cases the tool commits
+  locally, reports `SUCCESS`, emits its event and is verified against Margvia's own documents, while the shop is
+  untouched; the action-ledger row carries no `shopify` key, which is how the case is told apart afterwards.
 - **`update_checkout_message` writes where a stock theme does not read.** Shopify has no first-class
   checkout-message field outside Plus scripts, so the copy lands on a shop metafield
   (`namespace: margvia`, `key: checkout_message`). Unless the merchant's theme has been edited to render that
@@ -7108,11 +7103,11 @@ Real-store mode is a flag, not a fork, and it respects the hexagonal rule (§19)
    authoritative.
 5. The eight simulated write routes answer 409 `SHOPIFY_AUTHORITATIVE_MODE`; the storefront answers
    `purchases_enabled: false` and purchase attempts 409 `PURCHASES_DISABLED`.
-6. With the flag on, a tool that writes through applies its change in the store before committing it locally and
-   records what it did there on its action-ledger row under `constraint_evaluation["shopify"]`.
-   `replace_bundle_product` never writes; `create_bundle`, `pause_bundle`, `reorder_storefront` and
-   `set_featured_product` write conditionally and, in the conditions §35.8 names, complete with no store mutation
-   and no `shopify` key on the row.
+6. With the flag on, every merchant-grantable tool applies its change in the store before committing it locally
+   and records what it did there on its action-ledger row under `constraint_evaluation["shopify"]`.
+   `create_bundle`, `pause_bundle`, `replace_bundle_product`, `reorder_storefront` and `set_featured_product`
+   write conditionally and, in the conditions §35.8 names, complete with no store mutation and no `shopify` key
+   on the row.
 7. Catalog reconciliation is complete-fetch-first, keeps stable variant identity across missing, duplicate or
    renamed SKUs, and carries forward exactly the four Margvia-only fields — `products.elasticity`,
    `inventory.reserved`, `inventory.safety_stock`, `inventory.stocked_at` — plus `inventory.inbound`. It
@@ -7121,43 +7116,61 @@ Real-store mode is a flag, not a fork, and it respects the hexagonal rule (§19)
    GraphQL-level failure translated at `operations.execute` — fails the call `EXTERNAL_STORE_REJECTED`, and the
    local commit never runs. Nothing is mutated anywhere, with one case the code cannot distinguish and §35.13
    states: a response lost after Shopify applied the mutation. A local version conflict after a successful store
-   write reverses that write **where the tool named an inverse for it**; §35.13 enumerates the five paths that
+   write reverses that write **where the tool named an inverse for it**; §35.13 enumerates the six paths that
    name none, and what each leaves standing.
-9. A rollback reverses the store before it restores the local documents, and replays only inverses recorded as
-   data naming a method from the closed `INVERTIBLE_IN_STORE` set.
+9. A rollback reverses the store before it restores the local documents, and what it writes there is the
+   projection of the restored document — computed at rollback time, per document family, never frozen on the
+   ledger — naming only methods from the closed `INVERTIBLE_IN_STORE` set; a version conflict after the store was
+   reverted is compensated by re-projecting the documents as they stand, and both receipts land on the row
+   (§35.14).
 10. Every outbound row in the map names an operation that exists; every operation declares a write scope and an
-    inverse that exists or is explicitly `None`; a rollback payload can only name a method `ShopifyWriter` has.
-    Those three are held by `tests/test_shopify_map.py`. That each writer composition matches its field-map row
-    is documented prose, not a test: exactly one composition (`set_price`) resolves its row through `field_map`
-    at runtime (§35.11).
+    inverse that exists or is explicitly `None`; a rollback can only name a method `ShopifyWriter` has; and every
+    tool the catalog marks reversible has a `STORE_REVERSALS` entry. Those four are held by
+    `tests/test_shopify_map.py`. That each writer composition matches its field-map row is documented prose, not
+    a test: exactly one composition (`set_price`) resolves its row through `field_map` at runtime (§35.11).
 
 Evidence: `services/commerce_api/tests/test_shopify_bridge.py` and `test_shopify_sync.py` cover the
 authentication, paid-state gating, deduplication, ordering, mapping-error, authority-guard and storefront
-behaviours against the deterministic backend. `tests/test_shopify_map.py` holds the field map, the operations and
-the writer to each other — every mapped write names an implemented operation, every operation declares a write
-scope and an inverse that either exists or is explicitly `None`, every registered operation is composed by a
-writer method except the one the test names, the price pair survives the round trip and clearing a discount
-clears the strikethrough, and a rollback payload can only name methods `ShopifyWriter` actually has. The Tool Gateway's unit
-suite pins simulated mode (`ApplyInput.shopify is None`) on every tool, which is what guarantees flag-off
-behaviour is unchanged; the bundle tools are the only ones that additionally exercise the write-through
-composition, against a recording Admin API fake. A fake proves a composition, never a store. The simulator
-carries no Shopify code at all, so its effect tests hold identically in both modes.
+behaviours against the deterministic backend. `tests/test_shopify_map.py` holds the field map, the operations,
+the writer and the reversal registry to each other — every mapped write names an implemented operation, every
+operation declares a write scope and an inverse that either exists or is explicitly `None`, every registered
+operation is composed by a writer method except the one the test names, the price pair survives the round trip
+and clearing a discount clears the strikethrough, a rollback can only name methods `ShopifyWriter` actually has,
+and no reversible tool is missing from `STORE_REVERSALS`. The Tool Gateway's unit suite pins simulated mode
+(`ApplyInput.shopify is None`) on every tool, which is what guarantees flag-off behaviour is unchanged;
+`packages/tool_gateway/tests/test_store_reversal.py` additionally executes and rolls back every write-through
+tool against a recording Admin API fake and asserts the recorded store calls equal the projection of the restored
+document, `test_reversal.py` pins each family's projection on plain documents, and `test_tools_bundles.py` and
+`test_shopify_writer.py` cover the bundle compositions, the two reversal operations and lookup-before-create. A
+fake proves a composition, never a store. The simulator carries no Shopify code at all, so its effect tests hold
+identically in both modes.
 
 Live evidence is the `gauntlet/` certification against the connected development store, and two of its scenarios
-carry the outbound claim — which is also the exact width of that live proof: the round trip to the shop is
-demonstrated for `update_product_price` and `request_restock`, not for all twelve write-through tools.
-`decision_reaches_the_store` drives one `update_product_price` through the same internal route the agent runtime
-uses, then reads the variant's price back **out of Shopify** — not out of Margvia's own documents, which would
-prove nothing — and reads it again after rolling the action back.
-`autonomous_change_lands_in_shopify` drives nothing: it squeezes real stock in the store and waits to see whether
-the agent decides to act unprompted, taking its proof from the Shopify receipt on the executed action's ledger row
-— a `request_restock` whose `create_inventory_transfer` returned a real transfer id.
-Both are recorded with a `REAL` stimulus. The run frozen at `gauntlet/evidence/20260827T234620Z-certified.json` is
-`CERTIFIED` — the runner's verdict only when **every** check passed — at 22 of 22 checks across ten scenarios
-against `margvia-dev.myshopify.com`. The earlier recorded development-store exercise (deviation record,
-`docs/shopify-connection.md`) proved the inbound half: catalog pull, real paid-order ingress, HMAC rejection,
-redelivery deduplication, dashboard revenue and detector evaluation against a live store. Demo numbers from this
-mode are dev-store data, not production merchant claims (§7.10).
+carry the outbound claim. `decision_reaches_the_store` drives one tool today, `update_product_price`, through the
+same internal route the agent runtime uses, reads the price back **out of Shopify** — not out of Margvia's own
+documents, which would prove nothing — rolls the action back through the same internal route the verifier
+calls, and reads it again (the verifier's `HARMFUL` path itself is not driven live, because at `time_scale=1` an
+observation window is hours long). `autonomous_change_lands_in_shopify` drives nothing: it squeezes real stock
+in the store and waits to see whether the agent decides to act unprompted, taking its proof from the Shopify
+receipt on the executed action's ledger row — a `request_restock` whose `create_inventory_transfer` returned a
+real transfer id. Both are recorded with a `REAL` stimulus. The run frozen at
+`gauntlet/evidence/20260828T040552Z-certified.json` is `CERTIFIED` — the runner's verdict only when **every**
+check passed — at 22 of 22 checks across ten scenarios against `margvia-dev.myshopify.com`; its live round trip
+covers `update_product_price` and `request_restock`, and the other eleven write-through tools are proven
+against the recording fake only.
+
+> **Pending (v3):** `decision_reaches_the_store` becomes a matrix over the thirteen write-through tools,
+> `replace_bundle_product` among them as its own round trip (swap → members read back → rollback → members
+> restored), each row reading its family's fact back out of Shopify the same way — the variant's price pair, the
+> product status, the discount's active state and members, the shop metafield's value, the `frontpage` order,
+> the marketing activity's status, and the absence of the transfer. It lands with the live probe of the two
+> reversal operations (§35.12); the re-certification that follows replaces the frozen bundle and records the
+> matrix's count here.
+
+The earlier recorded development-store exercise (deviation
+record, `docs/shopify-connection.md`) proved the inbound half: catalog pull, real paid-order ingress, HMAC
+rejection, redelivery deduplication, dashboard revenue and detector evaluation against a live store. Demo numbers
+from this mode are dev-store data, not production merchant claims (§7.10).
 
 ### 35.11 The field map
 
@@ -7222,19 +7235,25 @@ the next catalog sync and no longer.
 
 Two layers sit between a tool and an Admin mutation, and neither knows anything about incidents, plans or policy.
 
-`packages/tool_gateway/margvia_tools/shopify/operations.py` holds seventeen **atomic operations**: one Admin
+`packages/tool_gateway/margvia_tools/shopify/operations.py` holds nineteen **atomic operations**: one Admin
 mutation each, nothing bundled. Each carries the scope it needs and the operation that inverts it — itself, when
 replaying it with the previous values is the undo; its counterpart, for an activate/deactivate pair (a discount
 the agent created is reversed by deactivating it, never by deleting it, which is also §17.8's
-pause-never-delete rule); or none, for the three where the Admin API offers no reversal:
-`create_inventory_transfer`, `delete_marketing_activity` and `report_marketing_engagement`.
+pause-never-delete rule) or for a create/delete pair (`create_inventory_transfer` is inverted by
+`delete_inventory_transfer`, which withdraws the draft transfer); or none, for the three where the Admin API
+offers no reversal: `delete_inventory_transfer`, `delete_marketing_activity` and `report_marketing_engagement`.
+The two operations the store reversal added — `update_bxgy_discount` (`discountAutomaticBxgyUpdate`, the members
+and depth of a bundle discount) and `delete_inventory_transfer` (`inventoryTransferDelete`) — are probed against
+the development store on API `2026-07` before the change ships, like the seventeen before them, and
+`docs/shopify-tools.md` records the probe's findings.
 
 The registry is held to the size of what is actually reachable, because scaffolding in a registry reads as
 capability. `tests/test_shopify_map.py` fails any operation no `ShopifyWriter` method composes, against one named
 exception: `report_marketing_engagement`, the write behind `campaigns.spend` that no tool reports yet. Two more
 are composed but not reached — `set_inventory_quantity` and `adjust_inventory_quantity` live in the writer's
-`set_inventory` / `adjust_inventory`, which no tool calls and no recorded rollback inverse names — so
-`create_inventory_transfer` is the only inventory mutation the agent actually issues.
+`set_inventory` / `adjust_inventory`, which no tool calls and no rollback projection emits — so
+`create_inventory_transfer` on the forward path and `delete_inventory_transfer` on rollback are the only inventory
+mutations the agent actually issues.
 
 `REQUIRED_SCOPES` is the union of that scope column — `write_products`, `write_inventory`,
 `write_inventory_transfers`, `write_discounts`, `write_marketing_events` — additional to the read scopes the
@@ -7258,16 +7277,22 @@ chose, and every named product is joined to that collection. Neither the conflic
 A bundle is the loosest of the translations, and the looseness is in the Admin API rather than in the
 composition. `create_bundle` expresses the bundle as one automatic buy-X-get-Y discount: `customerBuys` is one
 each of every member but the last, `customerGets` is the last member at a percentage off, and the percentage is
-`1 − bundle_price / Σ(member effective prices)`, clamped into `[0, 1)`. Shopify concentrates the whole saving on
-that one member instead of spreading it across the basket, so a shopper who buys every member pays the right
-*total discount* but not, item by item, the bundle price Margvia recorded. A bundle priced at or above its
-members' combined price implies no percentage, and then nothing is written at all (§35.8).
+`1 − bundle_price / Σ(member effective prices)`, clamped into `[0, 1)` — computed by
+`margvia_tools.bundle_pricing.bundle_depth`, which `replace_bundle_product` calls too, so a bundle keeps the same
+depth whether it was just created or just had a member swapped. Shopify concentrates the whole saving on that one
+member instead of spreading it across the basket, so a shopper who buys every member pays the right *total
+discount* but not, item by item, the bundle price Margvia recorded. A bundle priced at or above its members'
+combined price implies no percentage, and then nothing is written at all (§35.8). `replace_bundle_product` moves
+the discount to the new members with the writer's `update_bundle_discount`: the add/remove deltas are computed
+for the buy side and the get side separately — replacing the last member changes both — only the sides that
+changed are sent, and the depth is recomputed from the new members. Both discount creates look their title up
+before creating and reuse the discount that already carries it (§35.16).
 
-Twelve of the thirteen merchant-grantable tools (§17.1) call `write_through` before they commit and pass the
-receipt to the action-ledger row under `constraint_evaluation["shopify"]`; `write_through` returns `None` when
+All thirteen merchant-grantable tools (§17.1) call `write_through` before they commit and pass the receipt to
+the action-ledger row under `constraint_evaluation["shopify"]`; `write_through` returns `None` when
 `inp.shopify is None`, which is what makes the simulated path unchanged rather than conditionally unchanged. The
-tool-by-tool composition is recorded in `docs/shopify-tools.md`. `replace_bundle_product` is the exception
-(§35.8), and four of the twelve write conditionally rather than always (§35.8).
+tool-by-tool composition is recorded in `docs/shopify-tools.md`. Five of the thirteen write conditionally rather
+than always (§35.8).
 
 ### 35.13 Execution order and failure
 
@@ -7297,7 +7322,8 @@ One distinction the code cannot make is worth stating: `EXTERNAL_STORE_REJECTED`
 refusal, and it is also what a **lost response** looks like. When Shopify applied a mutation and the reply never
 arrived, the call fails under this code and the local commit does not run, so Margvia's documents and the shop
 disagree until the next write or catalog sync reconciles them. For the two `create` mutations that address
-nothing existing, that gap can also leave a duplicate behind (§35.16).
+nothing existing, that gap once could also leave a duplicate behind; the client no longer re-sends a request that
+may have reached the store, and lookup-before-create makes the next execution reuse the discount (§35.16).
 
 The window between the external write and the local commit is small but real. When another actor bumps the
 document's version inside it, the store has already changed, so `commit` replays the inverse the tool named before
@@ -7306,69 +7332,103 @@ conflict is the error worth reporting. Each tool names the reversal that fits it
 previous price pair, `update_product_status` puts the product back to the status it had, `pause_campaign`
 re-activates the campaign rather than leaving a merchant's campaign stopped for a decision that never committed,
 `create_campaign` deletes the activity it just created rather than leaving it spending behind a campaign Margvia
-does not have.
+does not have, `replace_bundle_product` moves the discount back to the previous members at the previous depth.
 
-Five paths name no reversal, and what each leaves standing is stated rather than implied. `request_restock` names
-none unconditionally, because a placed transfer has no inverse in this API and the honest record is that it
-stands. Four more name none only in the case where there is no previous value to return to, and in exactly that
-case the change this call just made survives the conflict: `update_free_shipping_threshold` on a store that
-carried no threshold leaves the discount it just created live on the storefront; `set_featured_product` with no
-previous hero leaves the new lead in the frontpage collection; `create_bundle` and `pause_bundle` name none when
-no discount id was involved, which is also the case in which no store write happened at all (§35.8).
+Six paths name no reversal, and what each leaves standing is stated rather than implied. `request_restock` names
+none on this path: the transfer it opened stands, and nothing in Margvia withdraws it — a conflicted action is
+`FAILED`, never rolled back, so the reversal in §35.14 that deletes a transfer never runs for it; the merchant
+closes the transfer in the admin. Five more name none only in the
+case where there is no previous value to return to, and in exactly that case the change this call just made
+survives the conflict: `update_free_shipping_threshold` on a store that carried no threshold leaves the discount
+it just created live on the storefront; `set_featured_product` with no previous hero leaves the new lead in the
+frontpage collection; `create_bundle`, `pause_bundle` and `replace_bundle_product` name none when no discount id
+was involved, which is also the case in which no store write happened at all (§35.8).
 
 One further consequence of this path is not visible in the ledger. The conflict propagates out of the tool before
 its `ApplyOutput` is built, so the receipt `write_through` returned is discarded: the row records
 `{"failed_check": "RESOURCE_VERSION", …}` and no `shopify` key. An auditor reading the `actions` collection
 cannot tell from the row alone that the store was written and reversed inside that call — only the shop's own
-history shows it.
+history shows it. The same window exists on the rollback path, and there it is compensated rather than merely
+named, with both receipts on the row (§35.14).
 
 ### 35.14 Rollback reverses the store first
 
-`rollback_action` mirrors the forward path: the store's inverses are replayed **before** the restore operations
-touch Margvia's documents, so if the shop refuses an inverse, Margvia has not yet claimed the decision was undone.
-Inverses replay newest change first and their receipts land on the rollback action's
-`after_state["shopify"]["reversed"]`.
+`rollback_action` mirrors the forward path: the store is reverted **before** the restore operations touch
+Margvia's documents, so if the shop refuses the reversal, Margvia has not yet claimed the decision was undone. What
+the store is asked to do is not read back from the ledger as frozen arguments. It is computed at rollback time,
+by one pure function, from the document the rollback is about to produce, and the rule is one sentence: **after a
+rollback, the store equals the restored document, translated by the field map** (§35.11). Rolling back a price
+change after a *later* action changed the discount therefore sends the price pair with the discount as it stands
+now, while the local restore still touches `price` only (§17.8): the two sides end on the same effective price,
+which is the drift the field map exists to prevent.
 
-The ordering closes one hazard and leaves its mirror open, which is stated here rather than left to be
-discovered. If the local restore then hits a version conflict — another actor touched the same document between
-the inverse and the restore — the store has already been reverted while Margvia's documents keep the change, and
-the rollback is recorded as `VERSION_CONFLICT`. Nothing compensates that direction. The ordering is still the
-right one: a store left changed under a ledger that claims it was undone is the worse of the two, and this
-direction is visible as a disagreement between Margvia and the shop rather than as a silent lie.
+The rollback runs in two phases. The executor first plans the local restore — reads every document the payload
+names and computes what each will become, without writing — then hands the planned documents, the original
+ledger row's external ids (`constraint_evaluation.shopify.external_ids`) and the catalog to
+`margvia_tools.shopify.reversal.project_store_state`, executes the projected store calls, and only then commits
+the restore under the versions it read. The receipts land on the rollback action's `after_state["shopify"]` as
+`{"reversed": [...], "skipped": [...]}`; a store refusal fails the rollback `EXTERNAL_STORE_REJECTED` with
+nothing restored locally.
 
-A rollback payload is data read back from the ledger, possibly days later and by a different process than the one
-that wrote it — a verifier-driven rollback waits out the verification window (§9.5) — so what it may ask the
-store to do is closed rather than resolved by name at replay time. `store_inverse(method, **kwargs)` refuses any
-method outside `INVERTIBLE_IN_STORE`, and the executor raises a `ROLLBACK_STORE_INVERSE` precondition error
-rather than looking up an arbitrary attribute on the writer.
+Projection is defined **per document family**, not per tool, because several tools touch the same document and
+the store must mirror *the document*, not the tool that last changed it. `STORE_REVERSALS` maps each of the
+thirteen reversible tools to its family and the fields it changes, so a projection emits only the store writes
+those fields imply: `products` (the price pair when `price` or `discount_pct` was touched, the status when
+`active` was), `bundles` (the discount's active state for `status`, its members and recomputed depth for
+`product_skus`; no discount id → no call), `storefront` (the featured order for `featured_ids` and
+`featured_product_id`, nothing when the restored hero is `None`; the threshold, or the deactivation of the
+discount the action created when the restored threshold is `None`; the checkout metafield), `campaigns` (the
+activity upserted to the restored status and budget) and `inventory` (the transfer the action opened, deleted).
+Identity comes, in order, from the document itself (`bundles.external_discount_id`), the original action's
+ledger row, and `shopify_links` through the writer for SKU-addressed calls. A projection that needs an id it
+cannot find emits nothing and says so in the receipt, which is the same honest outcome the conditional writes
+report on the forward path (§35.8): the store never held that object. The per-family table with the exact writer
+calls is in `docs/shopify-tools.md`.
 
-Coverage is narrower than the mechanism, and is stated as scope: four tools — `update_product_price`,
-`update_product_status`, `create_bundle` and `pause_bundle` — record store inverses today, and `create_bundle`
-and `pause_bundle` do so only when a discount id was actually involved. Rolling back any of the other eight
-write-through tools restores Margvia's documents and leaves the store as the action left it. Three of those are
-worth naming, because the merchant sees the divergence:
+What a rollback may ask the store to do stays closed, because a rollback runs possibly days after the action and
+in a different process — a verifier-driven rollback waits out the verification window (§9.5). Every method a
+projection can emit is a name in `INVERTIBLE_IN_STORE` and a coroutine on `ShopifyWriter`, and the executor
+refuses any other name with a `ROLLBACK_STORE_INVERSE` precondition error rather than looking up an arbitrary
+attribute on the writer. Rows written before the projection existed carry frozen `store_inverses` on their
+rollback payload, from the four tools that once recorded them; the executor still replays that list, newest
+change first, so rows already on the development store's ledger roll back, and no tool writes the field any
+more. `tests/test_shopify_map.py` holds the coverage: every tool the catalog marks reversible has a
+`STORE_REVERSALS` entry, or is named in `NO_STORE_REVERSAL`, a set that must stay empty — a name there is a
+documented decision, never a shortcut. The miss that guard closes is silent otherwise: a tool without an entry
+would roll back in Margvia and leave the store changed.
 
-- **A rolled-back `create_campaign` leaves the marketing activity `ACTIVE`** with its daily budget in the
-  merchant's marketing report. §35.13 names exactly this hazard to justify the conflict-path inverse; on the
-  rollback path it stands.
-- **A rolled-back `update_checkout_message`, `update_free_shipping_threshold`, `reorder_storefront` or
-  `set_featured_product` leaves the storefront as the action left it** while the Console reports the change
-  reversed.
-- **A rolled-back `request_restock` cancels the local lot and leaves the Shopify transfer open**, for the
-  merchant to close.
+**The mirror hazard is compensated, not merely named.** If the local restore hits a version conflict — another
+actor touched the same document between the store reversal and the restore — the store has already been
+reverted while Margvia's document keeps the change. The executor re-reads the documents, projects the store from
+them **as they stand**, executes those calls, and re-raises the conflict: the rollback is recorded
+`FAILED / VERSION_CONFLICT` with `constraint_evaluation.shopify = {"reversed": [...], "reprojected": [...]}`, so
+the store and the document agree again and the row says exactly what happened twice. Two cases record a
+divergence instead, stated rather than hidden: `request_restock`, whose reversal deleted a transfer that cannot
+be recreated under its original identity (`reprojected: {"skipped": ...}`), and a re-projection that itself
+fails, logged rather than raised because the conflict is the error worth reporting
+(`reprojected: {"error": "<ExceptionType>: ..."}`). In both, the reconciliation is the rollback's redelivery: a
+`FAILED` row does not block the verifier's or the merchant's next request, and every projected write is an
+absolute set the redelivery simply makes again — except the transfer delete, which the store refuses a second
+time. There the redelivery reads the withdrawal off the failed row's receipt, skips the delete, says so on its
+own receipt and completes the local restore, so the divergence lasts exactly one attempt; the catalog sync does
+not stand in for that, since it copies `inbound` from the local document. The ordering is still the
+right one: a store left changed under a ledger that claims it was undone is the worse of the two.
 
-Two properties of the recorded inverses themselves:
+Two things that can block a rollback outright, both leaving the store and Margvia unchanged so that nothing is
+lost but the reversal:
 
-- `update_product_price` restores `price` only in Margvia — deliberately, so a `discount_pct` or `unit_cost`
-  another actor legitimately changed before a late rollback survives it — but the store inverse it recorded
-  replays the price pair with the `discount_pct` as it stood at forward-execution time. On a late rollback after
-  an intervening discount change, Margvia and the shop therefore end on different effective prices until the next
-  write reconciles them.
-- `update_product_status`'s store inverse is `set_product_active`, which resolves the SKU through an **active**
-  `shopify_links` row — and the catalog sync writes that row's `active` from the product's Shopify status, not
-  from whether the SKU is linked. A catalog sync run while a product is off sale therefore marks its link
-  inactive, and a later rollback of the action that took it off sale fails `EXTERNAL_STORE_REJECTED` rather than
-  putting it back on sale. The store and Margvia are both left unchanged, so nothing is lost but the reversal.
+- Every SKU-addressed reversal but one resolves the SKU through an **active** `shopify_links` row — and the
+  catalog sync writes that row's `active` from the product's Shopify status, not from whether the SKU is linked. A
+  catalog sync run while a product is off sale therefore marks its link inactive, and a rollback that then has to
+  price, feature or restock that SKU fails `EXTERNAL_STORE_REJECTED` on `ShopifyIdentityError`; the catalog sync is
+  the fix. The exception is the product's status itself: `update_product_status` moves a product between exactly
+  the two states that flip the link, so its store write addresses the SKU through its newest link of any state in
+  both directions — publishing through the link the sync drafted, and drafting again on the rollback of that
+  publish, when no sync has run in between. What blocks a status reversal is a SKU with no link at all.
+- `inventoryTransferCreate` opens a `DRAFT`. If the merchant has since marked the transfer in transit or
+  received, Shopify refuses `inventoryTransferDelete` and the rollback fails `EXTERNAL_STORE_REJECTED` with the
+  store's own words on the ledger — the goods are moving, and the honest record is that the local lot cannot be
+  cancelled either.
 
 ### 35.15 Importing history
 
@@ -7413,24 +7473,29 @@ Three layers, because none of them covers the others.
   `inventoryTransferCreate` is the only one any tool reaches (§35.12).
 - **Natural idempotency where the API allows it.** `marketingActivityUpsertExternal` is addressed by `remoteId`,
   and Margvia's campaign id *is* the `remoteId`, so a redelivered create updates the one activity instead of
-  opening a second. The free-shipping discount is addressed by its stable title, so repeated threshold changes
-  edit one discount instead of stacking competing ones on the storefront — within the bounds of the lookup, which
-  reads the first five results of a `title:'…'` search and matches only a free-shipping automatic discount, so a
-  same-titled discount of another type or one past the fifth result is not found and a second discount is created.
-  An absolute inventory set states the quantity it expects to find (`changeFromQuantity`), so a replay against a
-  shelf that has moved is rejected rather than applied.
+  opening a second. Both discount creates look their title up before creating: the free-shipping discount is
+  addressed by its stable title (`Margvia free shipping`), so repeated threshold changes edit one discount instead
+  of stacking competing ones on the storefront, and a bundle's discount by `Margvia bundle {bundle_id}`, which
+  `create_bundle` reuses — brought to the requested members and depth — when it already exists. The lookup
+  matches the title across every automatic discount type — `DiscountAutomatic` is a union in the Admin API, so
+  `title` is read through one inline fragment per concrete type (buy-X-get-Y, free shipping, basic, app) — and
+  pages the search until it is exhausted. An absolute inventory set states the quantity it expects to find
+  (`changeFromQuantity`), so a replay against a shelf that has moved is rejected rather than applied.
 
-**What the three layers do not cover.** The two `create` mutations that address nothing existing —
+**The transport retry re-sends only what never left the client.** A lost reply is indistinguishable at the
+transport from a request that never arrived, and Shopify may already have applied the mutation. The Admin client
+therefore re-POSTs a document only on a connection error or connection timeout — the two failures in which the
+request provably never reached Shopify — and fails any other transport error at once, saying it was not retried
+because the request may have reached the store; the bounded 429 / 5xx retry is unchanged.
+
+With that, the three layers cover every mutation. The ledger key stops a redelivered plan step; the `@idempotent`
+directive covers the three inventory mutations; `remoteId` covers the campaign upsert; absolute sets cover
+prices, status, the metafield and the collection order; and lookup-before-create covers the two `create`
+mutations that address nothing existing and accept no `@idempotent` directive —
 `discountAutomaticFreeShippingCreate` (the first threshold change in a store) and `discountAutomaticBxgyCreate`
-(every `create_bundle`) — sit outside all three: the ledger key stops a redelivered *plan step*, not a retry
-inside one call; there is no `@idempotent` directive on the discount mutations; and neither create is addressed by
-a key the store already holds. The Admin client re-POSTs the same document up to five times on a transport error,
-a 429 or a 5xx, so a mutation that Shopify applied before the response was lost is issued again, and the store
-ends with two discounts where the ledger records one. The call itself then fails `EXTERNAL_STORE_REJECTED`
-(§35.13), so the second discount is unreferenced by any Margvia document and therefore invisible to `pause_bundle`
-and to rollback. The threshold case is partly self-correcting, because the next threshold change finds one of the
-two by title and edits it; the bundle case is not. Cleaning up a duplicate is a manual act in the merchant's
-admin.
+(every `create_bundle`). A lost reply after a create still fails the tool `EXTERNAL_STORE_REJECTED` (§35.13), but
+the next execution finds the discount by title and reuses it instead of adding a second one, so the store cannot
+end with two discounts where the ledger records one.
 
 
 ---
@@ -7649,6 +7714,15 @@ rule). v3 adds, appended after the existing numbers:
   §35.12), scope and transport failures against `EXTERNAL_STORE_REJECTED` (§35.13), the rollback
   coverage and its two silent divergences (§35.14), and the two `create` mutations outside the
   idempotency layers (§35.16).
+- The store reversal, landed inside the outbound change (#55, `fix/shopify-store-reversal`): the
+  rollback's store write became a projection of the restored document, computed at rollback time per
+  document family, covering every write-through tool and compensating the version-conflict window
+  (§35.14, §17.8, §4); `replace_bundle_product` writes through (§35.8, §35.12); nineteen operations,
+  with `update_bxgy_discount` and `delete_inventory_transfer` added and `create_inventory_transfer`
+  given an inverse (§35.12, §17.7); lookup-before-create on both discount creates and the transport
+  retry narrowed to requests that never left the client, closing the duplicate-create gap (§35.16,
+  §35.13); the certification scenario is to become a matrix over the write-through tools, pending with the live
+  probe (§35.10, §35.1, A.5).
 - Appendices A–C (this material). v2.0 moves to `docs/archive/`.
 
 ### A.5 Pending in v3
@@ -7691,6 +7765,7 @@ in the same change.
 | Committed architecture diagram image including the observability layers | §29, §32 | Exporting the Mermaid masters in `docs/architecture.md` to a committed image |
 | `human_interventions` declared on the `Incident` model: written by the manual-rollback route today but dropped by typed readers | §34.7 | Declaring the field (or moving the record to its own collection) |
 | Pause, resume and cancel recorded and counted: today they change only the goal document's status, emit no event and are not counted in `autonomy.human_interventions` | §2.6, §7, §25, §34.7 | Goal lifecycle events (or timeline records) plus a summary counting term |
+| Certification matrix: `decision_reaches_the_store` over the thirteen write-through tools, `replace_bundle_product` as its own round trip, each row reading its family's fact back out of Shopify before and after the rollback; today the scenario drives `update_product_price` only | §35.10, §35.1 | The live probe of `update_bxgy_discount` and `inventoryTransferDelete` and the re-certification that follows (Task 9 of the store-reversal plan), which records the matrix's `CERTIFIED n/n` |
 
 The submission deliverables that remain (the GCP deployment day and its prerequisites above, the demo
 video, the architecture diagram, the LICENSE) are delivery status, not specification gaps; §30 is their
@@ -7889,8 +7964,8 @@ section binds. Code identifiers appear exactly as in the code.
   evaluated all of them; nothing needed action"; evidence of vigilance, never silence (§23).
 - **Real-store mode** — the flag-gated Shopify mode against one development store: HMAC-verified
   webhooks in, catalog sync, Shopify-authoritative inventory; and out, every merchant-grantable tool
-  but `replace_bundle_product` applying its change through the Admin API before committing locally;
-  byte-identical behaviour when off (§35).
+  applying its change through the Admin API before committing locally and reversing it there on
+  rollback; byte-identical behaviour when off (§35).
 - **`RECOVERABLE_FAILURE`** — the intervention-request reason for a failed run the merchant can restart
   through the thread (§34).
 - **Redelivery-proof run id** — `workflow_run_id` derived from the trigger's delivery identity
@@ -7932,6 +8007,11 @@ section binds. Code identifiers appear exactly as in the code.
 - **`STOCKOUT_NOISE_TOLERANCE`** — the 0.01 allowed worsening for already-breaching SKUs the incident is
   not about: one draw-step of the 500-draw estimator, treated as estimator noise, never as created risk
   (§16.3).
+- **Store reversal projection (`STORE_REVERSALS`)** — the rule that after a rollback the connected
+  store equals the restored document, translated by the field map: the store call is computed at
+  rollback time, per document family, from the document the restore produces, never frozen on the
+  ledger; a version conflict after the reversal is compensated by re-projecting the documents as they
+  stand (§35.14).
 - **Storefront proof link** — the deep link from a decision to the storefront surface where the
   executed change is visible (§22.3).
 - **Storefront purchase simulation** — `POST /v1/storefront/purchases`: shopper purchases with

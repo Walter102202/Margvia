@@ -15,12 +15,16 @@ In real-store mode the price reaches the store first (``write_through``): the
 customer-facing price is the list price net of the SKU's standing markdown, and
 the struck-through price beside it is the list price itself, which is the pair
 Shopify uses to express what Margvia carries in two fields
-(``margvia_domain.shopify_map``, ``products.price``). A rollback restores that
-same pair from the recorded before-state, so undoing a price change in Margvia
-undoes it in the store.
+(``margvia_domain.shopify_map``, ``products.price``). A rollback reverses the
+store first, from the document the rollback restores
+(``margvia_tools.shopify.reversal``): the pair is rebuilt from the restored
+product — the price this rollback puts back, beside the markdown the product
+carries at rollback time — so a markdown another action changed after this one
+survives the rollback in the store exactly as it survives it here. Nothing
+about the store is frozen on the ledger.
 """
 
-from ..compensation import build_rollback_payload, restore_operation, store_inverse, strip_meta
+from ..compensation import build_rollback_payload, restore_operation, strip_meta
 from ..params import UpdateProductPriceParams
 from .common import (
     PRODUCTS,
@@ -83,14 +87,6 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         rollback_payload=build_rollback_payload(
             restore_operation(PRODUCTS, product_id, {"price": old_price}),
             note=f"restore price of {params.sku} to {old_price}",
-            store_inverses=[
-                store_inverse(
-                    "set_price",
-                    sku=params.sku,
-                    list_price=old_price,
-                    discount_pct=discount_pct,
-                )
-            ],
         ),
         events=[
             EventDraft(

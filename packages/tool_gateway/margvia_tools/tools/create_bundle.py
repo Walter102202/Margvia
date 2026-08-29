@@ -18,22 +18,28 @@ automatic buy-X-get-Y discount over the member products: buying every member
 but the last earns a percentage off that last one
 (``margvia_domain.shopify_map``, ``bundles.bundle_id``). The percentage is the
 saving the bundle price implies against what the members cost bought
-separately, measured net of their standing markdowns because that is what
-Shopify charges for them. Shopify concentrates the saving on one member, so the
-storefront advertises the bundle's depth rather than reproducing its exact
-total. A bundle priced at or above its members implies no percentage at all,
-and then nothing is written to the store and the local bundle stands on its
-own. The discount's global id comes back on the receipt and is kept on the
-bundle document as ``external_discount_id``, because ``pause_bundle`` has no
-other way to address that discount later; the store inverse turns it off rather
-than deleting it, which is the reversal Margvia already performs locally.
+separately (``margvia_tools.bundle_pricing``), measured net of their standing
+markdowns because that is what Shopify charges for them. Shopify concentrates
+the saving on one member, so the storefront advertises the bundle's depth
+rather than reproducing its exact total. A bundle priced at or above its
+members implies no percentage at all, and then nothing is written to the store
+and the local bundle stands on its own. The discount's global id comes back on
+the receipt and is kept on the bundle document as ``external_discount_id``,
+because ``pause_bundle`` has no other way to address that discount later. A
+rollback reverses the store first, from the document the rollback restores
+(``margvia_tools.shopify.reversal``): the restored ``status`` is paused, so the
+discount is switched off rather than deleted — the reversal Margvia already
+performs locally — and nothing about that call is frozen on the ledger row.
 """
+
+from typing import Any
 
 from margvia_domain.business_clock import business_now
 from margvia_domain.entities import Bundle
 from margvia_domain.ids import new_id
 
-from ..compensation import build_rollback_payload, restore_operation, store_inverse
+from ..bundle_pricing import bundle_depth
+from ..compensation import build_rollback_payload, restore_operation
 from ..params import CreateBundleParams
 from .common import (
     BUNDLES,
@@ -48,11 +54,6 @@ from .common import (
 )
 
 EVENT_TYPE = "storefront.layout_changed"
-
-#: Deepest percentage the store can be asked to take off a member. Shopify's
-#: buy-X-get-Y percentage is rounded to four places, and a full 100% would give
-#: the member away — which no bundle price above zero can mean.
-MAX_DISCOUNT_PCT = 0.9999
 
 
 async def apply(inp: ApplyInput) -> ApplyOutput:
@@ -69,17 +70,13 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
     )
 
     total_unit_cost = 0.0
-    member_price_total = 0.0
+    members: list[dict[str, Any]] = []
     stock_by_sku: dict[str, int] = {}
     as_of = await business_now(inp.store, inp.store_id, inp.clock.now())
     for sku in params.product_skus:
         product = await require_active_product_by_sku(inp.store, inp.store_id, sku)
+        members.append(product)
         total_unit_cost += float(product["unit_cost"])
-        # What a shopper pays for this member on its own: Margvia keeps the
-        # markdown beside the list price, and the store charges the two combined.
-        member_price_total += float(product["price"]) * (
-            1.0 - float(product.get("discount_pct", 0.0))
-        )
         stock = await available_stock(
             inp.store,
             sku,
@@ -102,8 +99,16 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         total_unit_cost=total_unit_cost,
     )
 
-    depth = 1.0 - params.bundle_price / member_price_total if member_price_total > 0 else 0.0
-    discount_pct = round(min(max(depth, 0.0), MAX_DISCOUNT_PCT), 4)
+    discount_pct = bundle_depth(members, params.bundle_price)
+    # What the members cost bought separately, shown on the ledger beside the
+    # depth so the merchant can read where the percentage came from.
+    member_price_total = round(
+        sum(
+            float(product["price"]) * (1.0 - float(product.get("discount_pct", 0.0) or 0.0))
+            for product in members
+        ),
+        2,
+    )
 
     doc = Bundle(
         bundle_id=bundle_id,
@@ -152,11 +157,6 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         rollback_payload=build_rollback_payload(
             restore_operation(BUNDLES, bundle_id, {"status": "paused"}),
             note=f"pause created bundle {bundle_id}",
-            store_inverses=(
-                [store_inverse("set_discount_active", discount_gid=discount_gid, active=False)]
-                if discount_gid
-                else None
-            ),
         ),
         events=[
             EventDraft(
@@ -179,7 +179,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             },
             "bundle_discount": {
                 "discount_pct": discount_pct,
-                "member_price_total": round(member_price_total, 2),
+                "member_price_total": member_price_total,
                 **(
                     {}
                     if discount_pct > 0

@@ -2,10 +2,17 @@
 
 import logging
 
+import pytest
 from margvia_domain.action import ActionRecord
+from margvia_platform.ports import VersionConflictError
 from margvia_tools.executor import ToolGateway
+from margvia_tools.tools.rollback_action import (
+    apply_restore_operations,
+    commit_restore,
+    plan_restore,
+)
 
-from .conftest import PRODUCER_VERSION, make_request
+from .conftest import PRODUCER_VERSION, STORE_ID, conflict_next_patch, make_request
 
 LEDGER_FIELDS = {
     # PRD section 18 "Action ledger" field list
@@ -314,3 +321,93 @@ async def test_a_store_refusal_is_reported_as_the_store_refusing(shopify_platfor
     # the store refused before Margvia committed anything locally
     product = await shopify_platform.store.get("products", "p_shampoo")
     assert product["price"] == 15.0
+
+
+# -- the two-phase restore -----------------------------------------------------
+
+
+async def test_plan_restore_reads_without_writing(platform):
+    """The plan is what the rollback WILL produce; nothing has moved yet."""
+
+    [item] = await plan_restore(
+        platform.store,
+        platform.clock,
+        [{"collection": "campaigns", "doc_id": "cmp_loyal", "restore": {"status": "paused"}}],
+    )
+
+    assert (item.collection, item.doc_id, item.version) == ("campaigns", "cmp_loyal", 1)
+    assert item.fields == {"status": "paused"}
+    assert item.current["status"] == "active"
+    # the restored document is the current one with the restore merged in
+    assert item.restored["status"] == "paused"
+    assert item.restored["spend"] == 12.0
+    campaign = await platform.store.get("campaigns", "cmp_loyal")
+    assert campaign["status"] == "active"
+    assert campaign["_version"] == 1
+
+
+async def test_plan_restore_merges_nested_sections_into_the_restored_document(platform):
+    """A storefront restore names one key; the planned document keeps its siblings."""
+
+    [item] = await plan_restore(
+        platform.store,
+        platform.clock,
+        [
+            {
+                "collection": "stores",
+                "doc_id": STORE_ID,
+                "restore": {"storefront": {"free_shipping_threshold": None}},
+            }
+        ],
+    )
+
+    assert item.restored["storefront"]["free_shipping_threshold"] is None
+    assert item.restored["storefront"]["featured_ids"] == ["p_shampoo"]
+    assert item.fields["storefront"]["checkout_message"] == ""
+
+
+async def test_commit_restore_asserts_the_version_plan_restore_read(platform):
+    """Another actor moving the document between the phases is a conflict, not a clobber."""
+
+    planned = await plan_restore(
+        platform.store,
+        platform.clock,
+        [{"collection": "campaigns", "doc_id": "cmp_loyal", "restore": {"status": "paused"}}],
+    )
+    await platform.store.patch("campaigns", "cmp_loyal", {"spend": 20.0})
+
+    with pytest.raises(VersionConflictError):
+        await commit_restore(platform.store, planned)
+
+    campaign = await platform.store.get("campaigns", "cmp_loyal")
+    assert campaign["status"] == "active"
+    assert campaign["spend"] == 20.0
+
+
+async def test_apply_restore_operations_is_the_two_phases_in_one_call(platform):
+    [result] = await apply_restore_operations(
+        platform.store,
+        platform.clock,
+        [{"collection": "campaigns", "doc_id": "cmp_loyal", "restore": {"status": "paused"}}],
+    )
+
+    assert result.before["status"] == "active"
+    assert result.after["status"] == "paused"
+    assert result.resource_version == 2
+
+
+async def test_a_rollback_conflict_with_the_flag_off_records_no_store_receipt(gateway, platform):
+    """Byte-identity: the simulated store's conflict row is exactly what it always was."""
+    req = make_request("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": 18.0})
+    assert (await gateway.execute(req)).status == "SUCCESS"
+    conflict_next_patch(platform.store, "products")
+
+    rolled = await gateway.rollback_action(req.action_id, requested_by="merchant")
+
+    assert rolled.status == "FAILED"
+    assert rolled.error_code == "VERSION_CONFLICT"
+    record = await platform.store.get("actions", rolled.action_id)
+    assert set(record["constraint_evaluation"]) == {"failed_check", "message"}
+    assert record["constraint_evaluation"]["failed_check"] == "RESOURCE_VERSION"
+    product = await platform.store.get("products", "p_shampoo")
+    assert product["price"] == 18.0

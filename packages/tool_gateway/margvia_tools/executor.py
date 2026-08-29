@@ -80,9 +80,15 @@ from .compensation import (
 from .params import RollbackActionParams
 from .shopify.operations import ShopifyWriteError
 from .shopify.protocol import ShopifyGraphQL
+from .shopify.reversal import STORE_REVERSALS, Projection, StoreCall, project_store_state
 from .shopify.writer import ShopifyIdentityError, ShopifyWriter
-from .tools.common import ApplyInput, ApplyOutput, EventDraft, PreconditionError
-from .tools.rollback_action import apply_restore_operations, event_type_for_restore
+from .tools.common import PRODUCTS, ApplyInput, ApplyOutput, EventDraft, PreconditionError
+from .tools.rollback_action import (
+    PlannedRestore,
+    commit_restore,
+    event_type_for_restore,
+    plan_restore,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,8 +109,45 @@ ERROR_TOOL_EXECUTION = "TOOL_EXECUTION_ERROR"
 #: and because it proves the store, not Margvia, refused.
 ERROR_EXTERNAL_STORE_REJECTED = "EXTERNAL_STORE_REJECTED"
 
+#: What the ledger says when a withdrawn transfer cannot be put back: Shopify
+#: mints a transfer's identity on creation, so the re-projection that
+#: compensates every other family has nothing to address here. The divergence
+#: lasts one attempt: the redelivered rollback finds the withdrawal on this
+#: row's receipt and completes the local restore (``TRANSFER_ALREADY_WITHDRAWN``).
+RESTOCK_REPROJECTION_SKIPPED = "a deleted transfer cannot be recreated under its original identity"
+#: What the ledger says when a redelivered rollback finds the transfer already
+#: withdrawn: the first attempt deleted it and then lost its version race, and
+#: the store holds nothing under that id to delete again.
+TRANSFER_ALREADY_WITHDRAWN = (
+    "transfer {transfer} was already withdrawn by rollback {action_id}, which lost its "
+    "version race after the store was reverted; nothing left to delete"
+)
+#: What the ledger says when a row written before the projection existed loses
+#: the same race: its frozen ``store_inverses`` were replayed, and there is no
+#: projection to run the other way.
+LEGACY_REPROJECTION_SKIPPED = (
+    "a row written before the projection existed carries frozen inverses only; "
+    "nothing can be re-projected"
+)
+
 ExecutionStatus = Literal["SUCCESS", "FAILED", "SKIPPED_IDEMPOTENT"]
 PlanStatus = Literal["SUCCESS", "FAILED_COMPENSATED", "FAILED_PARTIAL"]
+
+
+class StoreReversedConflict(VersionConflictError):
+    """The store was reverted, then the local commit lost a version race.
+
+    A plain conflict says the documents did not move; this one says the
+    merchant's shop already did, and ``shopify`` records both what was reversed
+    and what was written afterwards to bring the store back in line with the
+    document as it stands (``{"reversed": [...], "reprojected": [...]}``). It
+    is still a :class:`VersionConflictError`, so the executor files the row as
+    ``FAILED / VERSION_CONFLICT`` like any other.
+    """
+
+    def __init__(self, message: str, *, shopify: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.shopify = shopify
 
 
 @dataclass
@@ -211,28 +254,174 @@ class ToolGateway:
                 shopify_api, self._platform.store, self._settings.store_id
             )
 
-    async def _reverse_in_store(self, inverses: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Replay a rollback payload's store inverses, newest change first.
+    async def _reverse_in_store(self, calls: list[StoreCall]) -> list[dict[str, Any]]:
+        """Make the store calls a rollback needs, in execution order; one receipt each.
 
-        The payload names a method from
+        Every call names a method from
         :data:`margvia_tools.compensation.INVERTIBLE_IN_STORE` and its
-        arguments; nothing else is callable, because this data was written to
-        the ledger by an earlier process and is replayed here without review.
+        arguments; nothing else is callable. The projection only produces
+        names from that set, but a legacy payload's ``store_inverses`` is data
+        written to the ledger by an earlier process and replayed here without
+        review, so the set is enforced on every call rather than trusted — and
+        before any call is made, so a bad name in the middle of a list cannot
+        leave the calls ahead of it applied under a row the executor refuses.
         """
-        if not inverses or self._shopify is None:
+        if not calls or self._shopify is None:
             return []
+        unknown = [call.method for call in calls if call.method not in INVERTIBLE_IN_STORE]
+        if unknown:
+            raise PreconditionError(
+                "ROLLBACK_STORE_INVERSE",
+                f"rollback names {unknown}, which are not invertible store operations",
+                {"methods": unknown},
+            )
         receipts: list[dict[str, Any]] = []
-        for inverse in reversed(inverses):
-            method = str(inverse.get("method") or "")
-            if method not in INVERTIBLE_IN_STORE:
-                raise PreconditionError(
-                    "ROLLBACK_STORE_INVERSE",
-                    f"rollback payload names {method!r}, which is not an invertible store operation",
-                    {"method": method},
-                )
-            receipt = await getattr(self._shopify, method)(**dict(inverse.get("kwargs") or {}))
+        for call in calls:
+            receipt = await getattr(self._shopify, call.method)(**dict(call.kwargs))
             receipts.append(receipt.as_dict())
         return receipts
+
+    async def _plan_store_reversal(
+        self, original: dict[str, Any], payload: dict[str, Any], planned: list[PlannedRestore]
+    ) -> tuple[list[StoreCall], list[str]]:
+        """The store calls that make the shop equal to the planned documents.
+
+        Projected from the restored documents for every tool in
+        :data:`STORE_REVERSALS`; a row written before the projection existed
+        falls back to the frozen ``store_inverses`` it carries, replayed
+        newest change first. Nothing is planned without a store connection.
+        """
+        if self._shopify is None:
+            return [], []
+        tool = str(original.get("tool") or "")
+        if tool in STORE_REVERSALS:
+            projection = project_store_state(
+                tool,
+                restored={f"{p.collection}/{p.doc_id}": p.restored for p in planned},
+                current={f"{p.collection}/{p.doc_id}": (p.current or {}) for p in planned},
+                external_ids=self._external_ids(original),
+                catalog=await self._catalog(),
+                now_iso=self._now_iso(),
+            )
+            return await self._without_deletes_already_made(original, projection)
+        legacy = list(payload.get("store_inverses") or [])
+        return [
+            StoreCall(str(inverse.get("method") or ""), dict(inverse.get("kwargs") or {}))
+            for inverse in reversed(legacy)
+        ], []
+
+    async def _without_deletes_already_made(
+        self, original: dict[str, Any], projection: Projection
+    ) -> tuple[list[StoreCall], list[str]]:
+        """Drop the one projected call the store refuses to make twice.
+
+        A rollback that lost its version race after the store was reverted is
+        filed ``FAILED``, so the idempotency guard does not stop its
+        redelivery (the verifier's or the merchant's next request). Every
+        projected write but ``delete_transfer`` is an absolute set the
+        redelivery simply makes again; a transfer the first attempt already
+        withdrew has no id left in the store, a second delete comes back as a
+        refusal, and a redelivery that kept re-projecting it would fail
+        ``EXTERNAL_STORE_REJECTED`` every time — the local lot never removed,
+        and no sync to reconcile it, because the catalog sync copies
+        ``inbound`` from the local document. The receipt on the failed row is
+        the record that the transfer is gone: the redelivery skips the delete,
+        says so, and completes the local restore.
+        """
+        calls, skipped = list(projection.calls), list(projection.skipped)
+        if not any(call.method == "delete_transfer" for call in calls):
+            return calls, skipped
+        withdrawn = await self._transfers_already_withdrawn(str(original.get("action_id") or ""))
+        kept: list[StoreCall] = []
+        for call in calls:
+            gid = str(call.kwargs.get("transfer_gid") or "")
+            if call.method == "delete_transfer" and gid in withdrawn:
+                skipped.append(
+                    TRANSFER_ALREADY_WITHDRAWN.format(transfer=gid, action_id=withdrawn[gid])
+                )
+            else:
+                kept.append(call)
+        return kept, skipped
+
+    async def _transfers_already_withdrawn(self, action_id: str) -> dict[str, str]:
+        """Transfer ids a failed rollback of ``action_id`` already deleted, by that rollback's id.
+
+        Read off the ``reversed`` receipts of the ``FAILED`` rows under the
+        rollback and compensation keys of the action — the same query shape
+        the idempotency guard uses, on the other status.
+        """
+        withdrawn: dict[str, str] = {}
+        for key in (rollback_idempotency_key(action_id), compensation_idempotency_key(action_id)):
+            rows = await self._store.query(
+                ACTIONS_COLLECTION,
+                [("idempotency_key", "==", key), ("status", "==", "FAILED")],
+            )
+            for row in rows:
+                shopify = (row.get("constraint_evaluation") or {}).get("shopify") or {}
+                for receipt in shopify.get("reversed") or []:
+                    operations = receipt.get("operations") or []
+                    gid = (receipt.get("external_ids") or {}).get("transfer")
+                    if receipt.get("applied") and "delete_inventory_transfer" in operations and gid:
+                        withdrawn[str(gid)] = str(row.get("action_id") or "")
+        return withdrawn
+
+    async def _reproject_current(
+        self, original: dict[str, Any], planned: list[PlannedRestore]
+    ) -> list[dict[str, Any]] | dict[str, Any]:
+        """Bring the store back to the documents AS THEY STAND after a lost commit.
+
+        The store was already reverted when the local restore lost its version
+        race, so the documents are re-read and projected once more — the same
+        function, no second mechanism. The store now holds the documents the
+        reversal was planned from, so the projection runs FROM those TO the
+        re-read ones: a bundle's member delta is what moves the discount
+        forward again, and projecting a document against itself would send an
+        empty delta while the row claimed the store agreed. Two rows cannot be
+        compensated and say so instead: ``request_restock``, whose reversal
+        deleted a transfer whose identity Shopify minted, and a row written
+        before the projection existed, whose frozen inverses have no
+        projection to run the other way. A re-projection that itself fails is
+        logged, not raised: the conflict is the error worth reporting.
+        """
+        tool = str(original.get("tool") or "")
+        if self._shopify is None:
+            return []
+        if tool not in STORE_REVERSALS:
+            return {"skipped": LEGACY_REPROJECTION_SKIPPED}
+        if tool == "request_restock":
+            return {"skipped": RESTOCK_REPROJECTION_SKIPPED}
+        current: dict[str, dict[str, Any]] = {}
+        for item in planned:
+            doc = await self._store.get(item.collection, item.doc_id)
+            current[f"{item.collection}/{item.doc_id}"] = doc or {}
+        try:
+            projection = project_store_state(
+                tool,
+                restored=current,
+                current={f"{p.collection}/{p.doc_id}": p.restored for p in planned},
+                external_ids=self._external_ids(original),
+                catalog=await self._catalog(),
+                now_iso=self._now_iso(),
+            )
+            return await self._reverse_in_store(projection.calls)
+        except Exception as exc:
+            logger.exception("could not re-project the store after a rollback conflict")
+            return {"error": f"{type(exc).__name__}: {exc}"}
+
+    async def _catalog(self) -> dict[str, dict[str, Any]]:
+        """Every product of the store, by id: the SKUs and prices a projection resolves."""
+        docs = await self._store.query(PRODUCTS, [("store_id", "==", self._settings.store_id)])
+        return {str(doc["product_id"]): doc for doc in docs}
+
+    @staticmethod
+    def _external_ids(original: dict[str, Any]) -> dict[str, str]:
+        """The ids the original action's store receipt minted (a discount, a transfer)."""
+        receipt = (original.get("constraint_evaluation") or {}).get("shopify") or {}
+        return {str(k): str(v) for k, v in (receipt.get("external_ids") or {}).items()}
+
+    def _now_iso(self) -> str:
+        """``starts_at`` for a re-pointed discount, in the form the forward path sends."""
+        return self._clock.now().isoformat().replace("+00:00", "Z")
 
     # ------------------------------------------------------------------ execute
 
@@ -353,6 +542,9 @@ class ToolGateway:
                     "failed_check": "RESOURCE_VERSION",
                     "message": str(exc),
                 }
+                if isinstance(exc, StoreReversedConflict):
+                    # The store moved twice inside this call; the row says so.
+                    constraint_evaluation["shopify"] = exc.shopify
             except Exception as exc:  # unexpected: fail the call, never the caller
                 status, error_code = "FAILED", ERROR_TOOL_EXECUTION
                 constraint_evaluation = {
@@ -648,17 +840,30 @@ class ToolGateway:
                 {"action_id": params.action_id},
             )
 
-        # The store is reverted before the local documents, mirroring the
-        # forward path: if the shop refuses the inverse, Margvia has not yet
-        # claimed the decision was undone.
-        store_inverses = await self._reverse_in_store(payload.get("store_inverses") or [])
-        results = await apply_restore_operations(self._store, self._clock, operations)
+        # Plan the local restore, revert the store to the planned documents,
+        # then commit — the forward path's order: if the shop refuses the
+        # reversal, Margvia has not yet claimed the decision was undone. The
+        # store call is projected from the document the rollback produces, so
+        # a change another action made since (a markdown after a price change)
+        # is what the store receives, not what this action saw.
+        planned = await plan_restore(self._store, self._clock, operations)
+        calls, skipped = await self._plan_store_reversal(original, payload, planned)
+        reversed_receipts = await self._reverse_in_store(calls)
+        try:
+            results = await commit_restore(self._store, planned)
+        except VersionConflictError as exc:
+            if not reversed_receipts:
+                raise  # the store never moved; a plain conflict is the whole truth
+            reprojected = await self._reproject_current(original, planned)
+            raise StoreReversedConflict(
+                str(exc), shopify={"reversed": reversed_receipts, "reprojected": reprojected}
+            ) from exc
         before_state = {
             f"{r.collection}/{r.doc_id}": (r.before or {}) for r in results
         }
         after_state = {f"{r.collection}/{r.doc_id}": r.after for r in results}
-        if store_inverses:
-            after_state["shopify"] = {"reversed": store_inverses}
+        if reversed_receipts or skipped:
+            after_state["shopify"] = {"reversed": reversed_receipts, "skipped": skipped}
         events = [
             EventDraft(
                 event_type=event_type_for_restore(r.collection, r.after),

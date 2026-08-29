@@ -20,9 +20,17 @@ products are joined to that collection and moved into position
 addresses them by SKU, which the products read for the precondition already
 carry, so the translation costs no extra read. The tail of ``product_order``
 below the promoted block has no Shopify counterpart and stays Margvia's own
-bookkeeping. A rollback re-applies the previous featured order, and products
-this call joined to the collection stay members of it behind the restored
-ones — Shopify reorders a collection without removing anything from it.
+bookkeeping. A rollback reverses the store first, from the document the
+rollback restores (``margvia_tools.shopify.reversal``): the restored
+``featured_ids``, translated to SKUs through the catalog, lead the collection
+again. The membership is not undone — products this call joined to the
+collection stay members of it behind the restored ones, because Shopify
+reorders a collection without removing anything from it — and an id no longer
+in Margvia's products is left out of the restored order rather than failing
+the rollback. A product still listed whose Shopify link a sync has retired is
+not skipped the same way: its SKU is emitted, the writer cannot address it,
+and the rollback fails ``EXTERNAL_STORE_REJECTED`` before Margvia's own
+documents change.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta

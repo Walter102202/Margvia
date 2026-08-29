@@ -122,6 +122,9 @@ LLM doesn't know is simply never exercised locally.
    `SUMMARY_PARAMETER_KEYS` (+ `DIRECTIONAL_TOOLS` if the call has a direction): the
    entity outcome memory skips a tool it cannot name an entity for
 9. `apps/web/src/lib/types.ts` (`ToolName`) + labels in `apps/web/src/lib/console.ts`
+10. `packages/tool_gateway/margvia_tools/shopify/reversal.py` — `STORE_REVERSALS` (document family +
+    the fields the tool changes; **silent if missed: the tool rolls back in Margvia and leaves the
+    connected store changed**); `tests/test_shopify_map.py` names the miss
 
 **Adding a detector** (PRD section 14) — note `detector.name` ≠ `detector.signal_type`
 (e.g. `checkout_friction` emits `checkout_friction_detected`):

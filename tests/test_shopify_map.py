@@ -18,9 +18,11 @@ from margvia_domain.shopify_map import (
     from_shopify_price,
     to_shopify_price,
 )
+from margvia_tools.catalog import TOOL_CATALOG
 from margvia_tools.compensation import INVERTIBLE_IN_STORE
 from margvia_tools.shopify import operations as operations_module
 from margvia_tools.shopify.operations import OPERATIONS, ShopifyOperation
+from margvia_tools.shopify.reversal import NO_STORE_REVERSAL, STORE_REVERSALS
 from margvia_tools.shopify.writer import ShopifyWriter
 
 #: The one operation defined ahead of the tool that will use it. Reporting a
@@ -86,6 +88,27 @@ def test_every_operation_declares_a_write_scope():
     # tries to change the store, which is the worst possible time to find out.
     for name, op in OPERATIONS.items():
         assert op.scope.startswith("write_"), f"{name} declares the non-write scope {op.scope!r}"
+
+
+def test_every_reversible_tool_has_a_store_reversal():
+    """The silent miss: a tool that rolls back in Margvia and leaves the store changed.
+
+    A rollback computes its store write from the restored document through
+    :data:`STORE_REVERSALS`; a reversible tool with no entry there restores
+    Margvia's document and leaves the merchant's store as the action left it,
+    and nothing else would ever say so.
+    """
+    reversible = {name for name, spec in TOOL_CATALOG.items() if spec.reversible}
+    missing = sorted(reversible - set(STORE_REVERSALS) - NO_STORE_REVERSAL)
+    assert not missing, (
+        f"these tools are reversible locally but have no STORE_REVERSALS entry, so a rollback "
+        f"would leave the merchant's store changed: {missing}"
+    )
+    stale = sorted(set(STORE_REVERSALS) - reversible)
+    assert not stale, (
+        f"STORE_REVERSALS names tools that are not reversible (or not registered): {stale}"
+    )
+    assert NO_STORE_REVERSAL == frozenset()
 
 
 def test_rollback_can_only_name_methods_the_writer_has():

@@ -76,6 +76,21 @@ mutation CollectionReorder($id: ID!, $moves: [MoveInput!]!) {
 """
 
 
+#: Transport errors raised before any byte reached the store: the connection
+#: was refused, timed out, or was never acquired from the pool. Re-sending after
+#: one of these cannot apply a mutation twice.
+_NEVER_LEFT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+def is_mutation(query: str) -> bool:
+    """Whether a GraphQL document writes: it opens with the ``mutation`` keyword.
+
+    A document that opens with ``query`` or a bare selection set only reads,
+    and a read repeated after a lost reply changes nothing in the store.
+    """
+    return query.lstrip().startswith("mutation")
+
+
 class ShopifyClient:
     """Minimal Admin GraphQL wrapper for the operations Margvia mirrors."""
 
@@ -101,6 +116,18 @@ class ShopifyClient:
         await self._client.aclose()
 
     async def graphql(self, query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
+        """POST one query or mutation and return its ``data``.
+
+        Re-sent on a 429 / 5xx answer, and on a transport error when re-sending
+        cannot apply anything twice: a request that provably never left the
+        client (no connection was made or acquired), or a read — a repeated
+        query changes nothing in the store. A mutation may create a discount,
+        a transfer or a campaign, and a lost reply looks exactly like a
+        transport failure — re-POSTing it could apply the create twice, so
+        for a mutation every other transport error surfaces at once and the
+        caller's own idempotency (lookup-before-create, ``remoteId``, absolute
+        sets) decides what the next attempt does.
+        """
         response: httpx.Response | None = None
         for attempt in range(self._max_attempts):
             try:
@@ -110,6 +137,16 @@ class ShopifyClient:
                     json={"query": query, "variables": variables or {}},
                 )
             except httpx.TransportError as exc:
+                if not (isinstance(exc, _NEVER_LEFT) or not is_mutation(query)):
+                    # A lost reply to a mutation, and Shopify may already have
+                    # applied it: re-sending a create could duplicate it. Only
+                    # the exception's type is quoted: it is the fact the caller
+                    # acts on, and it keeps the merchant-facing reason free of
+                    # whatever wording the transport layer chose.
+                    raise ShopifyApiError(
+                        f"Admin API transport error: {type(exc).__name__}; not retried "
+                        "because the request may have reached the store"
+                    ) from exc
                 if attempt + 1 == self._max_attempts:
                     raise ShopifyApiError(
                         f"Admin API transport error after {self._max_attempts} attempts"

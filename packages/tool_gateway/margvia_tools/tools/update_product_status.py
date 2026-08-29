@@ -28,10 +28,21 @@ In real-store mode the change reaches the store first (``write_through``):
 Shopify expresses "on sale" as ``Product.status`` (``margvia_domain.shopify_map``,
 ``products.active``), and the outbound write is ACTIVE or DRAFT — never
 ARCHIVED, which no single call can undo, and this tool's whole premise is that
-the pause is reversible.
+the pause is reversible. A rollback reverses the store first, from the
+document the rollback restores (``margvia_tools.shopify.reversal``): the
+product's status is written from the restored ``active`` — back on sale, or
+drafted again — before Margvia's own document changes, so if the store refuses,
+Margvia has not yet claimed the pause was undone. A catalog sync run while the
+product was off sale marks its catalog link inactive (the sync reads "inactive"
+off the draft itself), so the status write is the one store write that
+addresses the SKU through a link of any state (``ShopifyWriter.link``,
+``any_status``) — in both directions: putting a product back on sale through
+the link the sync drafted, and drafting it again when that publish is rolled
+back, when no sync has run in between and the link is still inactive. What
+blocks it is a SKU with no link at all.
 """
 
-from ..compensation import build_rollback_payload, restore_operation, store_inverse, strip_meta
+from ..compensation import build_rollback_payload, restore_operation, strip_meta
 from ..params import UpdateProductStatusParams
 from .common import (
     PRODUCTS,
@@ -94,9 +105,6 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         rollback_payload=build_rollback_payload(
             restore_operation(PRODUCTS, product_id, {"active": was_active}),
             note=f"restore {params.sku} to {'on sale' if was_active else 'off sale'}",
-            store_inverses=[
-                store_inverse("set_product_active", sku=params.sku, active=was_active)
-            ],
         ),
         events=[
             EventDraft(

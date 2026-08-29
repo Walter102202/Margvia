@@ -55,9 +55,12 @@ REMOVE_ITEMS = "__remove_items__"
 
 ROLLBACK_KIND = "restore_state"
 
-#: Writer methods a rollback payload may name. A payload is data read back from
-#: the action ledger days after it was written, so the set of things it can ask
-#: the store to do is closed here rather than resolved by name at rollback time.
+#: Writer methods a rollback may call in the store. The projection
+#: (:mod:`margvia_tools.shopify.reversal`) produces names from this set and
+#: nothing else, and a legacy payload's ``store_inverses`` is data read back
+#: from the action ledger days after it was written — so the set of things a
+#: rollback can ask the store to do is closed here rather than resolved by
+#: name at rollback time.
 INVERTIBLE_IN_STORE: frozenset[str] = frozenset(
     {
         "set_price",
@@ -70,6 +73,8 @@ INVERTIBLE_IN_STORE: frozenset[str] = frozenset(
         "delete_campaign",
         "reorder_featured",
         "set_discount_active",
+        "update_bundle_discount",
+        "delete_transfer",
     }
 )
 
@@ -84,35 +89,21 @@ def restore_operation(collection: str, doc_id: str, restore: dict[str, Any]) -> 
     return {"collection": collection, "doc_id": doc_id, "restore": strip_meta(restore)}
 
 
-def store_inverse(method: str, **kwargs: Any) -> dict[str, Any]:
-    """One call that undoes this action in the merchant's real store.
-
-    Recorded as data — a method name from :data:`INVERTIBLE_IN_STORE` and its
-    arguments — rather than as a closure, because the payload is persisted on
-    the ledger and may be replayed days later by a different process than the
-    one that built it.
-    """
-    if method not in INVERTIBLE_IN_STORE:
-        raise ValueError(f"{method!r} is not an invertible store operation")
-    return {"method": method, "kwargs": kwargs}
-
-
-def build_rollback_payload(
-    *operations: dict[str, Any],
-    note: str = "",
-    store_inverses: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
+def build_rollback_payload(*operations: dict[str, Any], note: str = "") -> dict[str, Any]:
     """Build the rollback payload persisted on a successful action-ledger record.
 
-    ``store_inverses`` is what makes a rollback true in real-store mode: without
-    it, undoing a decision would restore Margvia's model of the shop while
-    leaving the shop itself changed — the console would say the price went back
-    and the storefront would still show the new one.
+    A payload names what to restore and nothing about the store. The store
+    call a rollback makes is computed from the document it restores
+    (:mod:`margvia_tools.shopify.reversal`), because arguments frozen at
+    execution time go stale: a markdown changed after the price change would
+    be overwritten in the store and kept in the document, which is exactly
+    the drift the field map exists to prevent. There is deliberately no way
+    to freeze one here — the truth would then live in two places. Rows
+    written before the projection existed carry a ``store_inverses`` list
+    that only the executor reads, and only for a tool the projection does not
+    cover.
     """
-    payload = {"kind": ROLLBACK_KIND, "operations": list(operations), "note": note}
-    if store_inverses:
-        payload["store_inverses"] = list(store_inverses)
-    return payload
+    return {"kind": ROLLBACK_KIND, "operations": list(operations), "note": note}
 
 
 def rollback_idempotency_key(action_id: str) -> str:

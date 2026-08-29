@@ -13,7 +13,7 @@ import pytest
 from margvia_domain.ids import new_id
 from margvia_platform.local.clock import SystemClock
 from margvia_platform.local.store import InMemoryDocumentStore
-from margvia_platform.ports import Platform
+from margvia_platform.ports import Platform, VersionConflictError
 from margvia_platform.settings import Settings
 from margvia_tools.executor import ToolCallRequest, ToolGateway
 from margvia_tools.shopify.operations import OPERATIONS
@@ -22,6 +22,8 @@ STORE_ID = "demo_store"
 PRODUCER_VERSION = "test-0.1.0"
 SHOPIFY_LOCATION_GID = "gid://shopify/Location/42"
 SHOPIFY_DISCOUNT_GID = "gid://shopify/DiscountAutomaticNode/1"
+SHOPIFY_TRANSFER_GID = "gid://shopify/InventoryTransfer/1"
+SHOPIFY_ACTIVITY_GID = "gid://shopify/MarketingActivity/1"
 
 
 class RecordingBus:
@@ -157,6 +159,21 @@ def seed_documents() -> dict[str, dict[str, dict[str, Any]]]:
             "created_at": None,
             "schema_version": 1,
         },
+        # The same bundle as it looks once created in real-store mode: it
+        # carries the id of the buy-X-get-Y discount that expresses it, which
+        # is what a store-side pause, swap or rollback addresses. Simulated
+        # tests never read the field.
+        "bnd_shop": {
+            "bundle_id": "bnd_shop",
+            "store_id": STORE_ID,
+            "name": "Hair Duo",
+            "product_skus": ["SKU-SHAMPOO", "SKU-COND"],
+            "bundle_price": 25.0,
+            "status": "active",
+            "created_at": None,
+            "external_discount_id": SHOPIFY_DISCOUNT_GID,
+            "schema_version": 1,
+        },
     }
     campaigns = {
         "cmp_loyal": {
@@ -173,6 +190,24 @@ def seed_documents() -> dict[str, dict[str, dict[str, Any]]]:
             "started_at": None,
             "paused_at": None,
             "offer": {},
+            "schema_version": 1,
+        },
+        # The same campaign with the daily figure the store-side upsert
+        # carries (``offer.daily_budget``, never the campaign-total ``budget``).
+        "cmp_shop": {
+            "campaign_id": "cmp_shop",
+            "store_id": STORE_ID,
+            "name": "Loyalty push",
+            "segment_id": "seg_loyal",
+            "status": "active",
+            "budget": 50.0,
+            "spend": 12.0,
+            "attributable_revenue": 80.0,
+            "recipients": 200,
+            "conversions": 9,
+            "started_at": None,
+            "paused_at": None,
+            "offer": {"daily_budget": 25.0},
             "schema_version": 1,
         },
     }
@@ -224,25 +259,95 @@ def shopify_link_documents() -> dict[str, dict[str, Any]]:
 class RecordingShopify:
     """Admin API fake that records every operation the writer issues.
 
-    Every mutation is answered with the discount node the discount operations
-    read their created id back from; no other payload field is inspected by the
-    tools these fixtures drive.
+    Mutations land in ``calls`` by operation name; the reads a writer performs
+    to address what already exists (the shop id, the frontpage collection, the
+    discount carrying a title) land in ``reads`` and are answered from
+    ``collection`` and ``discounts_by_title``. Every mutation is answered with
+    the ids the writer reads back (the discount node, the transfer, the
+    marketing activity); no other payload field is inspected by the tools
+    these fixtures drive. ``pages_before_match`` makes the discount lookup
+    page through that many full pages of other titles before the match;
+    ``collection = None`` is a store with no frontpage collection;
+    ``refuse_next_mutation`` makes the next mutation fail the way a missing
+    scope does, once (the rollback case the plan calls "store refuses the
+    reversal"). One mutation is not answered with the canned payload: a
+    second ``delete_inventory_transfer`` of a transfer already deleted here
+    comes back with ``userErrors``, as the store answers a delete of an id it
+    no longer holds — the one projected call that cannot be repeated.
     """
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.reads: list[tuple[str, dict[str, Any]]] = []
+        self.discounts_by_title: dict[str, str] = {}
+        self.collection: tuple[str, str] | None = ("gid://shopify/Collection/1", "MANUAL")
+        self.pages_before_match = 0
+        self.refuse_next_mutation = False
+        self.deleted_transfers: set[str] = set()
 
     async def graphql(
         self, query: str, variables: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        operation = next(op for op in OPERATIONS.values() if op.mutation == query)
-        self.calls.append((operation.name, dict(variables or {})))
+        variables = dict(variables or {})
+        operation = next((op for op in OPERATIONS.values() if op.mutation == query), None)
+        if operation is None:
+            return self._read(query, variables)
+        if self.refuse_next_mutation:
+            self.refuse_next_mutation = False
+            raise RuntimeError(f"Admin API GraphQL errors: Access denied for {operation.name}")
+        self.calls.append((operation.name, variables))
+        if operation.name == "delete_inventory_transfer":
+            transfer_gid = str(variables.get("id") or "")
+            if transfer_gid in self.deleted_transfers:
+                return {
+                    operation.payload_key: {
+                        "deletedId": None,
+                        "userErrors": [{"field": ["id"], "message": "Transfer not found"}],
+                    }
+                }
+            self.deleted_transfers.add(transfer_gid)
         return {
             operation.payload_key: {
                 "automaticDiscountNode": {"id": SHOPIFY_DISCOUNT_GID},
+                "inventoryTransfer": {"id": SHOPIFY_TRANSFER_GID, "status": "DRAFT"},
+                "marketingActivity": {"id": SHOPIFY_ACTIVITY_GID, "status": "ACTIVE"},
+                "productVariants": [],
                 "userErrors": [],
             }
         }
+
+    def _read(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        self.reads.append((query, variables))
+        if "shop {" in query:
+            return {"shop": {"id": "gid://shopify/Shop/1"}}
+        if "collections(" in query:
+            # A store with no frontpage collection answers an empty list, the way
+            # the Admin API does; the writer then reports it rather than failing.
+            nodes = (
+                [{"id": self.collection[0], "sortOrder": self.collection[1]}]
+                if self.collection
+                else []
+            )
+            return {"collections": {"nodes": nodes}}
+        if "automaticDiscountNodes(" in query:
+            page = int((variables.get("after") or "cursor-0").rsplit("-", 1)[-1])
+            if page < self.pages_before_match:
+                filler = [
+                    {
+                        "id": f"gid://shopify/DiscountAutomaticNode/f{page}-{n}",
+                        "automaticDiscount": {"title": f"Other {n}"},
+                    }
+                    for n in range(50)
+                ]
+                page_info = {"hasNextPage": True, "endCursor": f"cursor-{page + 1}"}
+                return {"automaticDiscountNodes": {"nodes": filler, "pageInfo": page_info}}
+            wanted = str(variables.get("query", ""))
+            title = wanted.split("'")[1] if "'" in wanted else ""
+            gid = self.discounts_by_title.get(title)
+            nodes = [{"id": gid, "automaticDiscount": {"title": title}}] if gid else []
+            page_info = {"hasNextPage": False, "endCursor": None}
+            return {"automaticDiscountNodes": {"nodes": nodes, "pageInfo": page_info}}
+        raise AssertionError(f"RecordingShopify has no answer for read: {query.strip()[:80]}")
 
     def only_call(self, operation: str) -> dict[str, Any]:
         """Variables of the one call to ``operation``, asserting it happened once."""
@@ -315,6 +420,26 @@ async def shopify_platform(shopify_settings: Settings, bus: RecordingBus) -> Pla
 @pytest.fixture
 def shopify_gateway(shopify_platform: Platform, shopify_api: RecordingShopify) -> ToolGateway:
     return ToolGateway(shopify_platform, PRODUCER_VERSION, shopify_api)
+
+
+def conflict_next_patch(store: InMemoryDocumentStore, collection: str) -> None:
+    """Make the store's next ``patch`` of ``collection`` lose a version race, once.
+
+    The window a rollback has between reverting the store and committing the
+    local restore is real but too small to hit from a test; this is another
+    actor moving the document inside it.
+    """
+    original_patch = store.patch
+    armed = True
+
+    async def patch(coll, doc_id, fields, *, expected_version=None):
+        nonlocal armed
+        if armed and coll == collection:
+            armed = False
+            raise VersionConflictError(f"{coll}/{doc_id}: another actor moved the document")
+        return await original_patch(coll, doc_id, fields, expected_version=expected_version)
+
+    store.patch = patch  # type: ignore[method-assign]
 
 
 def make_request(tool: str, parameters: dict, **overrides: Any) -> ToolCallRequest:

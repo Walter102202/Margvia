@@ -59,7 +59,7 @@ async def test_writing_back_the_current_status_is_rejected(gateway, platform, bu
     assert product["_version"] == 1  # untouched
 
 
-async def test_rollback_payload_restores_the_status_in_both_stores(gateway):
+async def test_rollback_payload_restores_the_status_field_only(gateway):
     req = make_request("update_product_status", {"sku": "SKU-SHAMPOO", "active": False})
     result = await gateway.execute(req)
 
@@ -70,8 +70,7 @@ async def test_rollback_payload_restores_the_status_in_both_stores(gateway):
     assert op["doc_id"] == "p_shampoo"
     # field-scoped: exactly the field the tool changed, nothing else
     assert op["restore"] == {"active": True}
-    # Without the store inverse a rollback would put the product back on sale in
-    # Margvia while leaving it drafted in the merchant's Shopify store.
-    assert result.rollback_payload["store_inverses"] == [
-        {"method": "set_product_active", "kwargs": {"sku": "SKU-SHAMPOO", "active": True}}
-    ]
+    # The store call a rollback makes is not frozen here: it is projected from
+    # the restored document at rollback time (margvia_tools.shopify.reversal),
+    # so the payload names what to restore and nothing about the store.
+    assert "store_inverses" not in result.rollback_payload

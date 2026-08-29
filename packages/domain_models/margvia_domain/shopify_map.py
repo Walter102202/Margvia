@@ -302,6 +302,17 @@ SHOPIFY_FIELD_MAP: Final[tuple[FieldMap, ...]] = (
         transform="pausing a bundle deactivates the discount; it is never deleted, so the same id can be reactivated",
         write_op="set_discount_active",
     ),
+    FieldMap(
+        margvia="bundles.product_skus",
+        shopify="DiscountAutomaticBxgy customerBuys.items / customerGets.items",
+        direction="outbound",
+        transform=(
+            "every member but the last is on the buy side, the last member on the get side; "
+            "a swap sends productsToAdd/productsToRemove on the side(s) that changed and the "
+            "depth is recomputed from the new members (margvia_tools.bundle_pricing)"
+        ),
+        write_op="update_bxgy_discount",
+    ),
     # -- orders / checkouts (inbound only: the store is the source) --------
     FieldMap(
         margvia="orders.order_id",

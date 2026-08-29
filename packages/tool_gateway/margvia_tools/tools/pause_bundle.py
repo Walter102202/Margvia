@@ -17,10 +17,13 @@ wrote bundles through, or priced too high to imply a discount at all — has
 nothing to switch off in the store, and pausing it here is the whole and
 correct change rather than a failure. A local version conflict re-activates the
 discount, because a pause that never committed here must not leave the
-merchant's bundle offer stopped.
+merchant's bundle offer stopped. A rollback reverses the store first, from the
+document the rollback restores (``margvia_tools.shopify.reversal``): the
+restored ``status`` is active again, so the same discount is switched back on
+— nothing about that call is frozen on the ledger row.
 """
 
-from ..compensation import build_rollback_payload, restore_operation, store_inverse, strip_meta
+from ..compensation import build_rollback_payload, restore_operation, strip_meta
 from ..params import PauseBundleParams
 from .common import (
     BUNDLES,
@@ -86,11 +89,6 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         rollback_payload=build_rollback_payload(
             restore_operation(BUNDLES, params.bundle_id, {"status": bundle["status"]}),
             note=f"reactivate bundle {params.bundle_id}",
-            store_inverses=(
-                [store_inverse("set_discount_active", discount_gid=discount_gid, active=True)]
-                if discount_gid
-                else None
-            ),
         ),
         events=[
             EventDraft(

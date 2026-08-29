@@ -22,11 +22,12 @@ Margvia connects to a live Shopify shop: its orders, checkouts and inventory lev
 by webhook, its catalog and its own past seed the baselines, and every merchandising
 decision the agent makes is applied to the shop through the Admin API before it is
 committed locally — a price, a markdown, a free-shipping threshold, checkout copy, a
-campaign, the storefront order, a restock transfer, or taking a product off sale. A
-rollback reverses the shop first, then the local record. The translation between Margvia's
+campaign, a bundle, the storefront order, a restock transfer, or taking a product off sale. A
+rollback reverses the shop first, then the local record — for every one of those changes,
+from the record the rollback restores. The translation between Margvia's
 vocabulary and Shopify's lives in one registry read by both directions
 ([docs/shopify-tools.md](docs/shopify-tools.md)), and `gauntlet/` certifies the whole loop
-against the live store: eight critical scenarios, including one that reads a price back out
+against the live store: ten critical scenarios, including one that reads a price back out
 of Shopify to prove a decision landed there, and one that squeezes real stock and waits to
 see whether the agent acts on its own.
 

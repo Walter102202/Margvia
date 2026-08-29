@@ -14,11 +14,15 @@ Shopify has no store-wide "free shipping over N" setting, so the threshold is
 the minimum subtotal of the ONE automatic free-shipping discount titled
 "Margvia free shipping", found and updated in place so repeated changes never
 stack competing discounts (``margvia_domain.shopify_map``,
-``stores.storefront.free_shipping_threshold``). A rollback points that same
-discount back at the previous subtotal, so undoing the change in Margvia undoes
-it in the store — except for a store that carried no threshold at all, where
-the discount did not exist before this call and there is no subtotal to return
-it to.
+``stores.storefront.free_shipping_threshold``). A rollback reverses the store
+first, from the document the rollback restores
+(``margvia_tools.shopify.reversal``): the discount is pointed at the restored
+subtotal, and a store that carried no threshold — where this call created the
+discount — has the discount it created switched off, addressed by the id on
+this action's ledger receipt, instead of leaving it live. The forward path's
+own conflict window (``undo_external``) makes the same reversal: when the local
+commit loses a version race, the discount this call created on a store that
+carried no threshold is switched off by the id on the receipt in hand.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -70,20 +74,27 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         inp,
         lambda writer: writer.set_free_shipping_threshold(params.threshold, starts_at=starts_at),
     )
+    created = str(((receipt or {}).get("external_ids") or {}).get("discount") or "")
     version = await commit(
         inp,
         STORES,
         inp.store_id,
         data,
         expected,
-        # A store that carried no threshold had no Margvia discount either, and
-        # the one this call just created has no threshold to be pointed back at.
+        # The same reversal a rollback makes: point the discount back at the
+        # previous subtotal, or — for a store that carried no threshold, where
+        # this call created the discount — switch off the one the receipt in
+        # hand names, so a lost version race never leaves it live.
         undo_external=(
-            None
-            if previous is None
-            else lambda writer: writer.set_free_shipping_threshold(
-                float(previous), starts_at=starts_at
+            (
+                lambda writer: writer.set_free_shipping_threshold(
+                    float(previous), starts_at=starts_at
+                )
             )
+            if previous is not None
+            else (lambda writer: writer.set_discount_active(discount_gid=created, active=False))
+            if created
+            else None
         ),
     )
     after = await inp.store.get(STORES, inp.store_id) or data

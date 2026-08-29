@@ -10,7 +10,9 @@ that already exist and are already proven against the store.
 
 Every mutation and input shape in this module was verified against a live
 Shopify store on API version 2026-07 (``docs/shopify-tools.md`` records the
-probe). Two of them are not what the docs suggest and cost real time:
+probe), except the two marked *probe pending* below, which have not yet been
+exercised against the store. Two of the probed ones are not what the docs
+suggest and cost real time:
 
 - ``inventorySetQuantities`` requires ``changeFromQuantity`` per entry AND the
   field-level ``@idempotent(key:)`` directive; without the directive the call is
@@ -160,8 +162,28 @@ CREATE_INVENTORY_TRANSFER: Final = ShopifyOperation(
     """,
     scope="write_inventory_transfers",
     payload_key="inventoryTransferCreate",
-    inverse=None,
+    inverse="delete_inventory_transfer",
     summary="open a stock transfer so the merchant sees units on the way",
+)
+
+# Probe pending. ``inventoryTransferCreate`` opens a DRAFT; once the merchant
+# marks it in transit or received, Shopify refuses the delete and the rollback
+# fails with the store's own words — the goods are moving, and the honest
+# record is that the local lot cannot be cancelled either.
+DELETE_INVENTORY_TRANSFER: Final = ShopifyOperation(
+    name="delete_inventory_transfer",
+    mutation="""
+        mutation MargviaDeleteTransfer($id: ID!) {
+          inventoryTransferDelete(id: $id) {
+            deletedId
+            userErrors { field message }
+          }
+        }
+    """,
+    scope="write_inventory_transfers",
+    payload_key="inventoryTransferDelete",
+    inverse=None,
+    summary="withdraw a stock transfer the merchant has not started moving",
 )
 
 # -- discounts -------------------------------------------------------------
@@ -219,6 +241,25 @@ CREATE_BXGY_DISCOUNT: Final = ShopifyOperation(
     payload_key="discountAutomaticBxgyCreate",
     inverse="set_discount_inactive",
     summary="bundle products: buy these, get that at a discount",
+)
+
+# Probe pending. Member changes travel as ``productsToAdd`` /
+# ``productsToRemove`` on each side's ``items.products``; a side the input
+# omits is left as it is.
+UPDATE_BXGY_DISCOUNT: Final = ShopifyOperation(
+    name="update_bxgy_discount",
+    mutation="""
+        mutation MargviaUpdateBxgy($id: ID!, $discount: DiscountAutomaticBxgyInput!) {
+          discountAutomaticBxgyUpdate(id: $id, automaticBxgyDiscount: $discount) {
+            automaticDiscountNode { id }
+            userErrors { field message }
+          }
+        }
+    """,
+    scope="write_discounts",
+    payload_key="discountAutomaticBxgyUpdate",
+    inverse="update_bxgy_discount",
+    summary="change which products a bundle covers, and how deep its saving is",
 )
 
 SET_DISCOUNT_ACTIVE: Final = ShopifyOperation(
@@ -366,9 +407,11 @@ OPERATIONS: Final[dict[str, ShopifyOperation]] = {
         SET_INVENTORY_QUANTITY,
         ADJUST_INVENTORY_QUANTITY,
         CREATE_INVENTORY_TRANSFER,
+        DELETE_INVENTORY_TRANSFER,
         CREATE_FREE_SHIPPING_DISCOUNT,
         UPDATE_FREE_SHIPPING_DISCOUNT,
         CREATE_BXGY_DISCOUNT,
+        UPDATE_BXGY_DISCOUNT,
         SET_DISCOUNT_ACTIVE,
         SET_DISCOUNT_INACTIVE,
         SET_COLLECTION_SORT_MANUAL,

@@ -40,6 +40,43 @@ which is system-initiated (never merchant-granted, hence absent from
 `create_campaign` · `pause_campaign` · `update_free_shipping_threshold` ·
 `update_checkout_message` · `request_restock` · `update_product_status` · `rollback_action`
 
+## The Shopify outbound registries (real-store mode)
+
+Three registries in `packages/tool_gateway/margvia_tools/` — `shopify/operations.py`,
+`compensation.py` at the package root, `shopify/reversal.py` — held to each other and to the
+field map (`margvia_domain/shopify_map.py`) by `tests/test_shopify_map.py`; PRD section
+35.11–35.14, `docs/shopify-tools.md` for the prose.
+
+**The 19 atomic operations** (`shopify/operations.py`, `OPERATIONS`; one Admin mutation each,
+scope and inverse declared):
+
+`set_variant_price` · `set_product_status` · `set_product_collections` ·
+`set_inventory_quantity` · `adjust_inventory_quantity` · `create_inventory_transfer` ·
+`delete_inventory_transfer` · `create_free_shipping_discount` · `update_free_shipping_discount` ·
+`create_bxgy_discount` · `update_bxgy_discount` · `set_discount_active` ·
+`set_discount_inactive` · `set_collection_sort_manual` · `reorder_collection_products` ·
+`set_shop_metafield` · `upsert_marketing_activity` · `delete_marketing_activity` ·
+`report_marketing_engagement`
+
+Three have no inverse (`delete_inventory_transfer`, `delete_marketing_activity`,
+`report_marketing_engagement`); `report_marketing_engagement` is the one operation no writer
+method composes, named in the test so the exception cannot grow.
+
+**`INVERTIBLE_IN_STORE`** (`compensation.py`): the closed set of `ShopifyWriter` methods a
+rollback may call — `set_price`, `set_product_active`, `set_inventory`, `adjust_inventory`,
+`set_free_shipping_threshold`, `set_shop_metafield`, `upsert_campaign`, `delete_campaign`,
+`reorder_featured`, `set_discount_active`, `update_bundle_discount`, `delete_transfer`. The
+executor refuses any other name (`ROLLBACK_STORE_INVERSE`).
+
+**`STORE_REVERSALS`** (`shopify/reversal.py`): one entry per reversible tool (13) naming its
+document family and the fields it changes; `project_store_state` turns the document a rollback
+restores into the store calls that make the store equal to it. Families: `products`
+(price/discount/status tools), `bundles` (create, pause, replace), `storefront` (reorder,
+featured, threshold, checkout message), `campaigns` (create, pause), `inventory`
+(`request_restock`). `NO_STORE_REVERSAL` must stay empty. Point 10 of the tool checklist in
+`CLAUDE.md`: a tool missing here rolls back in Margvia and leaves the store changed, and
+`test_every_reversible_tool_has_a_store_reversal` names it.
+
 ## The 9 policy-gate rules (10 reason codes)
 
 `packages/policy_engine/margvia_policy/reasons.py`; PRD section 16.3. Nine rules map to
