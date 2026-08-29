@@ -18,12 +18,14 @@ from margvia_domain.shopify_map import (
     from_shopify_price,
     to_shopify_price,
 )
+from margvia_platform.shopify import client as client_module
+from margvia_platform.shopify.client import is_mutation
 from margvia_tools.catalog import TOOL_CATALOG
 from margvia_tools.compensation import INVERTIBLE_IN_STORE
 from margvia_tools.shopify import operations as operations_module
 from margvia_tools.shopify.operations import OPERATIONS, ShopifyOperation
 from margvia_tools.shopify.reversal import NO_STORE_REVERSAL, STORE_REVERSALS
-from margvia_tools.shopify.writer import ShopifyWriter
+from margvia_tools.shopify.writer import READ_DOCUMENTS, ShopifyWriter
 
 #: The one operation defined ahead of the tool that will use it. Reporting a
 #: campaign's spend into the merchant's Shopify marketing report is a write
@@ -88,6 +90,26 @@ def test_every_operation_declares_a_write_scope():
     # tries to change the store, which is the worst possible time to find out.
     for name, op in OPERATIONS.items():
         assert op.scope.startswith("write_"), f"{name} declares the non-write scope {op.scope!r}"
+
+
+def test_the_client_classifies_every_operation_as_a_mutation_and_every_read_as_a_read():
+    """``is_mutation`` decides what the client may re-send after a lost reply.
+
+    It reads the document's first keyword. An operation whose document opened
+    with a comment or a fragment would be classified as a read and re-POSTed
+    after a lost reply — a create applied twice. And a read classified as a
+    mutation would not be retried on the transport errors a slow page hits.
+    Both halves are pinned here, so the classifier and the documents it
+    classifies cannot drift apart unnoticed.
+    """
+    misread = sorted(name for name, op in OPERATIONS.items() if not is_mutation(op.mutation))
+    assert not misread, (
+        f"these operations' documents do not open with the `mutation` keyword, so the client "
+        f"would re-send them after a lost reply as if they were reads: {misread}"
+    )
+    reads = (*READ_DOCUMENTS, client_module._VARIANTS_PAGE_QUERY)
+    mistaken = [doc.strip()[:40] for doc in reads if is_mutation(doc)]
+    assert not mistaken, f"these read documents are classified as mutations: {mistaken}"
 
 
 def test_every_reversible_tool_has_a_store_reversal():

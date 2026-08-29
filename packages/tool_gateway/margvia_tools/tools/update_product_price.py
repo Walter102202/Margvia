@@ -32,6 +32,7 @@ from .common import (
     ApplyOutput,
     EventDraft,
     commit,
+    read_back,
     require,
     require_active_product_by_sku,
     resolve_expected_version,
@@ -78,7 +79,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             params.sku, list_price=old_price, discount_pct=discount_pct
         ),
     )
-    after = await inp.store.get(PRODUCTS, product_id) or data
+    after = await read_back(inp, PRODUCTS, product_id, data, version)
 
     return ApplyOutput(
         before_state=product,

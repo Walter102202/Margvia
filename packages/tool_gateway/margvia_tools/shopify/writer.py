@@ -16,7 +16,7 @@ the store.
 """
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Final
 
 from margvia_domain.shopify_map import field_map, to_shopify_price
 
@@ -35,6 +35,37 @@ METAFIELD_NAMESPACE = "margvia"
 
 #: The collection whose manual order is the storefront's featured row.
 FEATURED_COLLECTION_HANDLE = "frontpage"
+
+#: The reads a writer performs to address what already exists. Module
+#: constants rather than inline strings so ``tests/test_shopify_map.py`` can
+#: hold them against ``ShopifyClient.is_mutation``: a read the client took for
+#: a mutation would not be retried on the transport errors a slow page hits.
+SHOP_QUERY: Final = "{ shop { id } }"
+COLLECTION_QUERY: Final = """
+query MargviaCollection($query: String!) {
+  collections(first: 1, query: $query) { nodes { id sortOrder } }
+}
+"""
+#: ``automaticDiscount`` is a union of the four automatic discount types, so
+#: the title is read through a fragment per type: a lookup that only knew one
+#: type would miss a same-titled discount of another and create a second one.
+AUTOMATIC_DISCOUNTS_QUERY: Final = """
+query MargviaDiscount($query: String!, $after: String) {
+  automaticDiscountNodes(first: 50, query: $query, after: $after) {
+    nodes {
+      id
+      automaticDiscount {
+        ... on DiscountAutomaticBxgy { title }
+        ... on DiscountAutomaticFreeShipping { title }
+        ... on DiscountAutomaticBasic { title }
+        ... on DiscountAutomaticApp { title }
+      }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+"""
+READ_DOCUMENTS: Final[tuple[str, ...]] = (SHOP_QUERY, COLLECTION_QUERY, AUTOMATIC_DISCOUNTS_QUERY)
 
 
 class ShopifyIdentityError(RuntimeError):
@@ -100,7 +131,13 @@ class ShopifyWriter:
         ]
         if not any_status:
             filters.append(("active", "==", True))
-        docs = await self._store.query(SHOPIFY_LINKS, filters)
+        # A variant Shopify deleted keeps its link, tombstoned by the sync
+        # (``variant_gone``); it is no identity to write through in any state.
+        docs = [
+            doc
+            for doc in await self._store.query(SHOPIFY_LINKS, filters)
+            if not doc.get("variant_gone")
+        ]
         docs.sort(
             key=lambda d: (bool(d.get("active", True)), str(d.get("_updated_at") or "")),
             reverse=True,
@@ -124,6 +161,37 @@ class ShopifyWriter:
             variant_gid=str(doc["variant_gid"]),
             inventory_item_gid=str(doc["inventory_item_gid"]),
             location_gid=str(doc["location_gid"]),
+        )
+
+    async def sibling_skus(self, sku: str) -> list[str]:
+        """The other SKUs linked to the same Shopify product as ``sku``, sorted.
+
+        Availability in Shopify is ``Product.status``, one field for the
+        whole product, so a status write on a SKU that is one variant of a
+        multi-variant product moves its siblings with it.
+        ``update_product_status`` asks here before writing and refuses when
+        the answer is not empty. Links of any state count — a drafted sibling
+        is still a variant the write would move — except the tombstoned link
+        of a variant Shopify deleted (``variant_gone``, left by the catalog
+        sync): nothing in the store moves with it, so a product that became
+        single-variant can be paused again. A SKU with no link at all answers
+        ``[]``: that write fails on identity, which stays the right error for
+        it.
+        """
+        try:
+            link = await self.link(sku, any_status=True)
+        except ShopifyIdentityError:
+            return []
+        docs = await self._store.query(
+            SHOPIFY_LINKS,
+            [("store_id", "==", self._store_id), ("product_gid", "==", link.product_gid)],
+        )
+        return sorted(
+            {
+                str(doc["sku"])
+                for doc in docs
+                if doc.get("sku") and doc["sku"] != sku and not doc.get("variant_gone")
+            }
         )
 
     # -- price -------------------------------------------------------------
@@ -313,11 +381,27 @@ class ShopifyWriter:
     # -- storefront order --------------------------------------------------
 
     async def reorder_featured(self, skus: list[str]) -> Receipt:
-        """Lead the storefront with these products, in this order."""
+        """Lead the storefront with these products, in this order.
+
+        Every link is resolved before the first mutation: the switch of the
+        collection's sort order to MANUAL is a one-way change to the
+        merchant's own arrangement, and made ahead of a link that then turns
+        out to be missing it would leave the store moved under a call the
+        executor reports as having mutated nothing.
+        """
+        if not skus:
+            # A rollback restoring a storefront that led with nothing. There
+            # is no order to set, and the switch to MANUAL would be a change
+            # to the merchant's arrangement an empty order never asked for.
+            return Receipt(applied=False, detail={"reason": "empty order"})
         collection = await self._collection(FEATURED_COLLECTION_HANDLE)
         if collection is None:
             return Receipt(applied=False, detail={"reason": "no frontpage collection"})
         collection_gid, sort_order = collection
+        product_gids = []
+        for sku in skus:
+            link = await self.link(sku)
+            product_gids.append(link.product_gid)
         receipt = Receipt(applied=True)
         if sort_order != "MANUAL":
             await ops.execute(
@@ -326,10 +410,6 @@ class ShopifyWriter:
                 {"collection": {"id": collection_gid, "sortOrder": "MANUAL"}},
             )
             receipt.record(ops.SET_COLLECTION_SORT_MANUAL.name, collection=collection_gid)
-        product_gids = []
-        for sku in skus:
-            link = await self.link(sku)
-            product_gids.append(link.product_gid)
         # A product can only be moved inside a collection it belongs to.
         for gid in product_gids:
             await ops.execute(
@@ -563,19 +643,12 @@ class ShopifyWriter:
     # -- reads used to address what already exists -------------------------
 
     async def _shop_gid(self) -> str:
-        data = await ops.fetch(self._api, "read_shop", "{ shop { id } }")
+        data = await ops.fetch(self._api, "read_shop", SHOP_QUERY)
         return str((data.get("shop") or {}).get("id") or "")
 
     async def _collection(self, handle: str) -> tuple[str, str] | None:
         data = await ops.fetch(
-            self._api,
-            "read_collection",
-            """
-            query MargviaCollection($query: String!) {
-              collections(first: 1, query: $query) { nodes { id sortOrder } }
-            }
-            """,
-            {"query": f"handle:{handle}"},
+            self._api, "read_collection", COLLECTION_QUERY, {"query": f"handle:{handle}"}
         )
         nodes = (data.get("collections") or {}).get("nodes") or []
         if not nodes:
@@ -585,34 +658,17 @@ class ShopifyWriter:
     async def _find_automatic_discount(self, title: str) -> str | None:
         """The id of the automatic discount carrying exactly ``title``, whatever its type.
 
-        ``automaticDiscount`` is a union of the four automatic discount types,
-        so the title is read through a fragment per type: a lookup that only
-        knew one type would miss a same-titled discount of another and create
-        a second one. The search is paged until Shopify has no more to say —
-        a title search is a filter the store applies loosely, and the exact
-        match can sit past the first page.
+        The title is read through one fragment per automatic discount type
+        (:data:`AUTOMATIC_DISCOUNTS_QUERY`). The search is paged until Shopify
+        has no more to say — a title search is a filter the store applies
+        loosely, and the exact match can sit past the first page.
         """
         after: str | None = None
         while True:
             data = await ops.fetch(
                 self._api,
                 "read_automatic_discounts",
-                """
-                query MargviaDiscount($query: String!, $after: String) {
-                  automaticDiscountNodes(first: 50, query: $query, after: $after) {
-                    nodes {
-                      id
-                      automaticDiscount {
-                        ... on DiscountAutomaticBxgy { title }
-                        ... on DiscountAutomaticFreeShipping { title }
-                        ... on DiscountAutomaticBasic { title }
-                        ... on DiscountAutomaticApp { title }
-                      }
-                    }
-                    pageInfo { hasNextPage endCursor }
-                  }
-                }
-                """,
+                AUTOMATIC_DISCOUNTS_QUERY,
                 {"query": f"title:'{title}'", "after": after},
             )
             connection = data.get("automaticDiscountNodes") or {}

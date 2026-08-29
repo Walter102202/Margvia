@@ -53,72 +53,84 @@
   "shipping_cost_per_order": 6.0,
   "sku_economics": {
     "BODY-BUTTER-200": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -2.5,
       "unit_cost": 21.0,
       "unit_price": 58.0
     },
     "BODY-LOTION-300": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -1.5,
       "unit_cost": 7.0,
       "unit_price": 21.0
     },
     "BODY-SCRUB-250": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -1.8,
       "unit_cost": 8.5,
       "unit_price": 24.0
     },
     "BODY-WASH-400": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -1.2,
       "unit_cost": 5.5,
       "unit_price": 11.0
     },
     "HAIR-CONDITIONER-250": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -1.7,
       "unit_cost": 6.8,
       "unit_price": 19.0
     },
     "HAIR-MASK-200": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -1.9,
       "unit_cost": 9.0,
       "unit_price": 26.0
     },
     "HAIR-OIL-100": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -2.1,
       "unit_cost": 10.5,
       "unit_price": 32.0
     },
     "HAIR-SHAMPOO-250": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -1.6,
       "unit_cost": 6.5,
       "unit_price": 18.0
     },
     "SKIN-CLEANSER-150": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -1.4,
       "unit_cost": 7.0,
       "unit_price": 14.0
     },
     "SKIN-CREAM-50": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -2.0,
       "unit_cost": 12.5,
       "unit_price": 34.0
     },
     "SKIN-SERUM-30": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -2.3,
       "unit_cost": 16.0,
       "unit_price": 42.0
     },
     "SKIN-TONER-200": {
+      "active": true,
       "discount_pct": 0.0,
       "elasticity": -1.5,
       "unit_cost": 6.0,

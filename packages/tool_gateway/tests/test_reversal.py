@@ -282,6 +282,21 @@ def test_reorder_rollback_ignores_ids_the_catalog_no_longer_carries():
     assert projection.calls == [StoreCall("reorder_featured", {"skus": ["SKU-SOAP"]})]
 
 
+@pytest.mark.parametrize("featured_ids", [[], ["p_gone"]], ids=["empty", "all-gone"])
+def test_reorder_rollback_with_nothing_to_lead_with_emits_nothing(featured_ids):
+    """A storefront that led with nothing has no order to restore; switching
+    the merchant's collection to MANUAL for an empty order would be a change
+    the rollback never needed, so the skip is stated instead."""
+    projection = project_store_state(
+        "reorder_storefront", storefront(featured_ids=featured_ids), storefront(), {}, CATALOG, NOW
+    )
+    assert projection.calls == []
+    assert projection.skipped == [
+        "the restored storefront leads with nothing the catalog carries; "
+        "the collection keeps its order"
+    ]
+
+
 def test_hero_rollback_to_none_emits_nothing():
     projection = project_store_state(
         "set_featured_product", storefront(featured_product_id=None), storefront(), {}, CATALOG, NOW

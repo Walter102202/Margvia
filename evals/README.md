@@ -127,6 +127,12 @@ receives the diagnosis).
   (`{metric, baseline, observed}`); only `"environment"` lifts the bar, so
   `pl-012` (same prior, blamed on the environment) uses `selected_tools` to
   assert the raise is proposed again — never `excluded_tools`.
+- `expected.proposed_steps`: `[{tool, parameters}]` — each must match a
+  candidate step on the tool and on every listed parameter (a subset match, so
+  a planner-added `old_price` does not matter). The tool-level checks cannot
+  tell "stop selling" from "put back on sale": `pl-013` pins
+  `update_product_status` with `active: false` for the incident's SKU when the
+  goal contract never allowed `request_restock`.
 - `expected.violations`: **exact** list of proposed tools outside the eligible
   set (normally `[]` — tool-allowlist compliance at the proposal level).
 - `expected.decision`: `PROPOSES_ACTION` (≥1 candidate with steps) or

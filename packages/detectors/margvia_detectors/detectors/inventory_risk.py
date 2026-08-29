@@ -55,7 +55,10 @@ class InventoryRiskDetector(BaseDetector):
         for sku in sorted(ctx.snapshot.stock):
             daily = adjusted_daily(ctx, sku)
             if daily <= 0:
-                continue  # no forecast demand -> no stockout risk for this SKU
+                # No forecast demand -> no stockout risk for this SKU. A product
+                # off sale reads as zero demand here (adjusted_daily), so a
+                # pause the agent made is never re-detected as a stockout.
+                continue
             stock = ctx.snapshot.stock[sku]
             # Confirmed inbound is credited on its arrival day, the same rule
             # projected_stockout_date applies — a requested restock lowers the

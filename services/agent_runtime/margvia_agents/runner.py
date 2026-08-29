@@ -299,7 +299,12 @@ class BoundedRunEngine:
         self._settings = platform.settings
         self._client_factory = http_client_factory or (lambda: httpx.AsyncClient())
         self._session_service = session_service or InMemorySessionService()
-        self.stage_invoker = StageInvoker(model, self._session_service)
+        self.stage_invoker = StageInvoker(
+            model,
+            self._session_service,
+            max_output_tokens=self._settings.model_max_output_tokens,
+            planner_max_output_tokens=self._settings.model_planner_max_output_tokens,
+        )
         self.pricing_catalog = pricing_catalog or PricingCatalog.load_default()
         self.model_name = model if isinstance(model, str) else model.model
 

@@ -218,6 +218,32 @@ async def test_sku_rename_and_deletion_leave_no_stale_active_mapping(shopify_pla
     assert link["active"] is False
     assert (await shopify_platform.store.get("inventory", "NEW-SKU"))["on_hand"] == 0
     assert await sync.link_for_variant("1") is None
+    # Tombstoned, not merely inactive: a variant Shopify deleted is no sibling
+    # and no identity to write through, and a later sync does not deactivate
+    # it a second time.
+    assert link["variant_gone"] is True
+    counts = await sync.sync(FakePagedClient([page([], has_next=False, cursor=None)]))
+    assert counts["deactivated"] == 0
+
+
+async def test_a_variant_deleted_in_shopify_is_no_longer_a_sibling(shopify_platform):
+    """Two variants of one product; the merchant deletes one in Shopify. The
+    survivor is a single-variant product again for the status write, and the
+    deleted one is no identity the writer will address."""
+    from margvia_tools.shopify.writer import ShopifyIdentityError, ShopifyWriter
+
+    sync = ShopifyCatalogSync(shopify_platform)
+    both = [variant(1, sku="SKU-A", product_id=7), variant(2, sku="SKU-B", product_id=7)]
+    await sync.sync(FakePagedClient([page(both, has_next=False, cursor=None)]))
+    writer = ShopifyWriter(None, shopify_platform.store, STORE_ID)
+    assert await writer.sibling_skus("SKU-A") == ["SKU-B"]
+
+    survivor = [variant(1, sku="SKU-A", product_id=7)]
+    await sync.sync(FakePagedClient([page(survivor, has_next=False, cursor=None)]))
+
+    assert await writer.sibling_skus("SKU-A") == []
+    with pytest.raises(ShopifyIdentityError):
+        await writer.link("SKU-B", any_status=True)
 
 
 async def test_blank_and_duplicate_skus_get_stable_synthetic_keys(shopify_platform):

@@ -8,6 +8,7 @@ import pytest
 from margvia_signals.state import (
     SourceDocs,
     build_affinity_pairs,
+    build_off_sale_skus,
     build_sku_prices,
     build_sku_unit_costs,
     compute_snapshot,
@@ -325,3 +326,17 @@ def test_realized_net_revenue_window():
     assert realized_net_revenue(source, NOW - timedelta(days=2), NOW) == pytest.approx(95.0)
     # Full 10 days: 95 + 20 + (50 + 20 - 0) + 8*50 = 585.
     assert realized_net_revenue(source, NOW - timedelta(days=10), NOW) == pytest.approx(585.0)
+
+
+def test_off_sale_skus_from_products():
+    """The detectors are told which products are off sale, so a paused product
+    is never read as a stockout or an overstock candidate; a product without
+    the flag counts as on sale."""
+    source = SourceDocs(
+        products=[
+            product_doc("sku_a", price=50.0, unit_cost=30.0),
+            {**product_doc("sku_b", price=20.0, unit_cost=8.0), "active": False},
+            {"product_id": "p_no_sku", "price": 1.0, "active": False},
+        ]
+    )
+    assert build_off_sale_skus(source) == frozenset({"sku_b"})

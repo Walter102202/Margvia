@@ -145,11 +145,18 @@ class SeedLoader:
         """Load the seed store.
 
         ``configuration_only`` loads what Shopify has no opinion about — the
-        storefront layout, segments, detector thresholds, simulation constants
-        and the campaign history — and leaves products, inventory and the
-        commerce history alone. That is the shape a real store needs: its
+        storefront layout, segments, detector thresholds and simulation
+        constants — and leaves products, inventory, the campaign history and
+        the commerce history alone. That is the shape a real store needs: its
         catalog and its stock come from Shopify, but nobody in Shopify ever
-        chose Margvia's materiality thresholds or its customer segments.
+        chose Margvia's materiality thresholds or its customer segments. The
+        demo campaigns stay out too: their offers target demo product ids that
+        no real store lists, and every campaign of the store is projected into
+        what the model is shown. For the same reason the storefront keeps its
+        threshold and checkout copy but none of its product references
+        (``featured_ids``, ``featured_product_id``, ``product_order``): the
+        planner is shown the current storefront, and a demo id there would be
+        a product the merchant never listed.
         """
         if not self._dir.is_dir():
             raise ScenarioError(
@@ -181,10 +188,10 @@ class SeedLoader:
                 await store.put("inventory", str(item["sku"]), dict(item))
             counts["inventory"] = len(inventory)
 
-        campaigns = self._read("campaigns_history.json", [])
-        for campaign in campaigns:
-            await store.put("campaigns", str(campaign["campaign_id"]), dict(campaign))
-        counts["campaigns"] = len(campaigns)
+            campaigns = self._read("campaigns_history.json", [])
+            for campaign in campaigns:
+                await store.put("campaigns", str(campaign["campaign_id"]), dict(campaign))
+            counts["campaigns"] = len(campaigns)
 
         segments = self._read("segments.json", [])
         storefront = self._read("storefront.json", None)
@@ -194,6 +201,19 @@ class SeedLoader:
             "schema_version": 1,
         }
         if storefront is not None:
+            if configuration_only:
+                # The threshold and the checkout copy are Margvia's own
+                # configuration; the featured products and the product order
+                # name demo ids no real store lists, and the model is shown
+                # the current storefront — so those arrive blank and the
+                # catalog sync's products fill them through the agent's own
+                # decisions.
+                storefront = {
+                    **storefront,
+                    "featured_ids": [],
+                    "featured_product_id": None,
+                    "product_order": [],
+                }
             store_doc["storefront"] = storefront
         detector_config = self._read("detector_config.json", None)
         if detector_config is not None:
@@ -391,6 +411,21 @@ class ScenarioEngine:
         except (json.JSONDecodeError, ValidationError) as exc:
             raise ScenarioError(500, f"invalid scenario definition {path}: {exc}") from exc
 
+    # -- seed -------------------------------------------------------------------
+
+    async def load_seed(self, *, configuration_only: bool = False) -> dict[str, int]:
+        """Load ``<scenarios>/seed_store/data`` from the directory this engine was built with.
+
+        The one seed-loading path for both callers — the Lab's ``reset`` and the
+        real-store ``bootstrap-configuration`` route — so a scenarios directory
+        chosen at ``create_app`` time governs both, and an environment variable
+        exported in the shell cannot point one of them elsewhere.
+        """
+        seed_dir = self._base_dir / "seed_store" / "data"
+        return await SeedLoader(seed_dir).load(
+            self._platform, self._producer_version, configuration_only=configuration_only
+        )
+
     # -- controls ---------------------------------------------------------------
 
     async def reset(self, scenario_id: str) -> dict:
@@ -421,8 +456,7 @@ class ScenarioEngine:
                 task.cancel()
             self._tasks.clear()
             clear()
-            seed_dir = self._base_dir / "seed_store" / "data"
-            counts = await SeedLoader(seed_dir).load(self._platform, self._producer_version)
+            counts = await self.load_seed()
             run_id = new_id("scn")
             now = self._clock.now()
             offsets = [entry.offset_seconds for entry in definition.timeline]

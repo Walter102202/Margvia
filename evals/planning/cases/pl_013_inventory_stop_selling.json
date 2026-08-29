@@ -1,0 +1,60 @@
+{
+  "case_id": "pl-013-inventory-stop-selling",
+  "suite": "planning",
+  "title": "Inventory risk with no replenishment allowed proposes taking the SKU off sale",
+  "input": {
+    "signal": {
+      "type": "inventory_plan_at_risk",
+      "severity": "high",
+      "entity_ids": ["HAIR-OIL-100"],
+      "evidence": {
+        "available_inventory": 24,
+        "forecast_demand_until_goal_end": 46.2,
+        "unserved_forecast_demand": 22.2,
+        "projected_stockout_date": "2026-08-22",
+        "stockout_probability": 0.83,
+        "resolve_threshold": 0.4
+      },
+      "eligible_actions": [
+        "pause_bundle",
+        "replace_bundle_product",
+        "update_product_price",
+        "reorder_storefront",
+        "request_restock",
+        "update_product_status"
+      ],
+      "materiality_score": 980.0
+    },
+    "context": {
+      "goal": {
+        "allowed_actions": [
+          "update_product_price",
+          "update_product_discount",
+          "create_bundle",
+          "pause_bundle",
+          "replace_bundle_product",
+          "reorder_storefront",
+          "set_featured_product",
+          "create_campaign",
+          "pause_campaign",
+          "update_free_shipping_threshold",
+          "update_checkout_message",
+          "update_product_status"
+        ]
+      }
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["update_product_status"],
+    "excluded_tools": ["request_restock"],
+    "proposed_steps": [
+      {
+        "tool": "update_product_status",
+        "parameters": {"sku": "HAIR-OIL-100", "active": false}
+      }
+    ],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}

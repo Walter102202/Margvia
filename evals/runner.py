@@ -324,21 +324,18 @@ def build_snapshot(
 def build_sim_config(
     catalog: list[dict[str, Any]], overrides: Mapping[str, Any] | None
 ) -> SimulationConfig:
-    economics = {
-        row["sku"]: {
-            "unit_price": float(row["price"]),
-            "unit_cost": float(row.get("unit_cost", 0.0)),
-            "discount_pct": float(row.get("discount_pct", 0.0) or 0.0),
-            "elasticity": row.get("elasticity"),
-        }
-        for row in catalog
-        if row.get("price")
-    }
-    id_map = {str(row["product_id"]): row["sku"] for row in catalog if row.get("product_id")}
-    data = dict(overrides or {})
-    data["sku_economics"] = {**economics, **(data.get("sku_economics") or {})}
-    data["product_id_to_sku"] = {**id_map, **(data.get("product_id_to_sku") or {})}
-    return SimulationConfig.model_validate(data)
+    """The run's simulation config the way LoadContext builds it.
+
+    The case's ``sim_config`` plays the store's seed config and the catalog
+    rows play the ``products`` documents, merged by the production helper
+    itself (``merge_product_economics``): an authored seed entry wins on
+    price, cost, discount and elasticity; ``active`` is the document's live
+    state in every case. One precedence rule, not a second one for the evals.
+    """
+    from margvia_agents.context import merge_product_economics
+
+    seed = SimulationConfig.model_validate(dict(overrides or {}))
+    return merge_product_economics(seed, catalog)
 
 
 def build_signal(spec: Mapping[str, Any]) -> BusinessSignal:
@@ -720,6 +717,35 @@ async def run_planning_case(case: Mapping[str, Any], backend: str, model: Any) -
                     sorted(set(proposed_tools)),
                 )
             )
+    if "proposed_steps" in expected:
+        # Parameter-level presence: each {tool, parameters} must match one
+        # candidate step on the tool and on every listed parameter (a subset
+        # match — the planner may add parameters the case does not pin, such
+        # as old_price). The tool-level checks cannot tell "stop selling" from
+        # "put back on sale".
+        proposed_steps = [
+            (step.tool, dict(step.parameters)) for plan in plan_set.plans for step in plan.steps
+        ]
+        for wanted in expected["proposed_steps"]:
+            tool = str(wanted["tool"])
+            params = dict(wanted.get("parameters") or {})
+            found = any(
+                tool == observed_tool
+                and all(observed_params.get(key) == value for key, value in params.items())
+                for observed_tool, observed_params in proposed_steps
+            )
+            checks.append(
+                Check(
+                    f"proposes_step.{tool}",
+                    found,
+                    {"tool": tool, "parameters": params},
+                    [
+                        {"tool": observed_tool, "parameters": observed_params}
+                        for observed_tool, observed_params in proposed_steps
+                        if observed_tool == tool
+                    ],
+                )
+            )
     if "violations" in expected:
         outside = sorted({tool for tool in proposed_tools if tool not in eligible})
         checks.append(
@@ -914,7 +940,14 @@ CASE_TOP_KEYS = {"suite", "case_id", "title", "description", "input", "expected"
 
 EXPECTED_KEYS_BY_SUITE: dict[str, set[str]] = {
     "diagnosis": {"schema", "decision"},
-    "planning": {"schema", "decision", "selected_tools", "excluded_tools", "violations"},
+    "planning": {
+        "schema",
+        "decision",
+        "selected_tools",
+        "excluded_tools",
+        "proposed_steps",
+        "violations",
+    },
     "policy_compliance": {"schema", "decision", "violations"},
     "tool_trajectories": {"schema", "decision", "selected_tools", "violations"},
     "incident_directives": {

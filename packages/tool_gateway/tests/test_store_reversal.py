@@ -9,8 +9,11 @@ the document the rollback produced.
 """
 
 import pytest
-from margvia_tools.executor import ToolGateway
+from margvia_platform.ports import Platform
+from margvia_platform.settings import Settings
+from margvia_tools.executor import NO_STORE_CONNECTION_SKIPPED, ToolGateway
 from margvia_tools.shopify import reversal
+from margvia_tools.shopify.operations import ShopifyWriteError
 
 from .conftest import (
     PRODUCER_VERSION,
@@ -18,6 +21,8 @@ from .conftest import (
     SHOPIFY_TRANSFER_GID,
     STORE_ID,
     conflict_next_patch,
+    fail_next_get,
+    fail_next_put,
     make_request,
 )
 
@@ -910,3 +915,239 @@ async def test_a_conflict_after_creating_the_discount_switches_it_off_again(
     assert shopify_api.calls[1][1] == {"id": SHOPIFY_DISCOUNT_GID}
     storefront = (await shopify_platform.store.get("stores", STORE_ID))["storefront"]
     assert storefront["free_shipping_threshold"] is None
+
+
+async def test_a_failed_local_commit_undoes_the_store_write_whatever_the_failure(
+    shopify_gateway, shopify_platform, shopify_api
+):
+    """A version conflict is not the only way the local commit can fail.
+
+    On GCP the document store itself can refuse the write — a transient
+    Firestore error, arriving as whatever the adapter raised. The store has
+    already been written by then, so the undo must run for ANY failure:
+    otherwise the ledger records ``FAILED`` while the shop keeps the new
+    price, the one outcome the write order exists to prevent.
+    """
+    before = await shopify_platform.store.get("products", "p_shampoo")
+    fail_next_put(shopify_platform.store, "products", RuntimeError("Firestore: UNAVAILABLE"))
+    req = make_request("update_product_price", PRICE_CHANGE)
+
+    result = await shopify_gateway.execute(req)
+
+    assert result.status == "FAILED"
+    assert result.error_code == "TOOL_EXECUTION_ERROR"
+    record = await shopify_platform.store.get("actions", req.action_id)
+    assert record["constraint_evaluation"] == {
+        "failed_check": "UNEXPECTED_ERROR",
+        "message": "RuntimeError: Firestore: UNAVAILABLE",
+    }
+    prices = [
+        variables["variants"][0]["price"]
+        for name, variables in shopify_api.calls
+        if name == "set_variant_price"
+    ]
+    assert [name for name, _ in shopify_api.calls] == ["set_variant_price", "set_variant_price"]
+    assert prices == ["18.00", "15.00"]  # the write, then its undo
+    assert await shopify_platform.store.get("products", "p_shampoo") == before
+
+
+async def test_a_failed_local_commit_switches_off_the_discount_it_created(
+    shopify_gateway, shopify_platform, shopify_api
+):
+    """The same undo for a create: the discount a failed threshold change opened
+    is switched off, not left live on the storefront behind a ``FAILED`` row."""
+    await clear_threshold(shopify_platform.store)
+    fail_next_put(shopify_platform.store, "stores", RuntimeError("Firestore: UNAVAILABLE"))
+    req = make_request("update_free_shipping_threshold", {"threshold": 75.0})
+
+    result = await shopify_gateway.execute(req)
+
+    assert result.status == "FAILED"
+    assert result.error_code == "TOOL_EXECUTION_ERROR"
+    assert [name for name, _ in shopify_api.calls] == [
+        "create_free_shipping_discount",
+        "set_discount_inactive",
+    ]
+    assert shopify_api.calls[1][1] == {"id": SHOPIFY_DISCOUNT_GID}
+    storefront = (await shopify_platform.store.get("stores", STORE_ID))["storefront"]
+    assert storefront["free_shipping_threshold"] is None
+
+
+# --- no store connection at rollback time -------------------------------------------------------
+
+
+def disconnected_gateway(how: str, shopify_platform, shopify_api) -> ToolGateway:
+    """A gateway over the same documents that cannot reach the store.
+
+    Two ways that happens after an action reached the store: the service has
+    not attached its connection yet (``commerce_api`` builds the gateway at
+    import time and the client in its lifespan), or the flag was turned off.
+    """
+    if how == "writer not attached":
+        return ToolGateway(shopify_platform, PRODUCER_VERSION)
+    flag_off = Platform(
+        settings=Settings(_env_file=None, store_id=STORE_ID),
+        store=shopify_platform.store,
+        bus=shopify_platform.bus,
+        tasks=shopify_platform.tasks,
+        clock=shopify_platform.clock,
+    )
+    return ToolGateway(flag_off, PRODUCER_VERSION, shopify_api)
+
+
+@pytest.mark.parametrize("how", ["writer not attached", "flag turned off"])
+async def test_a_rollback_without_a_store_connection_says_the_store_keeps_the_change(
+    shopify_gateway, shopify_platform, shopify_api, how
+):
+    """The action reached the store; this rollback cannot. The row must say so.
+
+    Restoring Margvia's document is still right — the merchant asked for the
+    decision undone — but a plain ``SUCCESS`` would read as the store having
+    been reverted too. The receipt names the divergence instead, the way a
+    missing id does on a connected rollback.
+    """
+    req = make_request("update_product_price", PRICE_CHANGE)
+    assert (await shopify_gateway.execute(req)).status == "SUCCESS"
+    shopify_api.calls.clear()
+    shopify_api.reads.clear()
+
+    rolled = await disconnected_gateway(how, shopify_platform, shopify_api).rollback_action(
+        req.action_id, requested_by="test"
+    )
+
+    assert rolled.status == "SUCCESS", rolled
+    assert rolled.after_state["shopify"] == {
+        "reversed": [],
+        "skipped": [NO_STORE_CONNECTION_SKIPPED],
+    }
+    record = await shopify_platform.store.get("actions", rolled.action_id)
+    assert record["after_state"]["shopify"]["skipped"] == [NO_STORE_CONNECTION_SKIPPED]
+    assert shopify_api.calls == []
+    assert shopify_api.reads == []
+    product = await shopify_platform.store.get("products", "p_shampoo")
+    assert product["price"] == 15.0
+
+
+async def test_a_rollback_without_a_store_connection_stays_silent_when_the_store_was_never_written(
+    shopify_gateway, shopify_platform, shopify_api
+):
+    """A receipt that applied nothing (no frontpage collection) leaves the store nothing to keep."""
+    shopify_api.collection = None
+    req = make_request("set_featured_product", {"product_id": "p_conditioner"})
+    assert (await shopify_gateway.execute(req)).status == "SUCCESS"
+
+    rolled = await ToolGateway(shopify_platform, PRODUCER_VERSION).rollback_action(
+        req.action_id, requested_by="test"
+    )
+
+    assert rolled.status == "SUCCESS", rolled
+    assert "shopify" not in rolled.after_state
+    storefront = (await shopify_platform.store.get("stores", STORE_ID))["storefront"]
+    assert storefront["featured_product_id"] == "p_shampoo"
+
+
+async def test_status_rollback_refuses_when_a_sibling_variant_appeared_since(
+    shopify_gateway, shopify_platform, shopify_api
+):
+    """The pause went through a single-variant product; the merchant then added
+    a variant and a sync linked it. Reversing the status would publish the
+    whole product — the sibling with it — so the rollback refuses before any
+    store call, the way the forward path refuses, and the ledger says why."""
+    req = make_request("update_product_status", {"sku": "SKU-SHAMPOO", "active": False})
+    executed = await shopify_gateway.execute(req)
+    assert executed.status == "SUCCESS", executed
+    shopify_api.calls.clear()
+    link = await shopify_platform.store.get("shopify_links", "SKU-SHAMPOO")
+    await shopify_platform.store.put(
+        "shopify_links",
+        "SKU-SHAMPOO-XL",
+        {
+            **{key: value for key, value in link.items() if not key.startswith("_")},
+            "sku": "SKU-SHAMPOO-XL",
+            "variant_gid": "gid://shopify/ProductVariant/99",
+            "inventory_item_gid": "gid://shopify/InventoryItem/99",
+            "active": True,
+        },
+    )
+
+    rolled = await shopify_gateway.rollback_action(req.action_id, requested_by="test")
+
+    assert rolled.status == "FAILED", rolled
+    assert rolled.error_code == "PRECONDITION_FAILED"
+    record = await shopify_platform.store.get("actions", rolled.action_id)
+    assert record["constraint_evaluation"]["failed_check"] == "SINGLE_VARIANT_PRODUCT"
+    assert record["constraint_evaluation"]["observed"]["sibling_skus"] == ["SKU-SHAMPOO-XL"]
+    assert shopify_api.calls == []
+    # The pause stands, in Margvia as in the store: nothing was half-undone.
+    assert (await shopify_platform.store.get("products", "p_shampoo"))["active"] is False
+
+
+async def test_a_failed_undo_leaves_its_trace_on_the_failed_row(
+    shopify_gateway, shopify_platform, shopify_api, monkeypatch
+):
+    """The local commit fails, the store write is undone — and the undo fails
+    too (the same outage, a 429 that outlived the retry). The row is FAILED
+    over a store that keeps the change: the ledger must say so, the way the
+    rollback path records a store that moved (``StoreReversedConflict``),
+    instead of leaving the divergence in a log line."""
+    fail_next_put(shopify_platform.store, "products", RuntimeError("Firestore: UNAVAILABLE"))
+    writer = shopify_gateway._shopify
+    original = writer.set_price
+    attempts = 0
+
+    async def flaky_set_price(*args, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:  # the undo
+            raise ShopifyWriteError("set_variant_price", "429 outlived the retry")
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(writer, "set_price", flaky_set_price)
+    req = make_request("update_product_price", PRICE_CHANGE)
+
+    result = await shopify_gateway.execute(req)
+
+    assert result.status == "FAILED"
+    assert result.error_code == "TOOL_EXECUTION_ERROR"
+    assert attempts == 2
+    record = await shopify_platform.store.get("actions", req.action_id)
+    evaluation = record["constraint_evaluation"]
+    assert evaluation["message"] == "RuntimeError: Firestore: UNAVAILABLE"
+    assert evaluation["shopify"] == {
+        "store_keeps_the_change": True,
+        "undo_failed": (
+            "ShopifyWriteError: shopify operation 'set_variant_price' failed: "
+            "429 outlived the retry"
+        ),
+    }
+    # The forward write stands in the store, the document did not move.
+    assert [name for name, _ in shopify_api.calls] == ["set_variant_price"]
+    assert (await shopify_platform.store.get("products", "p_shampoo"))["price"] == 15.0
+
+
+async def test_a_failed_read_back_after_the_commit_never_fails_the_call(
+    shopify_gateway, shopify_platform, shopify_api
+):
+    """The store was written and the local commit landed; then the read-back
+    of the committed document fails (a transient store error). The change is
+    applied everywhere, so the call is a SUCCESS with a rollback payload —
+    a FAILED row here would be a lie over a live change that nothing could
+    then reverse through the gateway (a redelivery re-executes and fails on
+    the precondition; rollback_action refuses a row that is not SUCCESS)."""
+    # update_product_price finds the product by query, so the first get of
+    # "products" is the read-back that follows the commit.
+    fail_next_get(shopify_platform.store, "products", RuntimeError("Firestore: UNAVAILABLE"))
+    req = make_request("update_product_price", PRICE_CHANGE)
+
+    result = await shopify_gateway.execute(req)
+
+    assert result.status == "SUCCESS", result
+    assert result.after_state["price"] == PRICE_CHANGE["new_price"]
+    assert result.after_state["_version"] == result.resource_version
+    record = await shopify_platform.store.get("actions", req.action_id)
+    assert record["status"] == "SUCCESS"
+    assert record["rollback_payload"]["operations"]
+    assert (await shopify_platform.store.get("products", "p_shampoo"))["price"] == (
+        PRICE_CHANGE["new_price"]
+    )
+    assert [name for name, _ in shopify_api.calls] == ["set_variant_price"]

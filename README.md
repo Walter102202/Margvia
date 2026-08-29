@@ -113,7 +113,7 @@ uv run ruff check .                    # lint
 pnpm --dir apps/web lint               # web lint
 pnpm --dir apps/web test               # web unit tests (vitest)
 pnpm --dir apps/web build              # web production build
-uv run python evals/runner.py --backend fake   # agent eval suites (51 cases, must be 100% green)
+uv run python evals/runner.py --backend fake   # agent eval suites (52 cases, must be 100% green)
 ```
 
 Evals also accept `--backend vertex` — that is the GCP-connection-day switch (see the runbook).
@@ -141,7 +141,7 @@ margvia/
 │   └── agent_runtime/   # :8003 — Google ADK graph, FakeGeminiLlm/Vertex switch, verifier
 ├── apps/web/            # Next.js app: storefront (/), Merchant Console (/console), Scenario Lab (/lab)
 ├── scenarios/           # seed_store generator + 8 scenario definitions (raw events only)
-├── evals/               # Agent eval suites (5 suites, 51 cases) + runner
+├── evals/               # Agent eval suites (5 suites, 52 cases) + runner
 ├── tests/               # Cross-service integration and scenario E2E tests
 ├── scripts/             # dev_all.py, check.py (the gate battery), new_worktree.py, seed.py
 ├── infra/               # Terraform + Dockerfiles + deploy runbook

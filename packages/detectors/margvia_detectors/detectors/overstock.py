@@ -60,6 +60,10 @@ class OverstockDetector(BaseDetector):
         best: tuple[float, str] | None = None  # qualifying (dos desc, sku asc)
         fallback: tuple[float, str] | None = None  # worst dos regardless
         for sku in sorted(ctx.snapshot.stock):
+            if sku in ctx.off_sale_skus:
+                # Zero demand on a product Margvia took off sale is Margvia's
+                # own doing, not evidence of a slow mover.
+                continue
             stock = ctx.snapshot.stock[sku]
             supply_days = days_of_supply(stock.available, adjusted_daily(ctx, sku))
             if fallback is None or supply_days > fallback[0]:

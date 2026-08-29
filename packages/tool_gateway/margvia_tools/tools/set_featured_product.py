@@ -35,6 +35,7 @@ from .common import (
     EventDraft,
     commit,
     load_store_doc,
+    read_back,
     require,
     resolve_expected_version,
     write_through,
@@ -88,7 +89,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             (lambda writer: writer.reorder_featured(previous_lead)) if previous_lead else None
         ),
     )
-    after = await inp.store.get(STORES, inp.store_id) or data
+    after = await read_back(inp, STORES, inp.store_id, data, version)
 
     return ApplyOutput(
         before_state=store_doc,

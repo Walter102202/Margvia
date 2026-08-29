@@ -149,3 +149,15 @@ def test_severity_bypass(make_snapshot, make_ctx, make_incident, now):
     assert outcome.signal is not None
     assert outcome.signal.incident_id == incident.incident_id
     assert outcome.signal.severity is Severity.MEDIUM
+
+
+def test_a_product_off_sale_is_not_overstock(make_snapshot, make_ctx):
+    """Zero demand on a product Margvia took off sale is Margvia's own doing,
+    not evidence of a slow mover: the SKU is not an overstock candidate."""
+    ctx = make_ctx(
+        _snapshot(make_snapshot), sku_unit_costs={SKU: 4.0}, off_sale_skus=frozenset({SKU})
+    )
+    outcome = OverstockDetector().evaluate(ctx)
+
+    assert outcome.signal is None
+    assert outcome.detector_run.decision is not DetectorDecision.TRIGGERED

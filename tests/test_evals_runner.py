@@ -119,6 +119,27 @@ def test_excluded_tools_stays_a_planning_only_key(tmp_path: Path, runner) -> Non
         runner.load_cases("tool_trajectories", root=tmp_path)
 
 
+def test_proposed_steps_stays_a_planning_only_key(tmp_path: Path, runner) -> None:
+    """Parameter-level presence is a proposal check; trajectories pin the
+    selected plan's exact ordered tools instead."""
+    wanted = [{"tool": "update_product_status", "parameters": {"active": False}}]
+    _write_case(
+        tmp_path,
+        {**BASE_CASE, "expected": {"schema": "PlanSet", "proposed_steps": wanted}},
+    )
+    assert runner.load_cases("planning", root=tmp_path)
+    _write_case(
+        tmp_path / "trajectories",
+        {
+            **BASE_CASE,
+            "suite": "tool_trajectories",
+            "expected": {"schema": "PlanSet", "proposed_steps": wanted},
+        },
+    )
+    with pytest.raises(ValueError, match="proposed_steps"):
+        runner.load_cases("tool_trajectories", root=tmp_path / "trajectories")
+
+
 def test_load_cases_rejects_an_empty_expected_block(tmp_path: Path, runner) -> None:
     _write_case(tmp_path, {**BASE_CASE, "expected": {}})
     with pytest.raises(ValueError, match="must check something"):
@@ -128,6 +149,22 @@ def test_load_cases_rejects_an_empty_expected_block(tmp_path: Path, runner) -> N
 def test_all_committed_cases_pass_strict_validation(runner) -> None:
     for suite in SUITES:
         assert runner.load_cases(suite), f"suite {suite} loaded no cases"
+
+
+def test_build_sim_config_keeps_the_catalog_as_the_authority_on_active(runner) -> None:
+    """The case's ``sim_config`` is the seed config and the catalog rows are the
+    product documents, merged the way LoadContext merges them
+    (``merge_product_economics``): the authored economics win, ``active`` is the
+    document's live state — a seed entry must not put a paused product back on
+    sale in the eval while production keeps it parked."""
+    row = {**runner.DEFAULT_CATALOG[0], "active": False}
+    sku = row["sku"]
+    config = runner.build_sim_config(
+        [row], {"sku_economics": {sku: {"unit_price": 40.0, "unit_cost": 12.0}}}
+    )
+    assert config.sku_economics[sku].unit_price == 40.0
+    assert config.sku_economics[sku].active is False
+    assert config.product_id_to_sku[row["product_id"]] == sku
 
 
 def test_eval_runner_exits_zero_on_fake_backend():

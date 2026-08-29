@@ -55,6 +55,7 @@ from .common import (
     EventDraft,
     commit,
     load_store_doc,
+    read_back,
     require,
     write_through,
 )
@@ -144,7 +145,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         expected,
         undo_external=lambda writer: writer.delete_campaign(campaign_id),
     )
-    after = await inp.store.get(CAMPAIGNS, campaign_id) or doc
+    after = await read_back(inp, CAMPAIGNS, campaign_id, doc, version)
 
     return ApplyOutput(
         before_state={},

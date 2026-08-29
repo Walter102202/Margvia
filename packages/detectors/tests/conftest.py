@@ -120,6 +120,7 @@ def _make_ctx(
     sku_unit_costs: dict[str, float] | None = None,
     affinity_pairs: list[AffinityPair] | None = None,
     now: datetime = NOW,
+    off_sale_skus: frozenset[str] | None = None,
 ) -> DetectorContext:
     return DetectorContext(
         store_id="demo_store",
@@ -136,6 +137,7 @@ def _make_ctx(
         sku_prices=sku_prices or {},
         sku_unit_costs=sku_unit_costs or {},
         affinity_pairs=affinity_pairs or [],
+        off_sale_skus=off_sale_skus or frozenset(),
     )
 
 

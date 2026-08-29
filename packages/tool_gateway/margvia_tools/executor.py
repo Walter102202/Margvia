@@ -129,6 +129,15 @@ LEGACY_REPROJECTION_SKIPPED = (
     "a row written before the projection existed carries frozen inverses only; "
     "nothing can be re-projected"
 )
+#: What the ledger says when the action reached the store but the rollback
+#: cannot: the flag was turned off since, or the service has not attached its
+#: connection yet. The local restore still runs — the merchant asked for the
+#: decision undone — but a plain ``SUCCESS`` would read as the store having
+#: been reverted too, and it was not.
+NO_STORE_CONNECTION_SKIPPED = (
+    "the action reached the connected store, but this rollback has no store connection; "
+    "the store keeps the change"
+)
 
 ExecutionStatus = Literal["SUCCESS", "FAILED", "SKIPPED_IDEMPOTENT"]
 PlanStatus = Literal["SUCCESS", "FAILED_COMPENSATED", "FAILED_PARTIAL"]
@@ -275,6 +284,25 @@ class ToolGateway:
                 f"rollback names {unknown}, which are not invertible store operations",
                 {"methods": unknown},
             )
+        # The status write moves the whole Shopify product. The forward path
+        # refused a SKU with sibling variants; a sibling added between the
+        # action and its rollback (a variant the merchant created, then a
+        # sync) would be moved by the reversal, so the rollback refuses the
+        # same way — before any call — rather than draft or publish a product
+        # the action never touched. The merchant acts in the store.
+        for call in calls:
+            if call.method != "set_product_active":
+                continue
+            sku = str(call.kwargs.get("sku") or "")
+            siblings = await self._shopify.sibling_skus(sku)
+            if siblings:
+                raise PreconditionError(
+                    "SINGLE_VARIANT_PRODUCT",
+                    f"{sku!r} is one variant of a Shopify product that also carries "
+                    f"{siblings}; Shopify has no per-variant availability, so reversing its "
+                    "status would move them too",
+                    {"sku": sku, "sibling_skus": siblings},
+                )
         receipts: list[dict[str, Any]] = []
         for call in calls:
             receipt = await getattr(self._shopify, call.method)(**dict(call.kwargs))
@@ -289,10 +317,13 @@ class ToolGateway:
         Projected from the restored documents for every tool in
         :data:`STORE_REVERSALS`; a row written before the projection existed
         falls back to the frozen ``store_inverses`` it carries, replayed
-        newest change first. Nothing is planned without a store connection.
+        newest change first. Nothing is planned without a store connection —
+        and when the original action did reach the store, the receipt says
+        the store keeps the change rather than letting the local restore
+        pass for a full reversal.
         """
         if self._shopify is None:
-            return [], []
+            return [], [NO_STORE_CONNECTION_SKIPPED] if self._reached_the_store(original) else []
         tool = str(original.get("tool") or "")
         if tool in STORE_REVERSALS:
             projection = project_store_state(
@@ -385,6 +416,8 @@ class ToolGateway:
         """
         tool = str(original.get("tool") or "")
         if self._shopify is None:
+            if self._reached_the_store(original):
+                return {"skipped": NO_STORE_CONNECTION_SKIPPED}
             return []
         if tool not in STORE_REVERSALS:
             return {"skipped": LEGACY_REPROJECTION_SKIPPED}
@@ -414,10 +447,25 @@ class ToolGateway:
         return {str(doc["product_id"]): doc for doc in docs}
 
     @staticmethod
-    def _external_ids(original: dict[str, Any]) -> dict[str, str]:
+    def _store_receipt(original: dict[str, Any]) -> dict[str, Any]:
+        """The receipt the original action recorded for its store write (empty when none)."""
+        return (original.get("constraint_evaluation") or {}).get("shopify") or {}
+
+    @classmethod
+    def _external_ids(cls, original: dict[str, Any]) -> dict[str, str]:
         """The ids the original action's store receipt minted (a discount, a transfer)."""
-        receipt = (original.get("constraint_evaluation") or {}).get("shopify") or {}
+        receipt = cls._store_receipt(original)
         return {str(k): str(v) for k, v in (receipt.get("external_ids") or {}).items()}
+
+    @classmethod
+    def _reached_the_store(cls, original: dict[str, Any]) -> bool:
+        """Whether the original action changed the connected store.
+
+        A receipt that applied nothing (a store with no frontpage collection,
+        a bundle priced too high to imply a discount) leaves the store nothing
+        to keep, so only an applied receipt counts.
+        """
+        return bool(cls._store_receipt(original).get("applied"))
 
     def _now_iso(self) -> str:
         """``starts_at`` for a re-pointed discount, in the form the forward path sends."""
@@ -542,14 +590,19 @@ class ToolGateway:
                     "failed_check": "RESOURCE_VERSION",
                     "message": str(exc),
                 }
-                if isinstance(exc, StoreReversedConflict):
-                    # The store moved twice inside this call; the row says so.
+                # The store moved twice inside this call (StoreReversedConflict),
+                # or its undo failed and it keeps the change (commit()): either
+                # way the row says so.
+                if getattr(exc, "shopify", None):
                     constraint_evaluation["shopify"] = exc.shopify
             except Exception as exc:  # unexpected: fail the call, never the caller
                 status, error_code = "FAILED", ERROR_TOOL_EXECUTION
                 constraint_evaluation = {
                     "failed_check": "UNEXPECTED_ERROR",
                     "message": f"{type(exc).__name__}: {exc}",
+                    # A failed local commit whose store undo failed too: the
+                    # store keeps the change, and the row must state it.
+                    **({"shopify": exc.shopify} if getattr(exc, "shopify", None) else {}),
                 }
 
             # Mint the child events (ids only) here; they are persisted and

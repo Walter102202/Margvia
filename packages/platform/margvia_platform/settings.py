@@ -23,6 +23,17 @@ class Settings(BaseSettings):
     # LiteLLM model id, used only when model_backend == "litellm"; the OpenAI key
     # is read by LiteLLM itself from OPENAI_API_KEY, never through Margvia code.
     litellm_model: str = "openai/gpt-5.6-luna"
+    # Bounded output per model stage. Every stage answers a fixed schema, never
+    # long prose, and LiteLLM reserves the model's ENTIRE output window against
+    # provider credit on every call unless a bound is set. A thinking model
+    # draws its reasoning tokens from this same budget before the answer is
+    # emitted (Gemini counts thoughts against max_output_tokens too), so the
+    # bound must stay generous: 8192 is ~8x the largest observed stage output.
+    # The ActionPlanner reasons over 2-4 candidate plans and gets its own,
+    # larger bound. Raise these on the GCP day if a stage ends FAILED_SCHEMA
+    # with an output cut mid-object.
+    model_max_output_tokens: int = 8192
+    model_planner_max_output_tokens: int = 16384
     telemetry: Literal["off", "console", "otlp", "gcp"] = "off"
     time_scale: float = 1.0  # >1 accelerates delays (Scenario Lab)
     store_id: str = "demo_store"

@@ -20,6 +20,13 @@ inputs, NOT the domain model" — this package adds *defaulted* fields:
 * ``DetectorContext.affinity_pairs`` — precomputed order-basket co-occurrence
   counts for the bundle-opportunity detector (PRD 14.5); default empty, in which
   case the detector reports ``BELOW_THRESHOLD``.
+* ``DetectorContext.off_sale_skus`` — the SKUs whose product is off sale
+  (``products.active`` false). A product off sale sells nothing, whatever its
+  velocity window still shows of the sales made before the pause, so
+  :func:`adjusted_daily` reads it as zero demand and the stock detectors never
+  name it: a pause the agent made (``update_product_status``) is not a stockout
+  to re-detect, and the zero demand it causes is not overstock evidence. The
+  same rule the simulator (``build_state``) and the verifier apply.
 * ``DetectorConfig.average_order_value`` — demo AOV used to translate conversion
   and checkout completion drops into USD impact.
 """
@@ -260,6 +267,7 @@ class DetectorContext:
     sku_prices: dict[str, float] = field(default_factory=dict)
     sku_unit_costs: dict[str, float] = field(default_factory=dict)
     affinity_pairs: list[AffinityPair] = field(default_factory=list)
+    off_sale_skus: frozenset[str] = field(default_factory=frozenset)
 
 
 # --- Outcomes ---------------------------------------------------------------------------------
@@ -341,7 +349,13 @@ def remaining_horizon_days(ctx: DetectorContext, default_days: int) -> int:
 
 
 def adjusted_daily(ctx: DetectorContext, sku: str) -> float:
-    """Adjusted daily forecast for one SKU, deriving the PRD 11 base blend when unset."""
+    """Adjusted daily forecast for one SKU, deriving the PRD 11 base blend when unset.
+
+    Zero for a product off sale: nobody can buy it, so the sales its velocity
+    window still shows are the past, not a forecast (module docstring).
+    """
+    if sku in ctx.off_sale_skus:
+        return 0.0
     velocity = ctx.snapshot.sku_velocity.get(sku)
     if velocity is None:
         return 0.0

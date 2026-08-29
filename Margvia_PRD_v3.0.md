@@ -77,7 +77,7 @@ MIT Sloan defines agentic AI as *"autonomous software systems that perceive, rea
 | Clause | What Margvia does | Who decides | Specified in | Proven by |
 | --- | --- | --- | --- | --- |
 | **Perceive** | Ingests raw commerce events into a versioned state; computes forecasts, margins and rolling metrics; seven deterministic detectors evaluate every relevant state change and persist a `DetectorRun` for every evaluation, suppressed ones included; a material, goal-relevant change becomes a signal and an incident. Before the model is called, code assembles a bounded, persisted **context projection** — the only thing the model ever sees — including the goal's own prior outcomes per entity. | Code only. No model call anywhere in perception. | §11–§14, §15.4, §15.6 | One scenario per detector; detector unit tests; the Lab's causal feed; the Console's "What the model was shown" |
-| **Reason** | One bounded ADK run per incident or review: Commerce Director (diagnosis) → Action Planner (2–4 candidate plans, `NO_ACTION` among them, ≤ 3 typed steps each) → deterministic simulation seeded from business identity → policy gate (nine rules the model cannot override) → Risk Auditor (may remove a plan, never resurrect one) → deterministic ranking. Two to three model calls per run (the auditor runs only when a plan survives the gate); invalid output gets one repair, then the run fails closed. | The model proposes; code controls. | §15–§16 | `evals/` (5 suites, 51 deterministic cases); policy-gate tests; alternatives and reason codes in every decision |
+| **Reason** | One bounded ADK run per incident or review: Commerce Director (diagnosis) → Action Planner (2–4 candidate plans, `NO_ACTION` among them, ≤ 3 typed steps each) → deterministic simulation seeded from business identity → policy gate (nine rules the model cannot override) → Risk Auditor (may remove a plan, never resurrect one) → deterministic ranking. Two to three model calls per run (the auditor runs only when a plan survives the gate); invalid output gets one repair, then the run fails closed. | The model proposes; code controls. | §15–§16 | `evals/` (5 suites, 52 deterministic cases); policy-gate tests; alternatives and reason codes in every decision |
 | **Act** | Executes the selected plan through the Tool Gateway: fourteen typed, allowlisted tools, each idempotent and version-checked with before/after state — the thirteen merchant-grantable tools each carry a rollback payload; the fourteenth (`rollback_action`) is the system-initiated reversal itself; sequential steps with reverse-order compensation; verification scheduled for an observation window that the goal's deadline bounds; maintain, replan (≤ 2) or roll back; after a harmful rollback, one more read attributes the harm to the change or to the environment. | Code. The model never touches the store. | §9.5, §17–§18 | Action ledger; storefront proof links; verification and post-rollback records; the integrated week (≥ 3 material changes, ≥ 1 replan, ≥ 1 rollback, 0 approvals) |
 | **Digital environments** | The sandbox storefront and Commerce API (the source of truth), the Scenario Lab — a reproducible environment with one business clock, replayable weeks and a perturbation palette — and, behind a flag, one real Shopify development store that Margvia both perceives and changes. Local and GCP modes run the same code path; only adapters swap. | — | §19–§23, §35 | Scenario runs; adapter tests; the GCP runbook |
 | **Goals on behalf of a human principal** | A natural-language objective compiles into a `GoalContract` — metric, horizon, hard constraints, risk constraints, allowed actions — validated deterministically and confirmed once by the merchant; the goal is the frame of every later judgement, and an end-of-horizon summary closes it. | The merchant defines; the model compiles; code validates. | §9–§10 | Contract validation tests; goal summary |
@@ -3182,8 +3182,9 @@ merchant-grantable tool also applies its change in the connected Shopify develop
 API, and it applies it **there first**: the store is the likeliest thing to refuse a change, so refusing first
 means nothing happened anywhere and the ledger row is true, whereas committing locally first could leave the shop
 changed while the ledger recorded a failure — the one outcome an audit trail must never produce. A store refusal
-fails the call `EXTERNAL_STORE_REJECTED` and the local commit never runs; a version conflict inside the window
-between the two writes reverses the store write before it propagates (§35.13). Five tools write conditionally
+fails the call `EXTERNAL_STORE_REJECTED` and the local commit never runs; any failure of the local commit inside
+the window between the two writes — a version conflict, or anything else the write raises — reverses the store
+write before it propagates (§35.13). Five tools write conditionally
 and can complete without touching the store (§35.8). With the flag off, `ApplyInput.shopify` is `None`, no store
 call is made, and every tool behaves exactly as the rest of this section specifies.
 
@@ -3210,7 +3211,7 @@ parameter model forbids unknown keys (`extra="forbid"`).
 | 10 | `update_free_shipping_threshold` | Change the threshold | `threshold ≥ 0` | `THRESHOLD_IN_RANGE` (store `shipping_threshold_range`; default 0–500) | `storefront.layout_changed` |
 | 11 | `update_checkout_message` | Change checkout copy | `template_id`; `message` | `TEMPLATE_APPROVED` (store `approved_checkout_templates`; 6 defaults: `free_shipping_nudge`, `low_stock_urgency`, `bundle_promo`, `reassurance`, `seasonal_offer`, `default`) | `storefront.layout_changed` |
 | 12 | `request_restock` | Commit a restock purchase order | `sku`; `units` int 1–10,000; `lead_time_days` int 1–7 | `PRODUCT_EXISTS`, `PRODUCT_ACTIVE` | `inventory.inbound_confirmed` |
-| 13 | `update_product_status` | Take a SKU off sale, or put it back on sale | `sku`; `active` bool | `PRODUCT_EXISTS` (deliberately not "and active" — putting a paused product back on sale is half of what the tool is for), `STATUS_CHANGES` (writing the current value back is rejected rather than recorded as a change that never happened) | `storefront.layout_changed` |
+| 13 | `update_product_status` | Take a SKU off sale, or put it back on sale | `sku`; `active` bool | `PRODUCT_EXISTS` (deliberately not "and active" — putting a paused product back on sale is half of what the tool is for), `STATUS_CHANGES` (writing the current value back is rejected rather than recorded as a change that never happened); in real-store mode only, `SINGLE_VARIANT_PRODUCT` (the status written is the whole Shopify product's, so a SKU whose product carries sibling variants is refused before any write — observed `{sku, sibling_skus}`, from `ShopifyWriter.sibling_skus`; §35.11) | `storefront.layout_changed` |
 | 14 | `rollback_action` | Restore an action's captured before-state | `action_id`; `requested_by` (default `"system"`) | `ACTION_EXISTS`, `ACTION_SUCCEEDED` (original row `SUCCESS`), `ROLLBACK_PAYLOAD_PRESENT`, `ROLLBACK_STORE_INVERSE` (a recorded store inverse naming a method outside `INVERTIBLE_IN_STORE`, §35.14) | per restored collection (see §17.8) |
 
 Notes on the table:
@@ -4068,7 +4069,7 @@ Internal routes are service-to-service. All of them require the internal-auth pr
 | POST | `/internal/plans/execute` | Whole-plan execution: 404 `GOAL_NOT_FOUND`; **409 `STALE_GOAL_VERSION`** when the plan's or the context's goal version trails the stored contract (the amendment preflight, §10.4); 422 on plan schema violation |
 | POST | `/internal/reviews/daily-due` | Cloud Scheduler's entry point (§9.3): emits `goal.daily_review_due` on business time through the same helper the Lab's `advance_day` uses, so the daily-review gate always decides; with no active goal answers 200 `{status: "skipped", reason: "no_active_goal"}` — a documented no-op |
 | POST | `/internal/goals/{goal_id}/amendments` | The agent runtime proposes an amendment on the merchant's behalf (§34); 404/409 coded |
-| POST | `/internal/history/import` | Ingests **stated** history — orders, sessions and checkouts supplied in the body — through the ordinary event pipeline, so a connected store has the baselines every detector compares against (§35.15). Available in both modes; stating the past is not a simulated write |
+| POST | `/internal/history/import` | Records **stated** history — orders, sessions and checkouts supplied in the body — the way the seed loader records history: the document, its event and the causal envelope are written to the immutable log and nothing is published on the bus, so a connected store has the baselines every detector compares against (the detectors read the collections) without opening incidents mid-import (§35.15). Available in both modes; stating the past is not a simulated write |
 | POST | `/internal/history/import-shopify-orders` | Reads the connected store's own paid orders from the Admin API, cursor-paginated over `?days=N`, and ingests them with inventory adjustment off; an order with an unresolvable line is skipped whole. 409 when real-store mode is off, 503 when no Admin client is attached (§35.15) |
 | POST | `/internal/history/bootstrap-configuration` | Loads Margvia's own configuration only — storefront layout, segments, detector thresholds, simulation constants |
 
@@ -5830,7 +5831,7 @@ against §5's bars and the three natural-experiment invariants of the post-rollb
 
 ### Agent evaluations
 
-`evals/` holds five deterministic suites — 51 case files:
+`evals/` holds five deterministic suites — 52 case files:
 
 | Suite | Cases | What it scores |
 | --- | --- | --- |
@@ -5865,9 +5866,10 @@ real backend against the ≥ 90 % target below, not against bit-for-bit expectat
 `evals/out/report.json` is a committed, generated artifact (per-case checks with expected vs observed
 values); it must be regenerated in the same change that adds or edits a case.
 
-> **Pending (v3):** the committed report at `main` records 49 cases while 51 case files exist — regenerate
-> it; and the model-driven suites have never been scored on `--backend vertex` (a GCP-day deliverable, with
-> the report attached to the submission evidence).
+> **Pending (v3):** the model-driven suites have never been scored on `--backend vertex` (a GCP-day
+> deliverable, with the report attached to the submission evidence). The committed report itself is no
+> longer behind: it was regenerated at 52/52 in the change that added the 52nd case, as the rule above
+> requires.
 
 ### Traceability and cost tests
 
@@ -6050,7 +6052,7 @@ margvia/
 │   └── observability/             # OTel setup, business spans, W3C propagation, JSON logs
 ├── scenarios/                     # seed_store/ (generator + committed deterministic data)
 │                                  #   + 8 scenario directories (raw events only)
-├── evals/                         # 5 suites / 51 cases + runner.py + README.md + out/report.json (committed)
+├── evals/                         # 5 suites / 52 cases + runner.py + README.md + out/report.json (committed)
 ├── tests/                         # cross-service: e2e/, integration/, registry-sync and drift guards,
 │                                  #   seed/scenario/check-script/evals-runner guards
 ├── gauntlet/                      # the live-store certification runner + report/ and evidence/ bundles (§35.10)
@@ -6167,7 +6169,7 @@ inbound half, `shopify-tools.md` for the outbound half, `telegram-channel.md`, t
    and Google Cloud proof.
 3. **Documentation corrections**: README and companion docs still carry pre-v3 counts (twelve tools, four
    suites, 38 cases). The values they must carry are the ones this document now states: 14 tools, 13 of them
-   merchant-grantable (§17.1); 5 suites, 51 cases (§27). They are corrected alongside this document's adoption,
+   merchant-grantable (§17.1); 5 suites, 52 cases (§27). They are corrected alongside this document's adoption,
    and `docs/prd-index.md` is regenerated for v3.
 4. **The committed architecture diagram image** (§29 pending).
 5. **`LICENSE`** (§29 pending) and the repository made public, or judge access granted.
@@ -6867,7 +6869,7 @@ Evidence on `main`: unit and integration tests in `services/agent_runtime/tests`
 `test_intervention_endpoints`, `test_directed_intervention_run`, `test_decision_notices`, `test_telegram_channel`)
 and `services/commerce_api/tests` (`test_interventions`, `test_goal_amendments`); the `incident_directives` eval
 suite — 9 deterministic cases (`id-001` … `id-009`) scoring compiled intent and typed fields with strict keys and
-`forbidden_fields`, never prose — inside the 51-case battery (§27); and the registry-sync tests that hold the web
+`forbidden_fields`, never prose — inside the 52-case battery (§27); and the registry-sync tests that hold the web
 unions, the notice subjects and the Telegram env-map rule in lockstep with the domain enums.
 
 ---
@@ -7115,9 +7117,10 @@ Real-store mode is a flag, not a fork, and it respects the hexagonal rule (§19)
 8. Any refusal the store expresses — `userErrors`, a missing `shopify_links` row, or a transport, scope or
    GraphQL-level failure translated at `operations.execute` — fails the call `EXTERNAL_STORE_REJECTED`, and the
    local commit never runs. Nothing is mutated anywhere, with one case the code cannot distinguish and §35.13
-   states: a response lost after Shopify applied the mutation. A local version conflict after a successful store
-   write reverses that write **where the tool named an inverse for it**; §35.13 enumerates the six paths that
-   name none, and what each leaves standing.
+   states: a response lost after Shopify applied the mutation. Any failure of the local commit after a successful
+   store write — a version conflict, or anything else — reverses that write **where the tool named an inverse for
+   it**, and the original failure is what propagates; §35.13 enumerates the five paths that name none, and what
+   each leaves standing.
 9. A rollback reverses the store before it restores the local documents, and what it writes there is the
    projection of the restored document — computed at rollback time, per document family, never frozen on the
    ledger — naming only methods from the closed `INVERTIBLE_IN_STORE` set; a version conflict after the store was
@@ -7325,24 +7328,31 @@ disagree until the next write or catalog sync reconciles them. For the two `crea
 nothing existing, that gap once could also leave a duplicate behind; the client no longer re-sends a request that
 may have reached the store, and lookup-before-create makes the next execution reuse the discount (§35.16).
 
-The window between the external write and the local commit is small but real. When another actor bumps the
-document's version inside it, the store has already changed, so `commit` replays the inverse the tool named before
-letting `VERSION_CONFLICT` propagate; a failure of that reversal is logged rather than raised, because the
-conflict is the error worth reporting. Each tool names the reversal that fits it — the price tools rewrite the
+The window between the external write and the local commit is small but real. When the local commit fails inside
+it — another actor bumped the document's version, or anything else the write raised — the store has already
+changed, so `commit` catches the failure, replays the inverse the tool named, and re-raises the original error
+(`VERSION_CONFLICT` for the version race); a failure of that reversal is logged rather than raised, because the
+original error is the one worth reporting. Each tool names the reversal that fits it — the price tools rewrite the
 previous price pair, `update_product_status` puts the product back to the status it had, `pause_campaign`
 re-activates the campaign rather than leaving a merchant's campaign stopped for a decision that never committed,
 `create_campaign` deletes the activity it just created rather than leaving it spending behind a campaign Margvia
-does not have, `replace_bundle_product` moves the discount back to the previous members at the previous depth.
+does not have, `replace_bundle_product` moves the discount back to the previous members at the previous depth,
+and `update_free_shipping_threshold` points the discount back at the previous subtotal — or, on a store that
+carried no threshold, switches off the discount the receipt in hand names (`set_discount_active(active=False)`),
+the same reversal §35.14 makes for a threshold restored to `None`, so no discount is left live on the storefront.
+The id it switches off is whichever discount the title lookup returned: normally the one this call created, but
+one an earlier call updated when the store already held a `Margvia free shipping` discount Margvia recorded no
+threshold for; deactivating it is right either way, since the document the conflict leaves standing carries no
+threshold.
 
-Six paths name no reversal, and what each leaves standing is stated rather than implied. `request_restock` names
+Five paths name no reversal, and what each leaves standing is stated rather than implied. `request_restock` names
 none on this path: the transfer it opened stands, and nothing in Margvia withdraws it — a conflicted action is
 `FAILED`, never rolled back, so the reversal in §35.14 that deletes a transfer never runs for it; the merchant
-closes the transfer in the admin. Five more name none only in the
-case where there is no previous value to return to, and in exactly that case the change this call just made
-survives the conflict: `update_free_shipping_threshold` on a store that carried no threshold leaves the discount
-it just created live on the storefront; `set_featured_product` with no previous hero leaves the new lead in the
-frontpage collection; `create_bundle`, `pause_bundle` and `replace_bundle_product` name none when no discount id
-was involved, which is also the case in which no store write happened at all (§35.8).
+closes the transfer in the admin. Four more name none only in the case where there is no previous value to
+return to, and in exactly that case the change this call just made survives the conflict: `set_featured_product`
+with no previous hero leaves the new lead in the frontpage collection; `create_bundle`, `pause_bundle` and
+`replace_bundle_product` name none when no discount id was involved, which is also the case in which no store
+write happened at all (§35.8).
 
 One further consequence of this path is not visible in the ledger. The conflict propagates out of the tool before
 its `ApplyOutput` is built, so the receipt `write_through` returned is discarded: the row records
@@ -7368,7 +7378,13 @@ ledger row's external ids (`constraint_evaluation.shopify.external_ids`) and the
 `margvia_tools.shopify.reversal.project_store_state`, executes the projected store calls, and only then commits
 the restore under the versions it read. The receipts land on the rollback action's `after_state["shopify"]` as
 `{"reversed": [...], "skipped": [...]}`; a store refusal fails the rollback `EXTERNAL_STORE_REJECTED` with
-nothing restored locally.
+nothing restored locally. A rollback of an action that reached the store, run while no store connection is
+attached — the flag switched off since the action, or no writer attached to the gateway — restores Margvia's
+documents and records under `skipped` that the action reached the connected store but this rollback has no store
+connection, so the store keeps the change: the ledger states the divergence rather than claiming a reversal that
+did not happen. That receipt (`{"reversed": [], "skipped": [...]}`) is written only when the original row's
+receipt actually applied something (`constraint_evaluation.shopify.applied`); a flag-off action rolled back
+flag-off still carries no `shopify` key.
 
 Projection is defined **per document family**, not per tool, because several tools touch the same document and
 the store must mirror *the document*, not the tool that last changed it. `STORE_REVERSALS` maps each of the
@@ -7402,11 +7418,14 @@ actor touched the same document between the store reversal and the restore — t
 reverted while Margvia's document keeps the change. The executor re-reads the documents, projects the store from
 them **as they stand**, executes those calls, and re-raises the conflict: the rollback is recorded
 `FAILED / VERSION_CONFLICT` with `constraint_evaluation.shopify = {"reversed": [...], "reprojected": [...]}`, so
-the store and the document agree again and the row says exactly what happened twice. Two cases record a
+the store and the document agree again and the row says exactly what happened twice. Three cases record a
 divergence instead, stated rather than hidden: `request_restock`, whose reversal deleted a transfer that cannot
-be recreated under its original identity (`reprojected: {"skipped": ...}`), and a re-projection that itself
-fails, logged rather than raised because the conflict is the error worth reporting
-(`reprojected: {"error": "<ExceptionType>: ..."}`). In both, the reconciliation is the rollback's redelivery: a
+be recreated under its original identity (`reprojected: {"skipped": ...}`); a row written before the projection
+existed, whose tool has no `STORE_REVERSALS` entry — its frozen inverses were replayed and there is no
+projection to run the other way (the same `{"skipped": ...}` shape; no tool in the catalog reaches it today,
+since every reversible tool has an entry); and a re-projection that itself fails, logged rather than raised
+because the conflict is the error worth reporting (`reprojected: {"error": "<ExceptionType>: ..."}`). In each,
+the reconciliation is the rollback's redelivery: a
 `FAILED` row does not block the verifier's or the merchant's next request, and every projected write is an
 absolute set the redelivery simply makes again — except the transfer delete, which the store refuses a second
 time. There the redelivery reads the withdrawal off the failed row's receipt, skips the delete, says so on its
@@ -7447,8 +7466,8 @@ modes. `import-shopify-orders` reads the connected store and is therefore real-s
 
 | Route | What it does |
 | --- | --- |
-| `POST /internal/history/import-shopify-orders?days=N` | reads the store's own paid orders from the Admin API, cursor-paginated, and ingests them through the ordinary event pipeline (§12). A line item with no resolvable SKU skips the whole order rather than importing it partially; unpaid orders are skipped. `409` when real-store mode is off, `503` when no Admin client is attached |
-| `POST /internal/history/import` | ingests **stated** history — orders, sessions and checkouts supplied in the body — for the facts Shopify exposes no API for |
+| `POST /internal/history/import-shopify-orders?days=N` | reads the store's own paid orders from the Admin API, cursor-paginated, and records them the way the seed loader records history: the order, its `order.created` event and the causal envelope go to the immutable log, inventory is not moved and nothing is published on the bus — the detectors read the collections, so sixty days of orders cannot open incidents mid-import. A line item with no resolvable SKU skips the whole order rather than importing it partially (`skipped_unlinked`); unpaid orders are skipped; a node without an id, a `createdAt` or a positive quantity is counted `skipped_malformed`; an order the log already holds — a retry, a wider window — is counted `already_imported`, not imported; a page with an invalid or repeated cursor fails the import and the pages already read stay. `409` when real-store mode is off, `503` when no Admin client is attached |
+| `POST /internal/history/import` | records **stated** history — orders, sessions and checkouts supplied in the body — for the facts Shopify exposes no API for; written the same way, never published |
 
 Sessions are why the second route exists. Visit-level traffic lives in Shopify's analytics product, not the Admin
 API, so the conversion baseline cannot be seeded the way orders can: real-store mode fills it from
@@ -7482,11 +7501,14 @@ Three layers, because none of them covers the others.
   pages the search until it is exhausted. An absolute inventory set states the quantity it expects to find
   (`changeFromQuantity`), so a replay against a shelf that has moved is rejected rather than applied.
 
-**The transport retry re-sends only what never left the client.** A lost reply is indistinguishable at the
+**The transport retry re-sends only what cannot apply twice.** A lost reply is indistinguishable at the
 transport from a request that never arrived, and Shopify may already have applied the mutation. The Admin client
-therefore re-POSTs a document only on a connection error or connection timeout — the two failures in which the
-request provably never reached Shopify — and fails any other transport error at once, saying it was not retried
-because the request may have reached the store; the bounded 429 / 5xx retry is unchanged.
+therefore re-POSTs a **mutation** only on a connection error, a connection timeout or a pool timeout — the
+failures in which the request provably never left the client — and fails any other transport error on a
+mutation (a read timeout, a broken response, …) at once, saying it was not retried because the request may have
+reached the store. A **read** — a document that does not open with `mutation`: the catalog sync's variant pages,
+the discount lookups, the history import — is re-sent on any transport error, because a repeated query changes
+nothing in the store and a slow page must not abort a sync. The bounded 429 / 5xx retry is unchanged.
 
 With that, the three layers cover every mutation. The ledger key stops a redelivered plan step; the `@idempotent`
 directive covers the three inventory mutations; `remoteId` covers the campaign upsert; absolute sets cover
@@ -7664,13 +7686,14 @@ sections named now carry the correct values.
 | §11 | Monte-Carlo anchors 0.444 / 0.496 | 0.452 / 0.478 (500 draws, common random numbers); `inventory_risk` scenario anchor 0.988 | #51 |
 | §19, §23 | time scale undefined beyond "accelerated" | one knob, both playback and queues; settings default 1.0 = the scenario's declared pace; shipped `.env.example` 300 | #22, #35 |
 | §26 | timeouts unspecified | local bus delivery 300 s (mirrors Cloud Run / Pub/Sub ack deadline); local task queue 120 s; compile proxy 60 s read / 5 s connect | #5, #34, #40 |
-| §27, §29 | 4 eval suites, 38 cases | 5 suites, 51 cases (diagnosis 8, incident_directives 9, planning 12, policy_compliance 13, tool_trajectories 9) | #11, #29, #41, #47, #49 |
+| §27, §29 | 4 eval suites, 38 cases | 5 suites, 52 cases (diagnosis 8, incident_directives 9, planning 13, policy_compliance 13, tool_trajectories 9) | #11, #29, #41, #47, #49 |
 | §28 | 15 log event names | the names as actually emitted, per service (~10 more than v2 listed) | across the series |
 | §29, §30 | build-plan tree and sequence | the real tree with the directory ↔ import-name table; §30 re-issued as a status ledger | — |
 
 Two housekeeping facts the mining surfaced, recorded so they are not lost: `evals/out/report.json` at
 `56f426f` reports 49 cases while 51 case files are committed (the report was overwritten by squash
-merges of branches cut before the last two suites grew — regenerating it is part of the eval gate); and
+merges of branches cut before the last two suites grew — regenerating it is part of the eval gate, and the
+report has since been regenerated at 52/52 in the same change that added the 52nd case); and
 the demand-elasticity default, which the mining found inconsistent between the simulator (−1.5) and the
 Shopify catalog sync (−1.2), is now one number on both sides, with the sync preserving a tuned value
 rather than re-defaulting it (§35.6).
@@ -7758,7 +7781,7 @@ in the same change.
 | Reset control parity: the run page's `Reset scenario data` control carries the same destructive warning and two-step confirmation as the other reset entry points | §23 | A confirmation step on one control |
 | Final goal report persists in `extended`: today it renders only while the run is exactly `completed` | §23 | A run-status condition widened in the Lab run view |
 | Scenario duration label derives from the effective time scale and backend: today a fixed "About one minute" | §23 | Computing the label from the run's effective `time_scale` and the configured backend |
-| Evals report regeneration and Vertex scoring: the committed report records 49 cases while 51 exist; the model-driven suites have never been scored on `--backend vertex` | §27 | Regenerating `evals/out/report.json`; running the suites on Vertex on the GCP day with the report attached to the submission evidence |
+| Vertex scoring of the evals: the committed report is current (regenerated at 52/52 with the 52nd case), but the model-driven suites have never been scored on `--backend vertex` | §27 | Running the suites on Vertex on the GCP day with the report attached to the submission evidence |
 | Commerce API structured events: the service emits no dotted structured events for the operations it owns (at least `goal.activated`, scenario run start/completion, manual rollback) | §28 | Adding the emission calls with the standard dimensions |
 | Structured-log dimensions: `trace_id`/`span_id` and the model dimensions are declared but not bound at every emission site | §28 | Binding them in the log formatter and at the model-call recording site |
 | `LICENSE` committed before the repository is made public | §29, §32 | Choosing and committing a license file |

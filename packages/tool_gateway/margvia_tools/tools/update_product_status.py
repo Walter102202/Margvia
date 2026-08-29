@@ -40,6 +40,14 @@ addresses the SKU through a link of any state (``ShopifyWriter.link``,
 the link the sync drafted, and drafting it again when that publish is rolled
 back, when no sync has run in between and the link is still inactive. What
 blocks it is a SKU with no link at all.
+
+One precondition exists only in real-store mode: ``SINGLE_VARIANT_PRODUCT``.
+``Product.status`` is one field for every variant of a product, and Shopify
+has no per-variant availability, so a SKU that is one variant of a
+multi-variant product cannot be drafted or published alone — the write would
+move its siblings with it, which is not what the agent decided. The tool asks
+the writer for the SKU's siblings (``ShopifyWriter.sibling_skus``, links of
+any state) and refuses, naming them, before the store is touched.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -51,6 +59,7 @@ from .common import (
     EventDraft,
     commit,
     get_product_by_sku,
+    read_back,
     require,
     resolve_expected_version,
     write_through,
@@ -85,6 +94,18 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
     expected = resolve_expected_version(product, inp.expected_resource_version)
     data = {**strip_meta(product), "active": params.active}
 
+    if inp.shopify is not None:
+        siblings = await inp.shopify.sibling_skus(params.sku)
+        require(
+            not siblings,
+            "SINGLE_VARIANT_PRODUCT",
+            f"{params.sku!r} is one variant of a Shopify product that also carries "
+            f"{siblings}; Shopify has no per-variant availability, so changing its status "
+            f"would {'put them on sale' if params.active else 'take them off sale'} too",
+            sku=params.sku,
+            sibling_skus=siblings,
+        )
+
     receipt = await write_through(
         inp, lambda writer: writer.set_product_active(params.sku, active=params.active)
     )
@@ -96,7 +117,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         expected,
         undo_external=lambda writer: writer.set_product_active(params.sku, active=was_active),
     )
-    after = await inp.store.get(PRODUCTS, product_id) or data
+    after = await read_back(inp, PRODUCTS, product_id, data, version)
 
     return ApplyOutput(
         before_state=product,

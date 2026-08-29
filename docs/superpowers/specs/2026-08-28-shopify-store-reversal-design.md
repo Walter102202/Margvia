@@ -182,8 +182,9 @@ re-raises the conflict. The ledger row is `FAILED / VERSION_CONFLICT` with
 `constraint_evaluation.shopify = {"reversed": [...], "reprojected": [...]}`, so the store and the
 document agree again and the row says exactly what happened twice. One exception:
 `request_restock`, whose reversal deleted a transfer that cannot be recreated under its original
-identity — there the row records the divergence (`reprojected: skipped`) and the next catalog sync
-or verifier read is the reconciliation, as PR #55 already documents for a lost reply.
+identity — there the row records the divergence (`reprojected: skipped`) and the lot's arrival or
+the verifier's read is the reconciliation — never the catalog sync, which copies `inbound` from the
+local document — as PR #55 already documents for a lost reply.
 
 `build_rollback_payload` drops the `store_inverses` parameter and the four tools stop passing it.
 `_reverse_in_store` keeps accepting the field so rows already on the development store's ledger

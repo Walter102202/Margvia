@@ -442,6 +442,28 @@ def conflict_next_patch(store: InMemoryDocumentStore, collection: str) -> None:
     store.patch = patch  # type: ignore[method-assign]
 
 
+def fail_next_put(store: InMemoryDocumentStore, collection: str, error: Exception) -> None:
+    """Make the store's next ``put`` of ``collection`` raise ``error``, once.
+
+    Not a version race: the document store itself refusing the write — on
+    GCP, whatever the Firestore adapter raises when a put does not land —
+    inside the window after the store was written and before the local
+    commit. Only ``collection`` is armed, so the executor's own ledger and
+    event writes afterwards still land.
+    """
+    original_put = store.put
+    armed = True
+
+    async def put(coll, doc_id, data, *, expected_version=None):
+        nonlocal armed
+        if armed and coll == collection:
+            armed = False
+            raise error
+        return await original_put(coll, doc_id, data, expected_version=expected_version)
+
+    store.put = put  # type: ignore[method-assign]
+
+
 def make_request(tool: str, parameters: dict, **overrides: Any) -> ToolCallRequest:
     """Build a fully-populated ToolCallRequest with fresh ids."""
     fields: dict[str, Any] = {
@@ -461,3 +483,23 @@ def make_request(tool: str, parameters: dict, **overrides: Any) -> ToolCallReque
     }
     fields.update(overrides)
     return ToolCallRequest(**fields)
+
+
+def fail_next_get(store: InMemoryDocumentStore, collection: str, error: Exception) -> None:
+    """Make the store's next ``get`` of ``collection`` raise ``error``, once.
+
+    The read-back a tool makes right after its commit landed: a transient
+    failure there must never fail a call whose change is already applied in
+    the store and in the document. Only ``collection`` is armed.
+    """
+    original_get = store.get
+    armed = True
+
+    async def get(coll, doc_id):
+        nonlocal armed
+        if armed and coll == collection:
+            armed = False
+            raise error
+        return await original_get(coll, doc_id)
+
+    store.get = get  # type: ignore[method-assign]

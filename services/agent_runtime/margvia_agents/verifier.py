@@ -69,8 +69,10 @@ from margvia_sim import SimulationConfig, build_state
 from .agents import verifier_summary
 from .context import (
     INCIDENTS,
+    PRODUCTS,
     SNAPSHOTS,
     MissingContextError,
+    merge_product_economics,
     parse_model,
     strip_meta,
 )
@@ -173,6 +175,14 @@ def read_metric(
 
     Returns ``None`` when the metric cannot be observed (undefined rate, no
     matching entity) — the verification outcome is then ``INCONCLUSIVE``.
+
+    The inventory metrics read the same baseline the simulator builds
+    (:func:`margvia_sim.build_state`), so ``sim_config`` must carry the
+    products' ``active`` flags (:func:`merge_product_economics`): a SKU taken
+    off sale has no demand, and a SKU with no demand has no stockout risk —
+    the simulator's zero-demand rule, applied here too, because the Monte
+    Carlo reads a SKU below its safety buffer as a certain stockout whether
+    or not anyone can buy it.
     """
     if metric == "conversion_rate":
         return snapshot.conversion.conversion_rate
@@ -219,6 +229,12 @@ def read_metric(
                 continue
             demand = state.inventory_demand_per_day(sku)
             if metric == "stockout_probability":
+                if demand <= 0:
+                    # Nothing is forecast to be bought, so nothing can fail
+                    # to be served: an explicit 0.0, never the Monte Carlo's
+                    # day-zero buffer breach (mirrors simulate._max_stockout).
+                    values.append(0.0)
+                    continue
                 values.append(
                     stockout_probability(
                         [demand] * max(1, horizon_days),
@@ -373,6 +389,12 @@ class VerificationEngine:
             )
         except Exception:
             sim_config = SimulationConfig()
+        # The read sees the catalog as it is NOW — including which products
+        # are on sale — through the same seam LoadContext used for the
+        # baseline; a product the plan took off sale must not be forecast as
+        # still selling when its own verification comes due.
+        product_docs = await self._store.query(PRODUCTS, [("store_id", "==", store_id)])
+        sim_config = merge_product_economics(sim_config, product_docs)
 
         bind_log_context(
             store_id=store_id,

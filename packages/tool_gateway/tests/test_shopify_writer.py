@@ -168,6 +168,35 @@ async def test_reorder_featured_on_a_store_without_a_frontpage_collection_report
     assert api.calls == []
 
 
+async def test_reorder_featured_resolves_every_link_before_it_mutates_anything():
+    """A missing link must fail before the collection's sort order is switched.
+
+    The sort switch to MANUAL is a one-way change to the merchant's own
+    arrangement; made ahead of a link that then turns out to be missing, the
+    executor reports nothing mutated while the store has already moved.
+    """
+    api = RecordingShopify()
+    api.collection = ("gid://shopify/Collection/1", "BEST_SELLING")  # a switch is due
+    writer = await make_writer(api)
+    with pytest.raises(ShopifyIdentityError, match="SKU-NOPE"):
+        await writer.reorder_featured(["SKU-SHAMPOO", "SKU-NOPE"])
+    assert api.calls == []
+
+
+async def test_reorder_featured_with_no_products_touches_nothing():
+    """An empty order is no order. A rollback restoring a storefront that led
+    with nothing must not switch the merchant's collection to MANUAL, nor
+    record a membership write it never issued."""
+    api = RecordingShopify()
+    api.collection = ("gid://shopify/Collection/1", "BEST_SELLING")  # a switch would be due
+    writer = await make_writer(api)
+    receipt = await writer.reorder_featured([])
+    assert receipt.applied is False
+    assert receipt.operations == []
+    assert receipt.detail == {"reason": "empty order"}
+    assert api.calls == []
+
+
 async def test_the_fake_refuses_exactly_one_mutation_when_asked():
     api = RecordingShopify()
     api.refuse_next_mutation = True  # a missing scope, once
@@ -236,3 +265,66 @@ async def test_publishing_prefers_the_active_link_when_the_store_holds_both():
     writer = ShopifyWriter(api, store, STORE_ID)
     await writer.set_product_active("SKU-SHAMPOO", active=True)
     assert api.only_call("set_product_status")["product"]["id"] == "gid://shopify/Product/1"
+
+
+# --- sibling variants -------------------------------------------------------------------------
+
+
+async def make_writer_with_sibling(
+    api: RecordingShopify, sku: str, sibling: str, *, active: bool = True, gone: bool = False
+) -> ShopifyWriter:
+    """The catalog after a sync found ``sibling`` to be another variant of ``sku``'s product.
+
+    ``gone`` is the link the sync leaves behind when Shopify no longer has the
+    variant: inactive and tombstoned (``variant_gone``).
+    """
+    store = InMemoryDocumentStore()
+    docs = shopify_link_documents()
+    for link_sku, doc in docs.items():
+        await store.put("shopify_links", link_sku, doc)
+    await store.put(
+        "shopify_links",
+        sibling,
+        {
+            **docs[sku],
+            "sku": sibling,
+            "variant_gid": "gid://shopify/ProductVariant/99",
+            "inventory_item_gid": "gid://shopify/InventoryItem/99",
+            "active": False if gone else active,
+            **({"variant_gone": True} if gone else {}),
+        },
+    )
+    return ShopifyWriter(api, store, STORE_ID)
+
+
+async def test_a_variant_shopify_deleted_is_no_sibling_and_no_identity():
+    """The sync keeps a deleted variant's link (tombstoned) so its SKU's history
+    stays addressable; it is not a variant a status write would move, and it
+    is no identity to write through — a product that became single-variant
+    can be paused again, and its gone sibling cannot be written."""
+    api = RecordingShopify()
+    writer = await make_writer_with_sibling(api, "SKU-SHAMPOO", "SKU-SHAMPOO-XL", gone=True)
+    assert await writer.sibling_skus("SKU-SHAMPOO") == []
+    assert await writer.sibling_skus("SKU-SHAMPOO-XL") == []
+    with pytest.raises(ShopifyIdentityError, match="no active Shopify link"):
+        await writer.set_product_active("SKU-SHAMPOO-XL", active=True)
+    assert api.calls == []
+
+
+async def test_sibling_skus_names_every_other_variant_of_the_product_whatever_its_state():
+    """A drafted sibling is still a variant a status write would move."""
+    api = RecordingShopify()
+    writer = await make_writer_with_sibling(api, "SKU-SHAMPOO", "SKU-SHAMPOO-XL", active=False)
+    assert await writer.sibling_skus("SKU-SHAMPOO") == ["SKU-SHAMPOO-XL"]
+    assert await writer.sibling_skus("SKU-SHAMPOO-XL") == ["SKU-SHAMPOO"]
+    assert await writer.sibling_skus("SKU-COND") == []
+    assert api.calls == []
+    assert api.reads == []
+
+
+async def test_sibling_skus_is_empty_for_a_sku_with_no_link():
+    """No link is no answer here; the status write itself then fails on identity."""
+    writer = await make_writer(RecordingShopify())
+    assert await writer.sibling_skus("SKU-NOPE") == []
+    with pytest.raises(ShopifyIdentityError, match="no active Shopify link"):
+        await writer.set_product_active("SKU-NOPE", active=False)

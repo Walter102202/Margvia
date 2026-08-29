@@ -31,7 +31,10 @@ from the **import** name (underscores) for every member:
 `packages/tool_gateway/margvia_tools/catalog.py` (`TOOL_CATALOG`); the PRD section 17
 dozen plus `request_restock` (the one tool that resolves a supply constraint instead
 of dampening demand around it) and `update_product_status` (the one that concedes it —
-stop selling what the store cannot ship). All are reversible except `rollback_action`,
+stop selling what the store cannot ship — and a product off sale forecasts zero demand in
+every later run: its pre-pause velocity is held as paused demand that only a plan putting it
+back on sale releases, `margvia_sim.effects.build_state`; the verifier reads it the same way).
+All are reversible except `rollback_action`,
 which is system-initiated (never merchant-granted, hence absent from
 `COMPILER_ALLOWED_ACTIONS`):
 
@@ -353,3 +356,13 @@ ADK session per run, `include_contents="none"`); the ledger is the memory.
 
 `fake` and `vertex` never import `litellm`; local mode never imports `google.cloud`
 (both are lazily imported and test-enforced).
+
+Every stage's output is bounded (`generate_content_config.max_output_tokens`):
+`MARGVIA_MODEL_MAX_OUTPUT_TOKENS` (default 8192) for every stage and
+`MARGVIA_MODEL_PLANNER_MAX_OUTPUT_TOKENS` (default 16384) for the ActionPlanner, which
+reasons over 2-4 candidate plans first. A thinking model draws its reasoning tokens from
+this same budget before the JSON is emitted — Gemini counts thoughts against the bound too
+— so raise them, never lower them, when a stage ends `FAILED_SCHEMA` with an output cut
+mid-object (`margvia_agents.graph.output_token_limit`). The planner's bound is meant to stay
+at least the general one — raising `MARGVIA_MODEL_MAX_OUTPUT_TOKENS` above the planner's
+makes the stage with the most to say the smaller one — and nothing enforces it.

@@ -226,7 +226,15 @@ def _project_storefront(
     if "featured_ids" in fields:
         featured = front.get("featured_ids") or []
         skus = [str(catalog[pid]["sku"]) for pid in featured if pid in catalog]
-        calls.append(StoreCall("reorder_featured", {"skus": skus}))
+        if skus:
+            calls.append(StoreCall("reorder_featured", {"skus": skus}))
+        else:
+            # Nothing to lead with: an empty order would only switch the
+            # merchant's collection to MANUAL, a change the restore never needed.
+            skipped.append(
+                "the restored storefront leads with nothing the catalog carries; "
+                "the collection keeps its order"
+            )
     if "featured_product_id" in fields:
         # A storefront that named no hero has no lead to restore; the
         # collection membership the action added is not undone.

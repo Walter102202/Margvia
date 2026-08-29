@@ -31,6 +31,7 @@ from .common import (
     ApplyOutput,
     EventDraft,
     commit,
+    read_back,
     require,
     resolve_expected_version,
     write_through,
@@ -80,7 +81,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             else lambda writer: writer.set_discount_active(discount_gid, active=True)
         ),
     )
-    after = await inp.store.get(BUNDLES, params.bundle_id) or data
+    after = await read_back(inp, BUNDLES, params.bundle_id, data, version)
 
     return ApplyOutput(
         before_state=bundle,

@@ -48,6 +48,7 @@ from .common import (
     EventDraft,
     available_stock,
     commit,
+    read_back,
     require,
     require_active_product_by_sku,
     write_through,
@@ -148,7 +149,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             else lambda writer: writer.set_discount_active(discount_gid, active=False)
         ),
     )
-    after = await inp.store.get(BUNDLES, bundle_id) or doc
+    after = await read_back(inp, BUNDLES, bundle_id, doc, version)
 
     return ApplyOutput(
         before_state={},

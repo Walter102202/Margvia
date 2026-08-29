@@ -123,6 +123,14 @@ class SkuEconomics(_SimModel):
         lt=0,
         description="Price elasticity of demand; falls back to SimulationConfig.default_elasticity.",
     )
+    active: bool = Field(
+        default=True,
+        description=(
+            "Whether the product is on sale (``products.active``). A product off "
+            "sale sells nothing: build_state parks its velocity-derived demand as "
+            "paused demand instead of forecasting it."
+        ),
+    )
 
 
 class BundleEconomics(_SimModel):
@@ -317,9 +325,16 @@ class SkuState:
     #: horizon start: snapshot inbound lots plus any request_restock step.
     #: Credited on arrival day by the Monte-Carlo stockout probability.
     inbound_arrivals: list[tuple[int, int]] = field(default_factory=list)
-    #: Standalone demand parked by an ``update_product_status`` step that took
-    #: the SKU off sale, so a later step in the same plan that puts it back on
-    #: sale restores what it removed. ``None`` means the SKU is on sale.
+    #: Whether the SKU is on sale at this point of the simulation: the
+    #: product's ``active`` flag in the baseline, then whatever the last
+    #: ``update_product_status`` step set. Kept alongside ``demand_per_day``
+    #: because zero demand alone cannot tell "off sale" from "nobody buys it".
+    active: bool = True
+    #: Standalone demand held back while the SKU is off sale — parked either
+    #: by :func:`build_state` for a product already paused before the plan,
+    #: or by an ``update_product_status`` step in the plan — so a step that
+    #: puts it back on sale releases what the listing was holding. ``None``
+    #: means the SKU is on sale.
     paused_demand_per_day: float | None = None
 
     def units_arriving_within(self, horizon_days: int) -> int:
@@ -428,6 +443,16 @@ def build_state(
     - SKU set = union of snapshot velocity/stock keys and config economics keys.
     - Baseline demand = ``adjusted_daily_forecast`` when the worker set it, else the
       PRD section 11 blend ``forecast_daily_demand(recent, same_weekday)``.
+    - A product off sale (``SkuEconomics.active`` False) sells nothing: its
+      baseline demand is 0 and the velocity-derived figure is held as
+      ``paused_demand_per_day``. That figure is what the SKU sold BEFORE the
+      pause — the velocity window keeps up to seven days of it — so a plan
+      that puts the product back on sale releases it, and as the window
+      empties the evidence fades on its own. Honest both ways: there is no
+      demand for a product nobody can buy, and no evidence of demand for one
+      nobody could buy for a week. Without this rule every run after an
+      executed pause priced the residual velocity as a live stockout risk,
+      and the pause that removed the risk could never verify.
     - Baseline daily orders = ``projected_weekly_revenue / 7 / average_order_value``.
     - Existing bundles come from config (the snapshot does not carry them); the
       snapshot's velocities are assumed to already reflect their cannibalization.
@@ -473,6 +498,10 @@ def build_state(
                 if economics.elasticity is not None
                 else config.default_elasticity
             )
+            if not economics.active:
+                sku_state.active = False
+                sku_state.paused_demand_per_day = sku_state.demand_per_day
+                sku_state.demand_per_day = 0.0
         else:
             sku_state.elasticity = config.default_elasticity
         stock = snapshot.stock.get(sku)
@@ -998,6 +1027,13 @@ def _apply_create_campaign(
     if bundle is not None and bundle.active:
         bundle.units_per_day += orders_per_day
         state.campaign_revenue_per_day -= orders_per_day * bundle.bundle_price * offer_pct
+    elif sku_state is not None and not sku_state.active:
+        # A campaign adds absolute demand to its target; a product nobody can
+        # buy gets none of it (the gateway refuses the call anyway). Its own
+        # branch, not a condition on the one below: falling through would
+        # credit the fallback AOV to a product that is off sale.
+        _note(state, tool, f"{sku_state.sku} is off sale; a campaign cannot sell it; no effect")
+        return
     elif sku_state is not None and sku_state.effective_price is not None:
         sku_state.demand_per_day += orders_per_day
         state.campaign_revenue_per_day -= orders_per_day * sku_state.effective_price * offer_pct
@@ -1142,8 +1178,11 @@ def _apply_update_product_status(
         return
     if not active:
         if sku_state.paused_demand_per_day is not None:
-            _note(state, tool, f"{sku_state.sku} is already off sale in this plan; no effect")
+            # Off sale already — in the baseline (products.active) or by an
+            # earlier step of this plan; either way there is nothing to stop.
+            _note(state, tool, f"{sku_state.sku} is already off sale; no effect")
             return
+        sku_state.active = False
         sku_state.paused_demand_per_day = sku_state.demand_per_day
         sku_state.demand_per_day = 0.0
         return
@@ -1157,6 +1196,10 @@ def _apply_update_product_status(
             "demand already assumes it is on sale, so putting it back adds nothing",
         )
         return
+    # Back on sale: release what the pause was holding — the demand this plan
+    # removed, or (for a product paused before the plan) what its velocity
+    # still evidences from before the pause.
+    sku_state.active = True
     sku_state.demand_per_day = sku_state.paused_demand_per_day
     sku_state.paused_demand_per_day = None
 

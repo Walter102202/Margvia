@@ -318,7 +318,13 @@ class ShopifyCatalogSync:
 
         for link in existing_links:
             tail = _gid_tail(str(link.get("variant_gid") or ""))
-            if tail in desired_tails or not link.get("active", True):
+            # A variant the store no longer lists is deactivated once and
+            # tombstoned (``variant_gone``): the link stays so the SKU's
+            # history remains addressable, but it is neither an identity the
+            # writer addresses nor a sibling a status write would move — an
+            # inactive link without the tombstone is a drafted variant that
+            # still exists. Already-tombstoned links are not deactivated again.
+            if tail in desired_tails or link.get("variant_gone"):
                 continue
             product_id = str(link.get("product_id") or "")
             sku = str(link.get("sku") or "")
@@ -344,7 +350,7 @@ class ShopifyCatalogSync:
                 await self._store.patch(
                     SHOPIFY_LINKS,
                     link_id,
-                    {"active": False},
+                    {"active": False, "variant_gone": True},
                     expected_version=int(link_doc["_version"]),
                 )
             counts["deactivated"] += 1

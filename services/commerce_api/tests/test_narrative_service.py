@@ -1340,3 +1340,61 @@ def test_projection_says_when_the_action_breaks_the_margin_floor():
 def test_projection_has_nothing_to_check_without_a_goal():
     plan = {"simulation": {"stockout_probability": 0.99}}
     assert _service()._unmet_constraint_note(plan, None) is None
+
+
+# --- update_product_status reads as a sales decision, not a flag flip ---------------------------
+
+
+@pytest.mark.parametrize(
+    ("active", "selected_action", "what_changed"),
+    [
+        pytest.param(
+            False,
+            "Stop selling Herbal Shampoo until stock recovers.",
+            "Herbal Shampoo was taken off sale.",
+            id="off-sale",
+        ),
+        pytest.param(
+            True,
+            "Put Herbal Shampoo back on sale.",
+            "Herbal Shampoo went back on sale.",
+            id="back-on-sale",
+        ),
+    ],
+)
+async def test_product_status_story_names_the_product_and_the_direction(
+    platform, active, selected_action, what_changed
+):
+    """The merchant reads the product's name and what happened to it — never
+    ``active: false`` — for both directions of the switch."""
+    goal = await _seed_inventory_story(platform)
+    await platform.store.patch(
+        "plans",
+        "plan_price",
+        {
+            "steps": [
+                {
+                    "step": 1,
+                    "tool": "update_product_status",
+                    "parameters": {"sku": "SKU-1", "active": active},
+                }
+            ]
+        },
+    )
+    await platform.store.patch(
+        "actions",
+        "act_story",
+        {
+            "tool": "update_product_status",
+            "parameters": {"sku": "SKU-1", "active": active},
+            "before_state": {"sku": "SKU-1", "active": not active},
+            "after_state": {"sku": "SKU-1", "active": active},
+        },
+    )
+
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+
+    assert story is not None
+    assert story["decision"]["selected_action"] == selected_action
+    assert story["actions"][0]["what_changed"] == what_changed
+    assert "SKU-1" not in selected_action + what_changed

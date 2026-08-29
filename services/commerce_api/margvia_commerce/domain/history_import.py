@@ -19,6 +19,15 @@ imported the same way. Real-store mode fills it from checkout webhooks going
 forward, and the batch route exists for the one caller that legitimately needs
 to state history directly — the certification suite building a known-shaped
 past to test detectors against.
+
+The past is recorded, never announced. Both importers write through the same
+:class:`EventService` handlers as the live routes — same documents, same causal
+envelope in the immutable ``events`` log — but with ``publish=False``: nothing
+reaches the live bus. The detectors read the collections (velocities from
+``orders``, conversion from ``sessions`` and ``checkouts``), exactly as they do
+for the seed loader's direct writes, so a published back-dated ``order.created``
+would only wake the signal worker on history — detectors, incidents and agent
+runs firing mid-import, against a real store, with real tool calls.
 """
 
 from dataclasses import dataclass
@@ -27,7 +36,14 @@ from typing import Any
 
 from margvia_platform.ports import Platform
 
-from .event_service import CheckoutIn, EventService, OrderIn, OrderItemIn, SessionIn
+from .event_service import (
+    CheckoutIn,
+    EventIngestError,
+    EventService,
+    OrderIn,
+    OrderItemIn,
+    SessionIn,
+)
 
 #: One page of orders per request; Shopify's cost-based limiter makes larger
 #: pages slower overall, not faster.
@@ -60,16 +76,33 @@ query MargviaOrderHistory($query: String!, $first: Int!, $after: String) {
 
 @dataclass
 class ImportCounts:
+    """What the import did with every node it read.
+
+    Every order is either imported or counted under the reason it was not:
+    ``already_imported`` (the log already holds it — a retry or a wider window
+    replays it and the ingest deduplicates it, so ``orders`` states what this
+    run added, not what Shopify answered), ``skipped_unpaid`` (not ``PAID``),
+    ``skipped_unlinked`` (a line without a SKU, or a SKU the synced catalog
+    does not hold — a product archived since the sale) or
+    ``skipped_malformed`` (a node Margvia cannot read: no id, no
+    ``createdAt``, a quantity that is not a positive integer). A skip never
+    aborts the page.
+    """
+
     orders: int = 0
+    already_imported: int = 0
     skipped_unpaid: int = 0
     skipped_unlinked: int = 0
+    skipped_malformed: int = 0
     line_items: int = 0
 
     def as_dict(self) -> dict[str, int]:
         return {
             "orders": self.orders,
+            "already_imported": self.already_imported,
             "skipped_unpaid": self.skipped_unpaid,
             "skipped_unlinked": self.skipped_unlinked,
+            "skipped_malformed": self.skipped_malformed,
             "line_items": self.line_items,
         }
 
@@ -104,13 +137,60 @@ class ShopifyHistoryImport:
             info = page.get("pageInfo") or {}
             if not info.get("hasNextPage"):
                 break
-            cursor = info.get("endCursor")
+            # The catalog sync's guard: a page that claims more without a
+            # cursor to follow (or with the one just used) would be requested
+            # again until the process dies.
+            next_cursor = info.get("endCursor")
+            if not next_cursor or next_cursor == cursor:
+                raise ValueError("Shopify orders page has an invalid endCursor")
+            cursor = str(next_cursor)
         return counts.as_dict()
 
     async def _ingest_one(self, node: dict[str, Any], counts: ImportCounts) -> None:
         if str(node.get("displayFinancialStatus") or "").upper() != "PAID":
             counts.skipped_unpaid += 1
             return
+        try:
+            order = self._order_in(node)
+        except ValueError:  # pydantic's ValidationError included
+            counts.skipped_malformed += 1
+            return
+        if order is None:
+            counts.skipped_unlinked += 1
+            return
+        try:
+            result = await self._events.ingest_order(
+                order, adjust_inventory=False, publish=False
+            )
+        except EventIngestError:
+            # The only ingest refusal a well-formed created order can meet: a
+            # SKU the synced catalog does not hold (a product archived since
+            # the sale), which cannot be priced at cost. Unlinked, like a line
+            # without a SKU — not a 422 that aborts the whole import.
+            counts.skipped_unlinked += 1
+            return
+        if result.get("deduplicated"):
+            counts.already_imported += 1
+            return
+        counts.orders += 1
+        counts.line_items += len(order.items)
+
+    @staticmethod
+    def _order_in(node: dict[str, Any]) -> OrderIn | None:
+        """The order payload for a Shopify node; ``None`` when a line has no SKU.
+
+        Raises :class:`ValueError` (pydantic's ``ValidationError`` is one) for
+        a node Margvia cannot read — no id, no ``createdAt``, a quantity that
+        is not a positive integer.
+        """
+        numeric = str(node.get("id") or "").rsplit("/", 1)[-1]
+        if not numeric:
+            raise ValueError("Shopify order node has no id")
+        created_at = node.get("createdAt")
+        if not created_at:
+            # Without its instant the order would be stamped with the business
+            # clock and enter the baselines as a sale made today.
+            raise ValueError("Shopify order node has no createdAt")
         items: list[OrderItemIn] = []
         for line in (node.get("lineItems") or {}).get("nodes") or []:
             sku = str(line.get("sku") or (line.get("variant") or {}).get("sku") or "").strip()
@@ -118,8 +198,7 @@ class ShopifyHistoryImport:
                 # A line Margvia cannot attribute to a SKU would distort the
                 # order's margin, so the whole order is skipped rather than
                 # partially imported.
-                counts.skipped_unlinked += 1
-                return
+                return None
             quantity = int(line.get("quantity") or 0)
             unit_price = float(
                 ((line.get("originalUnitPriceSet") or {}).get("shopMoney") or {}).get("amount")
@@ -139,22 +218,15 @@ class ShopifyHistoryImport:
                 )
             )
         if not items:
-            counts.skipped_unlinked += 1
-            return
-        numeric = str(node.get("id") or "").rsplit("/", 1)[-1]
-        await self._events.ingest_order(
-            OrderIn(
-                event_id=f"evt_shop_history_{numeric}",
-                occurred_at=str(node.get("createdAt") or ""),
-                source="shopify_history",
-                order_id=f"ord_shop_{numeric}",
-                status="created",
-                items=items,
-            ),
-            adjust_inventory=False,
+            return None
+        return OrderIn(
+            event_id=f"evt_shop_history_{numeric}",
+            occurred_at=created_at,
+            source="shopify_history",
+            order_id=f"ord_shop_{numeric}",
+            status="created",
+            items=items,
         )
-        counts.orders += 1
-        counts.line_items += len(items)
 
 
 class HistoryBatchImport:
@@ -170,14 +242,20 @@ class HistoryBatchImport:
         sessions: list[SessionIn],
         checkouts: list[CheckoutIn],
     ) -> dict[str, int]:
-        counts = {"orders": 0, "sessions": 0, "checkouts": 0}
+        # A retry posts the same batch again; the ingest deduplicates every
+        # event the log already holds, and the counts state what was added.
+        counts = {"orders": 0, "sessions": 0, "checkouts": 0, "already_imported": 0}
+
+        def tally(kind: str, result: dict[str, Any]) -> None:
+            counts["already_imported" if result.get("deduplicated") else kind] += 1
+
         for order in orders:
-            await self._events.ingest_order(order, adjust_inventory=False)
-            counts["orders"] += 1
+            tally(
+                "orders",
+                await self._events.ingest_order(order, adjust_inventory=False, publish=False),
+            )
         for session in sessions:
-            await self._events.ingest_session(session)
-            counts["sessions"] += 1
+            tally("sessions", await self._events.ingest_session(session, publish=False))
         for checkout in checkouts:
-            await self._events.ingest_checkout(checkout)
-            counts["checkouts"] += 1
+            tally("checkouts", await self._events.ingest_checkout(checkout, publish=False))
         return counts

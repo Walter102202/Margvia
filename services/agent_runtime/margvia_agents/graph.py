@@ -47,11 +47,19 @@ REPAIR_HEADER = "MARGVIA_SCHEMA_REPAIR:"
 #: OpenRouter) against provider credit on every call, which exhausts a balance
 #: in a handful of runs. It must stay generous enough for a thinking model:
 #: reasoning tokens are drawn from this same budget before the answer is
-#: emitted, so a bound tight enough to save credit on a non-reasoning model
-#: truncates a reasoning one into FAILED_SCHEMA. 8192 is ~8x the largest
-#: observed stage output and still an eighth of the reserved window.
+#: emitted (Gemini counts thoughts against ``max_output_tokens`` too), so a
+#: bound tight enough to save credit on a non-reasoning model truncates a
+#: reasoning one into FAILED_SCHEMA. 8192 is ~8x the largest observed stage
+#: output and still an eighth of the reserved window. These are the defaults;
+#: the deployment sets them through ``Settings.model_max_output_tokens`` /
+#: ``model_planner_max_output_tokens`` (``MARGVIA_MODEL_*`` in the env), which
+#: the runner hands to :class:`StageInvoker`.
 DEFAULT_MAX_OUTPUT_TOKENS = 8192
-STAGE_MAX_OUTPUT_TOKENS = {"ActionPlanner": 16384}
+#: The ActionPlanner reasons over 2-4 candidate plans before its JSON, so it
+#: gets its own, larger bound. Named here rather than imported from the stage
+#: module to keep this module free of the agents package (which imports it).
+PLANNER_STAGE_NAME = "ActionPlanner"
+PLANNER_MAX_OUTPUT_TOKENS = 16384
 
 
 class StageError(Exception):
@@ -127,9 +135,11 @@ def extract_json_payload(text: str) -> dict[str, Any]:
 
     Tolerates fenced blocks and leading/trailing prose: reasoning models
     reached through LiteLLM (OpenRouter merges the reasoning stream into the
-    text) often emit thinking prose before the JSON object. The schema
-    validation downstream stays the only correctness gate — this only finds
-    the object.
+    text) often emit thinking prose before the JSON object. The answer is the
+    LAST top-level object in the text, because the reasoning comes first and
+    may itself quote a JSON fragment — a draft, a field it is weighing — which
+    the first-object rule would return in its place. The schema validation
+    downstream stays the only correctness gate — this only finds the object.
     """
     cleaned = text.strip()
     if cleaned.startswith("```"):
@@ -144,13 +154,15 @@ def extract_json_payload(text: str) -> dict[str, Any]:
         start = cleaned.find("{")
         while start != -1:
             try:
-                candidate, _end = decoder.raw_decode(cleaned, start)
+                candidate, end = decoder.raw_decode(cleaned, start)
             except json.JSONDecodeError:
-                candidate = None
+                candidate, end = None, start + 1
             if isinstance(candidate, dict):
+                # Keep scanning past this object: a later one is the answer.
                 parsed = candidate
-                break
-            start = cleaned.find("{", start + 1)
+                start = cleaned.find("{", end)
+            else:
+                start = cleaned.find("{", start + 1)
         if parsed is None:
             raise
     if not isinstance(parsed, dict):
@@ -158,9 +170,14 @@ def extract_json_payload(text: str) -> dict[str, Any]:
     return parsed
 
 
-def output_token_limit(stage_name: str) -> int:
+def output_token_limit(
+    stage_name: str,
+    *,
+    default: int = DEFAULT_MAX_OUTPUT_TOKENS,
+    planner: int = PLANNER_MAX_OUTPUT_TOKENS,
+) -> int:
     """Bound provider output while giving the reasoning-heavy planner room."""
-    return STAGE_MAX_OUTPUT_TOKENS.get(stage_name, DEFAULT_MAX_OUTPUT_TOKENS)
+    return planner if stage_name == PLANNER_STAGE_NAME else default
 
 
 class StageInvoker:
@@ -171,9 +188,18 @@ class StageInvoker:
     invocations share one ADK session (PRD 15.1).
     """
 
-    def __init__(self, model: BaseLlm | str, session_service: InMemorySessionService) -> None:
+    def __init__(
+        self,
+        model: BaseLlm | str,
+        session_service: InMemorySessionService,
+        *,
+        max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+        planner_max_output_tokens: int = PLANNER_MAX_OUTPUT_TOKENS,
+    ) -> None:
         self._model = model
         self._session_service = session_service
+        self._max_output_tokens = max_output_tokens
+        self._planner_max_output_tokens = planner_max_output_tokens
 
     async def ensure_session(self, session_id: str) -> str:
         """Create the shared ADK session for a workflow run (idempotent)."""
@@ -194,7 +220,11 @@ class StageInvoker:
             # window (e.g. 65536 tokens) against provider credit per call. The
             # planner gets a larger bound because reasoning tokens consume this
             # same budget before its 2-4 plan JSON is emitted.
-            max_output_tokens=output_token_limit(spec.name),
+            max_output_tokens=output_token_limit(
+                spec.name,
+                default=self._max_output_tokens,
+                planner=self._planner_max_output_tokens,
+            ),
         )
         agent = LlmAgent(
             name=spec.name,

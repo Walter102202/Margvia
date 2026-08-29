@@ -14,9 +14,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from margvia_platform.ports import Platform
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..deps import get_event_service, get_platform
+from ..deps import get_event_service, get_platform, get_scenario_engine
 from ..domain.event_service import CheckoutIn, EventService, OrderIn, SessionIn
 from ..domain.history_import import HistoryBatchImport, ShopifyHistoryImport
+from ..domain.scenario_engine import ScenarioEngine
 from ..security import require_internal
 
 router = APIRouter(
@@ -27,6 +28,7 @@ router = APIRouter(
 
 Events = Annotated[EventService, Depends(get_event_service)]
 PlatformDep = Annotated[Platform, Depends(get_platform)]
+Engine = Annotated[ScenarioEngine, Depends(get_scenario_engine)]
 
 
 class HistoryBatchIn(BaseModel):
@@ -38,22 +40,18 @@ class HistoryBatchIn(BaseModel):
 
 
 @router.post("/bootstrap-configuration")
-async def bootstrap_configuration(request: Request, platform: PlatformDep) -> dict[str, Any]:
+async def bootstrap_configuration(engine: Engine) -> dict[str, Any]:
     """Load the settings a store needs that Shopify does not hold.
 
     Storefront layout, customer segments, detector thresholds and simulation
     constants are Margvia's own configuration: no merchant sets them in
     Shopify, and a real-store deployment still needs them before the agent can
-    reason. Products, inventory and commerce history are deliberately NOT
-    loaded — those are the store's, and they arrive by catalog sync, webhook
-    and history import.
+    reason. Products, inventory, the demo campaigns and the commerce history
+    are deliberately NOT loaded — the first three are the store's (they arrive
+    by catalog sync and webhook; the demo campaigns advertise demo products no
+    real store lists) and the history arrives by import.
     """
-    from ..domain.scenario_engine import SeedLoader, default_scenarios_dir
-
-    loader = SeedLoader(default_scenarios_dir() / "seed_store" / "data")
-    counts = await loader.load(
-        platform, request.app.version, configuration_only=True
-    )
+    counts = await engine.load_seed(configuration_only=True)
     return {"status": "ok", "counts": counts}
 
 

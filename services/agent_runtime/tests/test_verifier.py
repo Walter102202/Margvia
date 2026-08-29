@@ -56,6 +56,7 @@ async def seed_verification(
     action_ids: list[str] | None = None,
     extension_count: int = 0,
     incident_id: str = VER_INCIDENT,
+    entity_ids: list[str] | None = None,
 ) -> None:
     await platform.store.put(
         "verifications",
@@ -85,9 +86,38 @@ async def seed_verification(
             "trace_id": None,
             "span_id": None,
             "schema_version": 1,
-            "entity_ids": ["p_shampoo"],
+            "entity_ids": entity_ids if entity_ids is not None else ["p_shampoo"],
             "action_ids": action_ids or [],
         },
+    )
+
+
+async def starve_soap(platform: Platform, *, velocity: float) -> None:
+    """SKU-SOAP below its safety buffer: 3 available against a 5-unit reserve.
+
+    With any positive demand the Monte Carlo reports a certain stockout for it
+    (usable stock is already negative on day zero).
+    """
+    snapshot = await platform.store.get("business_snapshots", f"current_{STORE_ID}")
+    assert snapshot is not None
+    stock = dict(snapshot["stock"])
+    stock["SKU-SOAP"] = {
+        "on_hand": 3,
+        "reserved": 0,
+        "available": 3,
+        "safety_stock": 5,
+        "inbound": [],
+        "age_days": 30,
+    }
+    velocities = dict(snapshot["sku_velocity"])
+    velocities["SKU-SOAP"] = {
+        "recent_daily_velocity": velocity,
+        "same_weekday_baseline": velocity,
+    }
+    await platform.store.patch(
+        "business_snapshots",
+        f"current_{STORE_ID}",
+        {"stock": stock, "sku_velocity": velocities},
     )
 
 
@@ -468,3 +498,89 @@ async def test_rollback_ledger_row_is_filed_under_the_requesting_run(
     assert rows[0]["plan_id"] == "plan_ver00000001"
     assert rows[0]["correlation_id"] == "corr_ver00000001"
     assert rows[0]["root_trigger_id"] == "evt_ver000000001"
+
+
+async def test_a_paused_product_reads_no_stockout_risk(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    """``products.active`` is False: nobody can buy it, so it cannot stock out.
+
+    The velocity window still shows the sales from before the pause (up to
+    seven days of them), and the SKU sits below its safety buffer — exactly
+    what the store looks like right after ``update_product_status`` took it off
+    sale for a stockout incident. Read literally that is a certain stockout,
+    and the pause that removed the risk could never verify as SUCCESS.
+    """
+    await platform.store.patch("products", "p_soap", {"active": False})
+    await starve_soap(platform, velocity=3.0)
+    await seed_monitoring_incident(platform)
+    await seed_verification(
+        platform,
+        metric="stockout_probability",
+        direction="decrease",
+        threshold=0.40,
+        baseline=1.0,
+        entity_ids=["SKU-SOAP"],
+    )
+
+    result = await run_verification(client)
+
+    assert result["outcome"] == "SUCCESS"
+    doc = await platform.store.get("verifications", VER_ID)
+    assert doc["observed_value"] == 0.0
+    incident = await platform.store.get("incidents", VER_INCIDENT)
+    assert incident["status"] == "RESOLVED"
+
+
+async def test_an_active_product_nobody_buys_reads_no_stockout_risk(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    """The simulator's zero-demand guard, mirrored on the verifier's read: a
+    listed SKU with no forecast demand below its safety buffer is not a
+    stockout, whatever the Monte Carlo says about its day-zero buffer."""
+    await starve_soap(platform, velocity=0.0)
+    await seed_monitoring_incident(platform)
+    await seed_verification(
+        platform,
+        metric="stockout_probability",
+        direction="decrease",
+        threshold=0.40,
+        baseline=1.0,
+        entity_ids=["SKU-SOAP"],
+    )
+
+    result = await run_verification(client)
+
+    assert result["outcome"] == "SUCCESS"
+    doc = await platform.store.get("verifications", VER_ID)
+    assert doc["observed_value"] == 0.0
+
+
+async def test_a_paused_product_still_sells_through_an_active_bundle(
+    client: httpx.AsyncClient, platform: Platform
+) -> None:
+    """Pausing a SKU does not pause the bundles that contain it (that is
+    ``pause_bundle``'s decision), so the bundle's draw on the SKU keeps its
+    stockout risk alive — the same rule the simulator applies within a plan."""
+    await platform.store.patch("products", "p_shampoo", {"active": False})
+    snapshot = await platform.store.get("business_snapshots", f"current_{STORE_ID}")
+    stock = dict(snapshot["stock"])
+    stock["SKU-SHAMPOO"] = {**stock["SKU-SHAMPOO"], "on_hand": 3, "available": 3}
+    await platform.store.patch("business_snapshots", f"current_{STORE_ID}", {"stock": stock})
+    await seed_monitoring_incident(platform)
+    await seed_verification(
+        platform,
+        metric="stockout_probability",
+        direction="decrease",
+        threshold=0.40,
+        baseline=1.0,
+        entity_ids=["SKU-SHAMPOO"],
+    )
+
+    result = await run_verification(client)
+
+    # bnd_hairduo (active, 1.5 units/day) still draws SKU-SHAMPOO: 3 available
+    # against a 5-unit reserve is a certain stockout on that channel.
+    assert result["outcome"] == "UNDERPERFORMING"
+    doc = await platform.store.get("verifications", VER_ID)
+    assert doc["observed_value"] == 1.0

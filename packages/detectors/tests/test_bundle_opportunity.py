@@ -170,3 +170,13 @@ def test_severity_bypass(make_snapshot, make_ctx, make_incident, now):
     assert outcome.signal is not None
     assert outcome.signal.incident_id == incident.incident_id
     assert outcome.signal.severity is Severity.MEDIUM
+
+
+def test_a_pair_with_a_product_off_sale_is_not_a_bundle_opportunity(make_snapshot, make_ctx):
+    """A bundle cannot offer a product nobody can buy: a pair naming a SKU
+    Margvia took off sale is skipped, however strong its affinity."""
+    ctx = _ctx(make_ctx, _snapshot(make_snapshot), _pair(), off_sale_skus=frozenset({SKU_B}))
+    outcome = BundleOpportunityDetector().evaluate(ctx)
+
+    assert outcome.signal is None
+    assert outcome.detector_run.decision is not DetectorDecision.TRIGGERED

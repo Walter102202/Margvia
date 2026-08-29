@@ -23,9 +23,42 @@ from .world import CATALOG, build_catalog, prepare_world
 
 REPORT_DIR = Path(__file__).parent / "report"
 
+#: The names ``--scenario`` accepts, in registry order. Validated by argparse
+#: before settings load or a connection opens, so a typo is a usage error
+#: naming the known scenarios — never a run that quietly selects nothing.
+SCENARIO_NAMES = [scenario.__name__ for scenario in SCENARIOS]
+
+#: The verdict of a run in which no check executed: no scenario was selected,
+#: or the ones that ran asserted nothing. ``all([])`` is ``True``, so without
+#: this value an empty run was CERTIFIED and ``gauntlet.evidence`` could freeze
+#: a bundle that certified nothing.
+NO_CHECKS = "NO_CHECKS"
+
 
 def log(message: str) -> None:
     print(f"[gauntlet] {message}", flush=True)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prepare", action="store_true", help="run phase 0 (build the world)")
+    parser.add_argument(
+        "--scenario",
+        nargs="+",
+        choices=SCENARIO_NAMES,
+        metavar="NAME",
+        default=None,
+        help=f"subset of scenarios to run; one or more of: {', '.join(SCENARIO_NAMES)}",
+    )
+    return parser
+
+
+def verdict_for(results: list[dict]) -> str:
+    """CERTIFIED only when at least one check ran and every check passed."""
+    outcomes = [ok for result in results for _, ok, _ in result["checks"]]
+    if not outcomes:
+        return NO_CHECKS
+    return "CERTIFIED" if all(outcomes) else "FINDINGS"
 
 
 async def resolve_links(admin: ShopifyAdmin) -> dict[str, dict]:
@@ -62,10 +95,7 @@ async def execute_scenario(scenario, ctx: Ctx, *, attempts: int = 2) -> dict:
 
 
 async def run(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prepare", action="store_true", help="run phase 0 (build the world)")
-    parser.add_argument("--scenario", nargs="*", default=None, help="subset of scenario names")
-    args = parser.parse_args(argv)
+    args = build_parser().parse_args(argv)  # an unknown --scenario exits 2 here
 
     settings = load_settings()
     api = MargviaApi(settings)
@@ -106,11 +136,7 @@ async def run(argv: list[str]) -> int:
             "scopes": sorted(scopes),
             "duration_s": round(time.monotonic() - started, 1),
             "scenarios": results,
-            "verdict": (
-                "CERTIFIED"
-                if all(ok for r in results for _, ok, _ in r["checks"])
-                else "FINDINGS"
-            ),
+            "verdict": verdict_for(results),
         }
         REPORT_DIR.mkdir(exist_ok=True)
         path = REPORT_DIR / f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"

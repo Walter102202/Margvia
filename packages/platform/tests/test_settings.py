@@ -180,3 +180,17 @@ def test_telegram_enabled_requires_bot_token_and_chat_id():
         console_url="https://console.example/",
     )
     assert settings.console_url == "https://console.example"
+
+
+def test_output_token_bounds_default_and_override(monkeypatch):
+    """The stage output bounds are deployment knobs: a thinking model that gets
+    cut mid-object is fixed in the environment, not in code."""
+    defaults = Settings(_env_file=None)
+    assert defaults.model_max_output_tokens == 8192
+    assert defaults.model_planner_max_output_tokens == 16384
+
+    monkeypatch.setenv("MARGVIA_MODEL_MAX_OUTPUT_TOKENS", "12000")
+    monkeypatch.setenv("MARGVIA_MODEL_PLANNER_MAX_OUTPUT_TOKENS", "32768")
+    raised = Settings(_env_file=None)
+    assert raised.model_max_output_tokens == 12000
+    assert raised.model_planner_max_output_tokens == 32768

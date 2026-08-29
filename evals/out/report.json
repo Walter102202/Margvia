@@ -1,7 +1,7 @@
 {
   "backend": "fake",
-  "total": 51,
-  "passed": 51,
+  "total": 52,
+  "passed": 52,
   "suites": {
     "diagnosis": {
       "total": 8,
@@ -262,8 +262,8 @@
       ]
     },
     "planning": {
-      "total": 12,
-      "passed": 12,
+      "total": 13,
+      "passed": 13,
       "cases": [
         {
           "case_id": "pl-001-inventory-price-and-bundle",
@@ -718,6 +718,71 @@
               "observed": [
                 "request_restock",
                 "update_product_price"
+              ]
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "PROPOSES_ACTION",
+              "observed": "PROPOSES_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-013-inventory-stop-selling",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "proposes.update_product_status",
+              "ok": true,
+              "expected": "update_product_status",
+              "observed": [
+                "reorder_storefront",
+                "update_product_price",
+                "update_product_status"
+              ]
+            },
+            {
+              "check": "excludes.request_restock",
+              "ok": true,
+              "expected": "not request_restock",
+              "observed": [
+                "reorder_storefront",
+                "update_product_price",
+                "update_product_status"
+              ]
+            },
+            {
+              "check": "proposes_step.update_product_status",
+              "ok": true,
+              "expected": {
+                "tool": "update_product_status",
+                "parameters": {
+                  "sku": "HAIR-OIL-100",
+                  "active": false
+                }
+              },
+              "observed": [
+                {
+                  "tool": "update_product_status",
+                  "parameters": {
+                    "active": false,
+                    "sku": "HAIR-OIL-100"
+                  }
+                }
               ]
             },
             {

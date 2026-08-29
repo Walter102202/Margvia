@@ -450,6 +450,21 @@ def build_sku_unit_costs(source: SourceDocs) -> dict[str, float]:
     }
 
 
+def build_off_sale_skus(source: SourceDocs) -> frozenset[str]:
+    """SKUs whose product is off sale (``products.active`` false).
+
+    A product off sale sells nothing; the detectors read it as zero demand and
+    never name it as a stockout or an overstock candidate — the same rule the
+    simulator and the verifier apply to a pause the agent made. A product
+    without the flag counts as on sale.
+    """
+    return frozenset(
+        str(doc["sku"])
+        for doc in source.products
+        if doc.get("sku") and doc.get("active", True) is False
+    )
+
+
 def build_affinity_pairs(source: SourceDocs, now: datetime) -> list[AffinityPair]:
     """Directed order-basket co-occurrence counts over the affinity window (PRD 14.5)."""
     anchored = as_utc(now)

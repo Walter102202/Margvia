@@ -2,6 +2,7 @@
 
 import pytest
 from margvia_domain.summaries import SkuStock
+from margvia_sim import build_state
 
 
 @pytest.fixture
@@ -99,3 +100,104 @@ def test_a_product_nobody_buys_cannot_pin_the_store_wide_risk(run_sim, snapshot)
 
     assert result.constraint_results["stockout_by_sku"]["sku_archived"] == 0.0
     assert result.stockout_probability < 1.0
+
+
+# --- A product paused BEFORE the plan (products.active is False in the baseline) --------------
+
+
+@pytest.fixture
+def config_sku_a_off_sale(config):
+    """The same economy with sku_a already off sale when the run starts.
+
+    The agent runtime stamps ``SkuEconomics.active`` from ``products.active``;
+    this is what a run that follows an executed ``update_product_status``
+    sees, while the velocity window still carries the pre-pause sales.
+    """
+    economics = dict(config.sku_economics)
+    economics["sku_a"] = economics["sku_a"].model_copy(update={"active": False})
+    return config.model_copy(update={"sku_economics": economics})
+
+
+def test_a_product_already_off_sale_sells_nothing_in_the_baseline(
+    risky_snapshot, config_sku_a_off_sale
+):
+    """The velocity still shows 10/day of pre-pause sales; none of it can happen."""
+    state = build_state(risky_snapshot, 7, config_sku_a_off_sale)
+    sku_a = state.skus["sku_a"]
+    assert sku_a.active is False
+    assert sku_a.demand_per_day == 0.0
+    assert sku_a.paused_demand_per_day == pytest.approx(10.0)
+    assert state.inventory_demand_per_day("sku_a") == 0.0
+    # The other SKUs are untouched: on sale, nothing held back.
+    for sku in ("sku_b", "sku_c"):
+        assert state.skus[sku].active is True
+        assert state.skus[sku].paused_demand_per_day is None
+
+
+def test_a_paused_product_carries_no_stockout_risk_into_later_runs(
+    run_sim, risky_snapshot, config_sku_a_off_sale
+):
+    """Before this, the residual velocity kept the paused SKU's risk at ~1.0 for a
+    week, so the pause could never verify and every later plan was measured
+    against a stockout that cannot happen."""
+    result = run_sim([], sim_snapshot=risky_snapshot, sim_config=config_sku_a_off_sale)
+    assert sku_a_stockout(result, "baseline") == 0.0
+    assert sku_a_stockout(result, "post") == 0.0
+    assert result.constraint_results["baseline"]["revenue"] == pytest.approx(
+        (5 * 10 + 3 * 12) * 7
+    )
+
+
+def test_putting_a_paused_product_back_on_sale_releases_its_held_demand(
+    run_sim, risky_snapshot, config_sku_a_off_sale
+):
+    """The demand the velocity still evidences comes back with the listing."""
+    result = run_sim(
+        [("update_product_status", {"sku": "sku_a", "active": True})],
+        sim_snapshot=risky_snapshot,
+        sim_config=config_sku_a_off_sale,
+    )
+    assert result.expected_incremental_revenue == pytest.approx(1400.0)
+    assert sku_a_stockout(result, "baseline") == 0.0
+    assert sku_a_stockout(result, "post") > 0.9
+
+
+def test_pausing_a_product_already_off_sale_is_a_no_op_with_an_honest_note(
+    run_sim, risky_snapshot, config_sku_a_off_sale
+):
+    result = run_sim(
+        [("update_product_status", {"sku": "sku_a", "active": False})],
+        sim_snapshot=risky_snapshot,
+        sim_config=config_sku_a_off_sale,
+    )
+    assert result.expected_incremental_revenue == pytest.approx(0.0)
+    assert sku_a_stockout(result, "post") == 0.0
+    notes = result.constraint_results["notes"]
+    assert any("already off sale" in note for note in notes), notes
+    # The note must not claim THIS plan paused it: the baseline did.
+    assert not any("in this plan" in note for note in notes), notes
+
+
+def test_a_campaign_cannot_sell_a_product_off_sale(run_sim, risky_snapshot, config_sku_a_off_sale):
+    """create_campaign adds absolute demand to its target; a product nobody can
+    buy gets none of it, so a plan cannot score revenue (or stockout risk) on a
+    campaign for a paused product — the gateway would refuse it anyway."""
+    result = run_sim(
+        [
+            (
+                "create_campaign",
+                {
+                    "segment_id": "seg_1",
+                    "product_or_bundle_id": "prod_a",
+                    "offer_pct": 0.15,
+                    "daily_budget": 20.0,
+                },
+            )
+        ],
+        sim_snapshot=risky_snapshot,
+        sim_config=config_sku_a_off_sale,
+    )
+    assert result.expected_incremental_revenue == pytest.approx(0.0)
+    assert sku_a_stockout(result, "post") == 0.0
+    notes = result.constraint_results["notes"]
+    assert any("off sale" in note and "campaign" in note for note in notes), notes

@@ -1,157 +1,17 @@
 """Scenario Lab engine: reset/run/step/pause, seed loading and virtual time (PRD 23)."""
 
-import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from margvia_commerce.domain.scenario_engine import (
     SCENARIOS_DIR_ENV,
     ScenarioEngine,
     ScenarioError,
+    SeedLoader,
     default_scenarios_dir,
 )
 
-from .conftest import STORE_ID, make_contract
-
-SCENARIO_ID = "demo_flow"
-
-
-def _write_json(path: Path, data) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data), encoding="utf-8")
-
-
-@pytest.fixture
-def scenario_files(tmp_path: Path) -> Path:
-    """Fixture scenarios dir matching the app fixture's ``tmp_path / 'scenarios'``."""
-    base = tmp_path / "scenarios"
-    data = base / "seed_store" / "data"
-    _write_json(
-        data / "products.json",
-        [
-            {
-                "product_id": "p_s1",
-                "store_id": STORE_ID,
-                "sku": "SKU-1",
-                "name": "Seed Shampoo",
-                "category": "hair",
-                "unit_cost": 8.0,
-                "price": 20.0,
-                "discount_pct": 0.0,
-                "elasticity": -1.4,
-                "active": True,
-                "schema_version": 1,
-            }
-        ],
-    )
-    _write_json(
-        data / "inventory.json",
-        [
-            {
-                "sku": "SKU-1",
-                "store_id": STORE_ID,
-                "on_hand": 40,
-                "reserved": 0,
-                "safety_stock": 10,
-                "inbound": [],
-                "stocked_at": None,
-                "schema_version": 1,
-            }
-        ],
-    )
-    _write_json(
-        data / "segments.json",
-        [{"segment_id": "seg_loyal", "name": "Loyal", "allowlisted": True, "size": 300}],
-    )
-    _write_json(
-        data / "storefront.json",
-        {
-            "featured_ids": ["p_s1"],
-            "product_order": ["p_s1"],
-            "featured_product_id": "p_s1",
-            "free_shipping_threshold": 50.0,
-            "checkout_message": "Welcome",
-            "checkout_message_template_id": "default",
-        },
-    )
-    _write_json(data / "detector_config.json", {"average_order_value": 42.0})
-    _write_json(data / "simulation_config.json", {"seed": 20260819})
-    _write_json(
-        data / "orders_60d.json",
-        [
-            {
-                "order_id": "ord_hist_1",
-                "store_id": STORE_ID,
-                "status": "created",
-                "occurred_at": "2026-07-01T10:00:00+00:00",
-                "items": [
-                    {
-                        "sku": "SKU-1",
-                        "quantity": 1,
-                        "unit_price": 20.0,
-                        "unit_cost": 8.0,
-                        "item_discount": 0.0,
-                    }
-                ],
-            }
-        ],
-    )
-    _write_json(
-        data / "sessions_60d.json",
-        [
-            {
-                "session_id": "ses_hist_1",
-                "store_id": STORE_ID,
-                "started_at": "2026-07-01T09:55:00+00:00",
-                "completed_at": "2026-07-01T10:00:00+00:00",
-                "converted": True,
-            }
-        ],
-    )
-    _write_json(
-        data / "checkouts_60d.json",
-        [
-            {
-                "checkout_id": "chk_hist_1",
-                "store_id": STORE_ID,
-                "status": "completed",
-                "started_at": "2026-07-01T09:58:00+00:00",
-                "cart_value": 20.0,
-            }
-        ],
-    )
-    _write_json(
-        base / SCENARIO_ID / "scenario.json",
-        {
-            "scenario_id": SCENARIO_ID,
-            "title": "Demo Flow",
-            "description": "Order burst followed by shrinkage.",
-            "goal_text": "Maximize revenue this week.",
-            "time_scale": 100000,
-            "timeline": [
-                {
-                    "kind": "event",
-                    "at_offset_s": 0,
-                    "endpoint": "/v1/orders",
-                    "payload": {
-                        "order_id": "ord_s1",
-                        "items": [{"sku": "SKU-1", "quantity": 2}],
-                    },
-                },
-                {
-                    "kind": "event",
-                    "at_offset_s": 5,
-                    "endpoint": "/v1/inventory/adjustments",
-                    "payload": {"sku": "SKU-1", "delta": -10, "reason": "shrinkage"},
-                },
-                {"kind": "advance_day", "day": 1},
-                {"kind": "expect", "day": 1, "note": "inventory signal expected"},
-            ],
-            "expected": {"signal_type": "inventory_plan_at_risk"},
-        },
-    )
-    return base
+from .conftest import SCENARIO_ID, STORE_ID, make_contract, write_json
 
 
 async def _reset(client) -> dict:
@@ -264,7 +124,7 @@ async def test_reset_clears_and_seeds_store(client, platform, scenario_files):
     assert run["seed_counts"] == {
         "products": 1,
         "inventory": 1,
-        "campaigns": 0,
+        "campaigns": 1,
         "segments": 1,
         "orders": 1,
         "sessions": 1,
@@ -280,7 +140,7 @@ async def test_reset_with_missing_seed_dir_gives_clear_error(app, platform, tmp_
         base_dir=tmp_path / "scenarios",  # scenario exists via app fixture? no seed here
     )
     # Write only the scenario definition, without seed_store/data.
-    _write_json(
+    write_json(
         tmp_path / "scenarios" / "lonely" / "scenario.json",
         {"scenario_id": "lonely", "title": "Lonely", "timeline": [], "time_scale": 1},
     )
@@ -660,7 +520,7 @@ async def test_pausing_an_extension_freezes_the_clock_again(client, app, scenari
 
 async def test_resume_waits_only_the_remaining_offset(client, app, scenario_files):
     """Resuming a paused run must not re-wait the full elapsed virtual offset."""
-    _write_json(
+    write_json(
         scenario_files / "resume_flow" / "scenario.json",
         {
             "scenario_id": "resume_flow",
@@ -712,7 +572,7 @@ async def test_resume_waits_only_the_remaining_offset(client, app, scenario_file
 
 async def test_total_virtual_days_counts_advance_days_not_boundary_spill(client, scenario_files):
     """A closing entry seconds past the last midnight must not add a phantom day."""
-    _write_json(
+    write_json(
         scenario_files / "spill_flow" / "scenario.json",
         {
             "scenario_id": "spill_flow",
@@ -739,3 +599,33 @@ async def test_total_virtual_days_counts_advance_days_not_boundary_spill(client,
     )
     run = (await client.post("/v1/scenarios/spill_flow/reset")).json()
     assert run["total_virtual_days"] == 2
+
+
+async def test_seed_loader_configuration_only_leaves_the_store_facts_to_shopify(
+    platform, scenario_files
+):
+    """Real-store bootstrap: Margvia's own configuration is loaded, and nothing
+    the connected store owns — a demo product in a real-store world would be
+    a product the merchant never listed, and a demo campaign whose offer
+    targets one would be projected into what the model is shown."""
+    loader = SeedLoader(scenario_files / "seed_store" / "data")
+    counts = await loader.load(platform, "test", configuration_only=True)
+
+    assert "segments" in counts
+    assert {
+        "products", "inventory", "campaigns", "orders", "sessions", "checkouts"
+    }.isdisjoint(counts)
+    store_doc = await platform.store.get("stores", STORE_ID)
+    assert store_doc["segments"][0]["segment_id"] == "seg_loyal"
+    # The storefront's configuration is Margvia's (threshold, checkout copy);
+    # its product references are demo ids no real store lists, and the model
+    # is shown the current storefront — so they arrive blank.
+    storefront = store_doc["storefront"]
+    assert storefront["free_shipping_threshold"] == 50.0
+    assert storefront["checkout_message"] == "Welcome"
+    assert storefront["checkout_message_template_id"] == "default"
+    assert storefront["featured_ids"] == []
+    assert storefront["featured_product_id"] is None
+    assert storefront["product_order"] == []
+    for collection in ("products", "inventory", "campaigns"):
+        assert await platform.store.query(collection, [("store_id", "==", STORE_ID)]) == []

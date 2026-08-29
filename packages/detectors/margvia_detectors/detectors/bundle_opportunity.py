@@ -86,7 +86,14 @@ class BundleOpportunityDetector(BaseDetector):
             "verification_window": cfg.verification_window,
         }
 
-        if not ctx.affinity_pairs:
+        # A bundle cannot offer a product nobody can buy: a pair naming a SKU
+        # Margvia took off sale is not a candidate, however strong its affinity.
+        pairs = [
+            pair
+            for pair in ctx.affinity_pairs
+            if pair.sku_a not in ctx.off_sale_skus and pair.sku_b not in ctx.off_sale_skus
+        ]
+        if not pairs:
             return Detection(
                 triggered=False,
                 observed_value=0.0,
@@ -101,7 +108,7 @@ class BundleOpportunityDetector(BaseDetector):
 
         best: tuple[float, str, AffinityPair] | None = None  # qualifying, by lift desc
         fallback: tuple[float, str, AffinityPair] | None = None  # best lift regardless
-        for pair in ctx.affinity_pairs:
+        for pair in pairs:
             pair_support, pair_confidence, b_share, pair_lift = _metrics(pair)
             key = (pair_lift, _pair_entity(pair))
             if fallback is None or (key[0], key[1]) > (fallback[0], fallback[1]):

@@ -42,6 +42,7 @@ from .common import (
     available_stock,
     commit,
     get_product_by_sku,
+    read_back,
     require,
     require_active_product_by_sku,
     resolve_expected_version,
@@ -135,7 +136,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             )
         ),
     )
-    after = await inp.store.get(BUNDLES, params.bundle_id) or data
+    after = await read_back(inp, BUNDLES, params.bundle_id, data, version)
 
     return ApplyOutput(
         before_state=bundle,

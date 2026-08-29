@@ -184,14 +184,23 @@ class CampaignMetricsIn(EventEnvelopeIn):
 # --- shared event helpers -------------------------------------------------------------------------
 
 
-async def persist_and_publish(platform: Platform, event: RawEvent) -> None:
+async def persist_and_publish(
+    platform: Platform, event: RawEvent, *, publish: bool = True
+) -> None:
     """Append ``event`` to the immutable log, then publish it on commerce-events.
 
     Publishing is bus-decoupled: local delivery failures are logged by the bus
     adapter and never surface here (Pub/Sub semantics).
+
+    ``publish=False`` records the store's past: the event joins the log with
+    its causal envelope but never reaches the signal worker, exactly like the
+    seed loader's direct write. The detectors read the collections, not the
+    bus — publishing a back-dated order would wake them on history.
     """
     doc = event.model_dump(mode="json")
     await platform.store.put(EVENTS_COLLECTION, event.event_id, doc)
+    if not publish:
+        return
     attributes = attrs_inject(envelope_attributes(event))
     await platform.bus.publish(platform.settings.topic_commerce_events, doc, attributes)
 
@@ -340,6 +349,8 @@ class EventService:
         entity_ids: list[str],
         payload: dict[str, Any],
         occurred_at: datetime | None = None,
+        *,
+        publish: bool = True,
     ) -> RawEvent:
         if occurred_at is None:
             occurred_at = await self._occurred_at(env)
@@ -349,7 +360,7 @@ class EventService:
             correlation_id=event.correlation_id,
             root_trigger_id=event.root_trigger_id,
         )
-        await persist_and_publish(self._platform, event)
+        await persist_and_publish(self._platform, event, publish=publish)
         return event
 
     # -- goal.daily_review_due (PRD 9.3) ------------------------------------
@@ -401,15 +412,24 @@ class EventService:
 
     # -- POST /v1/orders ----------------------------------------------------
 
-    async def ingest_order(self, body: OrderIn, *, adjust_inventory: bool = True) -> dict:
+    async def ingest_order(
+        self, body: OrderIn, *, adjust_inventory: bool = True, publish: bool = True
+    ) -> dict:
+        """Apply an order; ``publish=False`` states history without waking the detectors."""
         with business_span(
             "commerce.ingest_order", {"store_id": self._settings.store_id}
         ):
             if body.status == "cancelled":
-                return await self._cancel_order(body, adjust_inventory=adjust_inventory)
-            return await self._create_order(body, adjust_inventory=adjust_inventory)
+                return await self._cancel_order(
+                    body, adjust_inventory=adjust_inventory, publish=publish
+                )
+            return await self._create_order(
+                body, adjust_inventory=adjust_inventory, publish=publish
+            )
 
-    async def _create_order(self, body: OrderIn, *, adjust_inventory: bool) -> dict:
+    async def _create_order(
+        self, body: OrderIn, *, adjust_inventory: bool, publish: bool
+    ) -> dict:
         if not body.items:
             raise EventIngestError(422, "an order.created payload requires at least one item")
         replay = await self._deduplicated(body)
@@ -453,10 +473,13 @@ class EventService:
                 "items": [item.model_dump(mode="json") for item in items],
             },
             occurred_at=occurred_at,
+            publish=publish,
         )
         return {"order_id": order_id, "event_id": event.event_id, "deduplicated": False}
 
-    async def _cancel_order(self, body: OrderIn, *, adjust_inventory: bool) -> dict:
+    async def _cancel_order(
+        self, body: OrderIn, *, adjust_inventory: bool, publish: bool
+    ) -> dict:
         if body.order_id is None:
             raise EventIngestError(422, "an order.cancelled payload requires order_id")
         replay = await self._deduplicated(body)
@@ -482,6 +505,7 @@ class EventService:
             [body.order_id],
             {"order_id": body.order_id},
             occurred_at=occurred_at,
+            publish=publish,
         )
         return {"order_id": body.order_id, "event_id": event.event_id, "deduplicated": False}
 
@@ -760,7 +784,7 @@ class EventService:
 
     # -- POST /v1/sessions ------------------------------------------------------
 
-    async def ingest_session(self, body: SessionIn) -> dict:
+    async def ingest_session(self, body: SessionIn, *, publish: bool = True) -> dict:
         with business_span(
             "commerce.ingest_session", {"store_id": self._settings.store_id}
         ):
@@ -794,12 +818,13 @@ class EventService:
                     "segment_id": body.segment_id,
                 },
                 occurred_at=occurred_at,
+                publish=publish,
             )
             return {"session_id": session_id, "event_id": event.event_id, "deduplicated": False}
 
     # -- POST /v1/checkouts -------------------------------------------------------
 
-    async def ingest_checkout(self, body: CheckoutIn) -> dict:
+    async def ingest_checkout(self, body: CheckoutIn, *, publish: bool = True) -> dict:
         with business_span(
             "commerce.ingest_checkout", {"store_id": self._settings.store_id}
         ):
@@ -851,6 +876,7 @@ class EventService:
                     "order_id": body.order_id,
                 },
                 occurred_at=occurred_at,
+                publish=publish,
             )
             return {
                 "checkout_id": checkout_id,

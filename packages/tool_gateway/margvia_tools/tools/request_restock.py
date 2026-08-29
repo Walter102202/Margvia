@@ -53,6 +53,7 @@ from .common import (
     ApplyOutput,
     EventDraft,
     commit,
+    read_back,
     require_active_product_by_sku,
     resolve_expected_version,
     write_through,
@@ -97,7 +98,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         ),
     )
     version = await commit(inp, INVENTORY, params.sku, data, expected)
-    after = await inp.store.get(INVENTORY, params.sku) or data
+    after = await read_back(inp, INVENTORY, params.sku, data, version)
 
     return ApplyOutput(
         before_state=inventory or {},

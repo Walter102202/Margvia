@@ -65,7 +65,7 @@ from datetime import date, datetime
 from typing import Any
 
 from margvia_domain import InventoryAuthority, InventoryItem, project_inventory
-from margvia_platform.ports import Clock, DocumentStore, VersionConflictError
+from margvia_platform.ports import Clock, DocumentStore
 from pydantic import BaseModel, ValidationError
 
 from ..shopify.writer import Receipt, ShopifyWriter
@@ -179,26 +179,65 @@ async def commit(
     *,
     undo_external: Callable[[ShopifyWriter], Awaitable[Receipt]] | None = None,
 ) -> int:
-    """Commit the local document, undoing the external write if it conflicts.
+    """Commit the local document, undoing the external write if the commit fails.
 
-    The window between the external write and this commit is small but real:
-    another actor can bump the document's version in it. When that happens the
-    store has already changed, so the external change is reversed before the
-    conflict propagates — otherwise a failed action would leave a live change
-    behind it.
+    The window between the external write and this commit is small but real,
+    and two things can close it the wrong way. Another actor can bump the
+    document's version in it (``VersionConflictError``); and the document
+    store itself can refuse the write — on GCP, a transient Firestore error,
+    arriving as whatever the adapter raised. In both the store has already
+    changed, so the external change is reversed before the failure
+    propagates, whatever its type: the executor files the row ``FAILED``
+    either way, and a ``FAILED`` row over a live store change is the one
+    outcome the write order exists to prevent. The original failure is what
+    propagates; an undo that itself fails (the same outage, a 429 that
+    outlived the retry) is logged AND written on the propagating error as
+    ``shopify`` — ``{"store_keeps_the_change": True, "undo_failed": ...}`` —
+    which the executor copies onto the ledger row: a store that kept a change
+    the ledger calls ``FAILED`` is a divergence the row must state, the way
+    the rollback path states one (``StoreReversedConflict``).
     """
     try:
         return await inp.store.put(collection, doc_id, data, expected_version=expected_version)
-    except VersionConflictError:
+    except Exception as exc:
         if undo_external is not None and inp.shopify is not None:
             try:
                 await undo_external(inp.shopify)
-            except Exception:  # the conflict is the error worth reporting
+            except Exception as undo_exc:  # the commit failure is the error worth reporting
                 logger.exception(
-                    "could not reverse the Shopify write after a local version conflict",
+                    "could not reverse the Shopify write after a failed local commit",
                     extra={"collection": collection, "doc_id": doc_id},
                 )
+                exc.shopify = {  # type: ignore[attr-defined]
+                    "store_keeps_the_change": True,
+                    "undo_failed": f"{type(undo_exc).__name__}: {undo_exc}",
+                }
         raise
+
+
+async def read_back(
+    inp: ApplyInput, collection: str, doc_id: str, data: dict[str, Any], version: int
+) -> dict[str, Any]:
+    """The document as committed: re-read when the store answers, rebuilt when it does not.
+
+    This runs after :func:`commit` landed, so the change is applied in the
+    store and in the document; a transient failure of the read must never
+    fail the call. It would file ``FAILED`` over a change applied everywhere,
+    with no rollback payload — a row nothing could reverse through the
+    gateway (a redelivery re-executes and fails its precondition; a rollback
+    refuses a row that is not ``SUCCESS``). The fallback is the data the
+    commit wrote plus the version it returned, which is what the read would
+    have answered.
+    """
+    try:
+        doc = await inp.store.get(collection, doc_id)
+    except Exception:  # the change landed; the read-back is a courtesy
+        logger.exception(
+            "could not read the committed document back; answering from the write",
+            extra={"collection": collection, "doc_id": doc_id},
+        )
+        doc = None
+    return doc or {**data, "_version": version}
 
 
 def require(

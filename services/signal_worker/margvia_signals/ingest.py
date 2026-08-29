@@ -58,6 +58,7 @@ from margvia_signals.state import (
     DETECTOR_RUNS,
     EVENTS,
     build_affinity_pairs,
+    build_off_sale_skus,
     build_sku_prices,
     build_sku_unit_costs,
     compute_snapshot,
@@ -257,6 +258,7 @@ async def handle(
                     sku_prices=build_sku_prices(source),
                     sku_unit_costs=build_sku_unit_costs(source),
                     affinity_pairs=build_affinity_pairs(source, now),
+                    off_sale_skus=build_off_sale_skus(source),
                 )
                 outcomes = run_detectors(ctx)
                 for outcome in outcomes:

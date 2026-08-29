@@ -31,6 +31,7 @@ from .common import (
     EventDraft,
     commit,
     load_store_doc,
+    read_back,
     require,
     resolve_expected_version,
     write_through,
@@ -80,7 +81,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         expected,
         undo_external=lambda writer: writer.set_shop_metafield(METAFIELD_KEY, old_message),
     )
-    after = await inp.store.get(STORES, inp.store_id) or data
+    after = await read_back(inp, STORES, inp.store_id, data, version)
 
     return ApplyOutput(
         before_state=store_doc,

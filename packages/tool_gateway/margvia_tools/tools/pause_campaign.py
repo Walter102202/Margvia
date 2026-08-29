@@ -29,6 +29,7 @@ from .common import (
     ApplyOutput,
     EventDraft,
     commit,
+    read_back,
     require,
     resolve_expected_version,
     write_through,
@@ -82,7 +83,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             params.campaign_id, title=title, active=True, daily_budget=daily_budget
         ),
     )
-    after = await inp.store.get(CAMPAIGNS, params.campaign_id) or data
+    after = await read_back(inp, CAMPAIGNS, params.campaign_id, data, version)
 
     return ApplyOutput(
         before_state=campaign,

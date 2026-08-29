@@ -1,13 +1,10 @@
 """Daily sales history exposed to the Merchant Console."""
 
-from datetime import UTC, date, datetime
+from datetime import date
 
 from margvia_commerce.domain.dashboard_service import build_daily_sales
 
-
-class FixedClock:
-    def now(self) -> datetime:
-        return datetime(2026, 8, 22, 12, 0, tzinfo=UTC)
+from .conftest import FixedClock
 
 
 async def _seed_sales(platform) -> None:

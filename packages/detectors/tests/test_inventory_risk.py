@@ -253,3 +253,21 @@ def test_confirmed_inbound_shrinks_the_impact_and_the_shortfall(make_snapshot, m
     assert with_lot.signal.evidence["confirmed_inbound_until_goal_end"] == 20
     assert without.detector_run.estimated_impact == 450.0
     assert with_lot.detector_run.estimated_impact == 270.0
+
+
+def test_a_product_off_sale_carries_no_stockout_risk(make_snapshot, make_ctx):
+    """A pause that verified SUCCESS must not be re-detected as a certain stockout.
+
+    The velocity window keeps up to a week of pre-pause sales, so the forecast
+    alone would say the product still sells; the perceive side applies the
+    same rule the simulator and the verifier apply — a product off sale sells
+    nothing — and the SKU is not a stockout candidate while it is off sale.
+    """
+    below_safety = _snapshot(make_snapshot, available=3, safety=5)
+    assert InventoryRiskDetector().evaluate(make_ctx(below_safety)).signal is not None
+
+    ctx = make_ctx(below_safety, sku_prices={SKU: 18.0}, off_sale_skus=frozenset({SKU}))
+    outcome = InventoryRiskDetector().evaluate(ctx)
+
+    assert outcome.signal is None
+    assert outcome.detector_run.decision is not DetectorDecision.TRIGGERED

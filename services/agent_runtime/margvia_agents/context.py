@@ -26,7 +26,7 @@ from margvia_domain import (
     project_inventory,
 )
 from margvia_platform.ports import Platform
-from margvia_sim import SimulationConfig
+from margvia_sim import SimulationConfig, SkuEconomics
 from pydantic import BaseModel, ValidationError
 
 GOALS = "goals"
@@ -99,6 +99,47 @@ class RunContext:
     #: verification already rolled back (PRD 9.5 replan input).
     rolled_back_steps: list[dict[str, Any]] = field(default_factory=list)
     open_incident_count: int = 0
+
+
+def merge_product_economics(
+    sim_config: SimulationConfig, product_docs: Iterable[Mapping[str, Any]]
+) -> SimulationConfig:
+    """Per-SKU economics from the ``products`` collection, over the store's seed config.
+
+    Price, cost, discount and elasticity fill in only where the seed config
+    (``stores.simulation_config.sku_economics``) has no entry for the SKU — the
+    seed is authored, the document is the fallback. ``active`` is stamped from
+    the document in every case: whether a product is on sale is live state the
+    seed cannot know, and a product off sale must not be forecast as selling
+    (:func:`margvia_sim.build_state` parks its demand). Also fills
+    ``product_id_to_sku`` for placement tools that name products by id.
+
+    Shared by LoadContext and the verifier so that a run starting after an
+    executed ``update_product_status`` and the read that verifies it see the
+    same catalog. A document with no price and no seed entry contributes no
+    economics at all (there is nothing to price), active or not.
+    """
+    economics = dict(sim_config.sku_economics)
+    id_to_sku = dict(sim_config.product_id_to_sku)
+    for doc in sorted(product_docs, key=lambda item: str(item.get("product_id"))):
+        sku = str(doc.get("sku"))
+        active = bool(doc.get("active", True))
+        if sku in economics:
+            if economics[sku].active != active:
+                economics[sku] = economics[sku].model_copy(update={"active": active})
+        elif doc.get("price"):
+            economics[sku] = SkuEconomics(
+                unit_price=float(doc["price"]),
+                unit_cost=float(doc.get("unit_cost", 0.0)),
+                discount_pct=float(doc.get("discount_pct", 0.0) or 0.0),
+                elasticity=doc.get("elasticity"),
+                active=active,
+            )
+        if doc.get("product_id"):
+            id_to_sku.setdefault(str(doc["product_id"]), sku)
+    return sim_config.model_copy(
+        update={"sku_economics": economics, "product_id_to_sku": id_to_sku}
+    )
 
 
 def _empty_snapshot(store_id: str, now: datetime) -> BusinessSnapshot:
@@ -179,8 +220,6 @@ async def load_run_context(
 
     product_docs = await store.query(PRODUCTS, [("store_id", "==", store_id)])
     catalog: list[dict[str, Any]] = []
-    economics = dict(sim_config.sku_economics)
-    id_to_sku = dict(sim_config.product_id_to_sku)
     for doc in sorted(product_docs, key=lambda item: str(item.get("product_id"))):
         sku = str(doc.get("sku"))
         inventory_doc = await store.get(INVENTORY, sku)
@@ -212,20 +251,7 @@ async def load_run_context(
                 "velocity": velocity.recent_daily_velocity if velocity else 0.0,
             }
         )
-        if sku not in economics and doc.get("price"):
-            from margvia_sim import SkuEconomics
-
-            economics[sku] = SkuEconomics(
-                unit_price=float(doc["price"]),
-                unit_cost=float(doc.get("unit_cost", 0.0)),
-                discount_pct=float(doc.get("discount_pct", 0.0) or 0.0),
-                elasticity=doc.get("elasticity"),
-            )
-        if doc.get("product_id"):
-            id_to_sku.setdefault(str(doc["product_id"]), sku)
-    sim_config = sim_config.model_copy(
-        update={"sku_economics": economics, "product_id_to_sku": id_to_sku}
-    )
+    sim_config = merge_product_economics(sim_config, product_docs)
 
     bundle_docs = await store.query(BUNDLES, [("store_id", "==", store_id)])
     bundles = [

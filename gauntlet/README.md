@@ -34,14 +34,21 @@ uv run python -m gauntlet.runner --scenario flash_sale_rush
 
 Phase 0 (`--prepare`) builds a coherent, realistic world:
 
-1. `weekly_autopilot` reset — store config, detector thresholds and the demo
-   baseline (demo SKUs and Shopify SKUs never collide by construction).
+1. Store configuration only (`POST /internal/history/bootstrap-configuration`):
+   storefront layout, customer segments, detector thresholds and simulation
+   constants — what Shopify does not hold. Products, inventory, the demo
+   campaigns and commerce history are deliberately NOT loaded, so no demo SKU
+   ever enters a real-store world — not even through a campaign offer that
+   targets one; the catalog and the stock come from the dev store in the next
+   steps.
 2. Realistic catalog in the dev store via the Admin API (the snowboard test
    data is archived) — SKUs prefixed `RS-`.
 3. Catalog sync into Margvia.
 4. Deterministic 30-day history backfill for the real SKUs through the
-   public event API (`occurred_at` in the past; seeded RNG) — detectors need
-   velocity/conversion baselines to reason about the real catalog.
+   internal history import (`POST /internal/history/import`: written to the
+   collections, never published on the bus; `occurred_at` in the past; seeded
+   RNG) — detectors need velocity/conversion baselines to reason about the
+   real catalog, and a backfill must not open incidents while it runs.
 5. Re-sync so `on_hand` re-anchors to Shopify's truth after the backfill.
 6. Goal compile → create → activate.
 
@@ -56,11 +63,20 @@ Phase 0 (`--prepare`) builds a coherent, realistic world:
 | 5 | `checkout_abandonment_wave` | abandoned checkout wave (synthetic-signed: Shopify has no checkout API) | checkout-friction/conversion detector reaction |
 | 6 | `restock_loop` | stockout pressure | agent proposes `request_restock`; inbound appears |
 | 7 | `chaos_delivery` | duplicate + out-of-order webhook permutations | idempotency: every replay deduplicates, state converges |
+| 8 | `decision_reaches_the_store` | one gateway tool call (`update_product_price`) driven through the internal route the agent runtime uses, then `rollback_action` | the price read back **from Shopify** is the decided price, and after the rollback the original one — the write path and its reversal, proven against the store rather than Margvia's own documents |
+| 9 | `autonomous_change_lands_in_shopify` | a real, recoverable supply squeeze on one SKU — nothing else; nobody tells the agent what to do | the agent decides on its own and the action ledger's Shopify receipt, read out of the incident's causal trace, names the operations the Tool Gateway actually ran in the store |
+| 10 | `supplier_cost_shock` | unit costs raised on the Shopify inventory items, then a catalog sync | Margvia's `unit_cost` follows the store (the one field only the sync carries, and the one every margin rule is computed from); deliberately does NOT assert the margin detector fires — it reads realized margin over orders already placed |
+
+The `#` column is a label, not the run order: the runner executes the registry order in
+`gauntlet/scenarios.py` (`SCENARIOS`), which starts with the two store-write scenarios.
 
 Each scenario reports: stimulus mode (REAL/SYNTHETIC), observed detector
 runs/signals/incidents/decisions inside its window, assertion verdicts, and
 timing. The final artifact is `gauntlet/report/<timestamp>.json` plus a
-console summary — the certification a connecting store gets.
+console summary — the certification a connecting store gets. `--scenario`
+accepts only registered names (a typo is a usage error before anything runs),
+and a run in which no check executed is `NO_CHECKS`, never `CERTIFIED` —
+`gauntlet.evidence` refuses to freeze a bundle from such a report.
 
 ## Honesty notes
 
