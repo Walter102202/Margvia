@@ -173,3 +173,18 @@ async def test_run_summary_finalized_even_when_execution_endpoint_fails(
     # Model calls made before the failure are still accounted for.
     assert run_doc["model_call_count"] == 3
     assert Decimal(run_doc["estimated_model_cost_usd"]) > 0
+
+
+def test_every_stage_bounds_its_output_with_room_for_reasoning():
+    """The bound must save provider credit without truncating a thinking model.
+
+    Unbounded, LiteLLM reserves the model's entire output window against
+    provider credit on every call. Bounded too tightly, a reasoning model spends
+    the allowance thinking and never emits its JSON, which the graph can only
+    report as FAILED_SCHEMA — and the backend this product runs on thinks.
+    """
+    from margvia_agents.graph import output_token_limit
+
+    assert output_token_limit("ActionPlanner") == 16384
+    assert output_token_limit("CommerceDirector") == 8192
+    assert output_token_limit("a stage that does not exist") == 8192

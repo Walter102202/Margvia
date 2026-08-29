@@ -132,6 +132,9 @@ class RecordingTaskQueue:
 def platform() -> Platform:
     """In-memory platform with the clock pinned at the seed anchor."""
     settings = Settings(
+        # Hermetic: never layer the developer's .env over these pins (see the
+        # commerce_api conftest for the failure this prevents).
+        _env_file=None,
         mode="local",
         store="memory",
         bus="local",

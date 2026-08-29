@@ -57,6 +57,11 @@ class RecordingTaskQueue:
 @pytest.fixture
 def settings() -> Settings:
     return Settings(
+        # Hermetic: Settings otherwise layers the developer's .env over these
+        # pins, so a contributor with real-store credentials configured
+        # (MARGVIA_SHOPIFY_ENABLED=true) would see the simulated-purchase and
+        # storefront suites fail on an unmodified checkout.
+        _env_file=None,
         mode="local",
         store="memory",
         bus="local",

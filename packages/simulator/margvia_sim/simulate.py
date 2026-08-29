@@ -139,6 +139,23 @@ def _max_stockout(state: SimState, *, seed: int, draws: int) -> tuple[float, dic
         if sku_state.available is None:
             continue
         demand = state.inventory_demand_per_day(sku)
+        if demand <= 0:
+            # Nothing is forecast to be bought, so there is nothing to fail to
+            # serve. Without this the aggregate is a MAX over every SKU the
+            # store has ever carried, and any archived or never-selling product
+            # sitting at zero stock scores 1.0 — it is below its safety buffer
+            # on day zero, which the Monte Carlo reports faithfully. One such
+            # product then pins the store-wide figure at 1.0 forever and policy
+            # rule STOCKOUT_RISK_LIMIT blocks every plan the agent will ever
+            # propose. Real catalogs always contain one: found against a
+            # connected Shopify store whose archived demo products left the
+            # agent permanently unable to act.
+            #
+            # Recorded as an explicit zero rather than omitted: the per-SKU map
+            # is what the console and the trace show, and a SKU silently
+            # missing from it reads as a gap in the analysis.
+            by_sku[sku] = 0.0
+            continue
         by_sku[sku] = stockout_probability(
             [demand] * state.horizon_days,
             sku_state.available,

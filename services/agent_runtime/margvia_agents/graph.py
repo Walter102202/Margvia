@@ -39,6 +39,21 @@ if TYPE_CHECKING:
 APP_NAME = "margvia_agents"
 USER_ID = "agent"
 
+#: Bounded output per stage. Every stage answers a fixed schema, never long
+#: prose, so a bound costs nothing — and without one LiteLLM reserves the
+#: model's ENTIRE output window (65536 tokens on the models reachable through
+#: OpenRouter) against provider credit on every single call, which exhausts a
+#: balance in a handful of runs. The bound must still be generous: a reasoning
+#: model spends its thinking from this same allowance before the answer is
+#: emitted, so a limit sized for a non-reasoning model truncates a reasoning one
+#: into FAILED_SCHEMA — and the backend this product is built on, Gemini via
+#: Vertex, thinks. 8192 is roughly eight times the largest stage output observed
+#: against a live model and still an eighth of the reserved window; the planner
+#: gets double because it emits two to four candidate plans with steps and
+#: verification policies.
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
+STAGE_MAX_OUTPUT_TOKENS = {"ActionPlanner": 16384}
+
 STAGE_MARKER_PREFIX = "MARGVIA_STAGE: "
 CONTEXT_HEADER = "MARGVIA_CONTEXT_JSON:"
 REPAIR_HEADER = "MARGVIA_SCHEMA_REPAIR:"
@@ -125,6 +140,11 @@ def extract_json_payload(text: str) -> dict[str, Any]:
     return parsed
 
 
+def output_token_limit(stage_name: str) -> int:
+    """Bound provider output while leaving a thinking model room to think."""
+    return STAGE_MAX_OUTPUT_TOKENS.get(stage_name, DEFAULT_MAX_OUTPUT_TOKENS)
+
+
 class StageInvoker:
     """Runs one LLM stage at a time through the real ADK Runner.
 
@@ -155,7 +175,10 @@ class StageInvoker:
             instruction=spec.instruction,
             output_schema=spec.output_schema,
             include_contents="none",
-            generate_content_config=types.GenerateContentConfig(temperature=spec.temperature),
+            generate_content_config=types.GenerateContentConfig(
+                temperature=spec.temperature,
+                max_output_tokens=output_token_limit(spec.name),
+            ),
         )
         return Runner(app_name=APP_NAME, agent=agent, session_service=self._session_service)
 
