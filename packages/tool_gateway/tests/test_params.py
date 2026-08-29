@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 def test_param_models_cover_every_registered_tool():
     assert set(PARAM_MODELS) == set(TOOL_NAMES)
-    assert len(PARAM_MODELS) == 13
+    assert len(PARAM_MODELS) == 14
 
 
 def test_extra_fields_rejected():

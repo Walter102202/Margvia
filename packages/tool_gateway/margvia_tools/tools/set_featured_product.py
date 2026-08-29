@@ -8,6 +8,16 @@ Mutates ``stores/{store_id}`` (``storefront.featured_product_id``; the
 and emits ``storefront.layout_changed``. The inverse operation restores
 ``storefront.featured_product_id`` only — restore dicts merge recursively, so
 sibling storefront keys other tools own survive a late rollback.
+
+In real-store mode the hero reaches the store first (``write_through``):
+Shopify has no hero field, so leading the storefront means moving that one
+product to the front of the ``frontpage`` collection, whose manual order is the
+featured row (``margvia_domain.shopify_map``,
+``stores.storefront.featured_ids``) — the rest of that order keeps its
+positions under it, because ``reorder_storefront`` owns the block in the store
+as well. Reversing the write leads with the previous hero again; what it cannot
+take back is the new hero's membership of the collection, and a storefront that
+named no hero has no lead to restore at all.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -18,9 +28,11 @@ from .common import (
     ApplyInput,
     ApplyOutput,
     EventDraft,
+    commit,
     load_store_doc,
     require,
     resolve_expected_version,
+    write_through,
 )
 
 EVENT_TYPE = "storefront.layout_changed"
@@ -50,12 +62,27 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
     storefront = store_doc["storefront"]
     previous = storefront.get("featured_product_id")
 
+    lead = [str(product["sku"])]
+    previous_product = await inp.store.get(PRODUCTS, previous) if previous else None
+    previous_lead = [str(previous_product["sku"])] if previous_product else []
+
     expected = resolve_expected_version(store_doc, inp.expected_resource_version)
     data = {
         **strip_meta(store_doc),
         "storefront": {**storefront, "featured_product_id": params.product_id},
     }
-    version = await inp.store.put(STORES, inp.store_id, data, expected_version=expected)
+
+    receipt = await write_through(inp, lambda writer: writer.reorder_featured(lead))
+    version = await commit(
+        inp,
+        STORES,
+        inp.store_id,
+        data,
+        expected,
+        undo_external=(
+            (lambda writer: writer.reorder_featured(previous_lead)) if previous_lead else None
+        ),
+    )
     after = await inp.store.get(STORES, inp.store_id) or data
 
     return ApplyOutput(
@@ -79,5 +106,8 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
                 },
             )
         ],
-        constraint_evaluation={"product_active": True},
+        constraint_evaluation={
+            "product_active": True,
+            **({"shopify": receipt} if receipt else {}),
+        },
     )

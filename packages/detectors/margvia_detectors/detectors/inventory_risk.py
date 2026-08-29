@@ -30,13 +30,16 @@ from margvia_detectors.base import (
 
 #: PRD 14.1 eligible actions, mirroring the PRD 13.1 example list and order,
 #: plus request_restock — the one action that resolves the supply constraint
-#: itself instead of dampening demand around it.
+#: itself instead of dampening demand around it — and update_product_status,
+#: the one that concedes it: when nothing covers the horizon, the remaining
+#: choice is to stop taking orders the store cannot fill.
 ELIGIBLE_ACTIONS: tuple[str, ...] = (
     "pause_bundle",
     "replace_bundle_product",
     "update_product_price",
     "reorder_storefront",
     "request_restock",
+    "update_product_status",
 )
 
 

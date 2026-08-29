@@ -18,8 +18,8 @@ from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
-from margvia_agents.agents import commerce_director
-from margvia_agents.graph import StageError, StageInvoker
+from margvia_agents.agents import action_planner, commerce_director
+from margvia_agents.graph import StageError, StageInvoker, output_token_limit
 from margvia_agents.recorder import RunRecorder
 from margvia_platform.ports import Platform
 
@@ -27,6 +27,15 @@ from .conftest import GOAL_ID, INCIDENT_ID, STORE_ID
 
 ERROR_PROMPT_TOKENS = 1500
 ERROR_THOUGHT_TOKENS = 900
+
+
+def test_reasoning_heavy_planner_has_a_larger_bounded_output_budget() -> None:
+    assert output_token_limit(action_planner.STAGE_NAME) == 16384
+    assert output_token_limit(commerce_director.STAGE_NAME) == 8192
+    # Both bounds must stay well clear of a thinking model's reasoning budget:
+    # those tokens are spent from this same allowance before the JSON is
+    # emitted, so a bound sized for a non-reasoning model truncates a
+    # reasoning one into FAILED_SCHEMA.
 
 
 class ErrorGeminiLlm(BaseLlm):

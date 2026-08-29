@@ -431,6 +431,56 @@ def test_planner_omits_request_restock_when_not_eligible() -> None:
     assert all(tool != "request_restock" for tool, _ in _steps(output))
 
 
+def _stockout_context(*, eligible: list[str], active: bool = True) -> dict:
+    return {
+        "signal": {
+            "type": "inventory_plan_at_risk",
+            "entity_ids": ["SKU-A"],
+            "evidence": {
+                "available_inventory": 5,
+                "forecast_demand_until_goal_end": 46.2,
+                "resolve_threshold": 0.40,
+            },
+        },
+        "eligible_actions": eligible,
+        "catalog": [
+            {
+                "product_id": "p_a",
+                "sku": "SKU-A",
+                "price": 10.0,
+                "available": 5,
+                "velocity": 6,
+                "active": active,
+            },
+        ],
+        "storefront": {"featured_ids": [], "featured_product_id": None},
+        "include_no_action": True,
+        "constraints": {},
+    }
+
+
+def test_planner_stops_selling_when_no_replenishment_is_available() -> None:
+    """With no supply lever left, taking the SKU off sale is the honest option."""
+    context = _stockout_context(eligible=["update_product_status", "update_product_price"])
+    output = CandidatePlanSet.model_validate(generate_stage_output("ActionPlanner", context))
+    assert ("update_product_status", {"sku": "SKU-A", "active": False}) in _steps(output)
+
+
+def test_planner_keeps_selling_while_stock_can_still_be_ordered() -> None:
+    """A pause forfeits revenue a restock would have served, so restock wins."""
+    context = _stockout_context(eligible=["update_product_status", "request_restock"])
+    output = CandidatePlanSet.model_validate(generate_stage_output("ActionPlanner", context))
+    tools = {tool for tool, _ in _steps(output)}
+    assert "request_restock" in tools
+    assert "update_product_status" not in tools
+
+
+def test_planner_never_pauses_a_sku_that_is_already_off_sale() -> None:
+    context = _stockout_context(eligible=["update_product_status"], active=False)
+    output = CandidatePlanSet.model_validate(generate_stage_output("ActionPlanner", context))
+    assert all(tool != "update_product_status" for tool, _ in _steps(output))
+
+
 def test_planner_suppresses_a_rolled_back_price_step_despite_old_price() -> None:
     """The runner strips ``old_price`` before execution, so the rolled-back
     ledger record never carries it; suppression must match on sku+new_price

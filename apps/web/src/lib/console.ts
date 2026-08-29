@@ -832,7 +832,7 @@ export function diffRows(before: LooseDoc | null, after: LooseDoc | null): DiffR
 // Goal contract <-> editable form (PRD 22.1)
 // --------------------------------------------------------------------------
 
-/** Every registered tool (the PRD section 17 table plus request_restock). */
+/** Every registered tool (the PRD section 17 table plus the two extensions). */
 export const ALL_TOOLS: ToolName[] = [
   "update_product_price",
   "update_product_discount",
@@ -846,6 +846,7 @@ export const ALL_TOOLS: ToolName[] = [
   "update_free_shipping_threshold",
   "update_checkout_message",
   "request_restock",
+  "update_product_status",
   "rollback_action",
 ];
 

@@ -32,6 +32,7 @@ ALL_TOOLS = [
     "update_free_shipping_threshold",
     "update_checkout_message",
     "request_restock",
+    "update_product_status",
     "rollback_action",
 ]
 

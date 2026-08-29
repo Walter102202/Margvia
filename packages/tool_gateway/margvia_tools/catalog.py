@@ -1,4 +1,4 @@
-"""Registry of the gateway tools (PRD section 17 action catalog plus request_restock).
+"""Registry of the gateway tools (PRD section 17 action catalog plus two extensions).
 
 Maps each tool name to its parameter model and mutation implementation.
 ``rollback_action`` has no standalone ``apply`` function: restores need the
@@ -24,6 +24,7 @@ from .tools import update_checkout_message as _update_checkout_message
 from .tools import update_free_shipping_threshold as _update_free_shipping_threshold
 from .tools import update_product_discount as _update_product_discount
 from .tools import update_product_price as _update_product_price
+from .tools import update_product_status as _update_product_status
 from .tools.common import ApplyInput, ApplyOutput
 
 ApplyFn = Callable[[ApplyInput], Awaitable[ApplyOutput]]
@@ -77,6 +78,11 @@ TOOL_CATALOG: dict[str, ToolSpec] = {
     ),
     "request_restock": ToolSpec(
         "request_restock", p.RequestRestockParams, _request_restock.apply
+    ),
+    "update_product_status": ToolSpec(
+        "update_product_status",
+        p.UpdateProductStatusParams,
+        _update_product_status.apply,
     ),
     "rollback_action": ToolSpec(
         "rollback_action", p.RollbackActionParams, None, reversible=False

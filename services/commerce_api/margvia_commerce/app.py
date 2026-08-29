@@ -108,6 +108,12 @@ def create_app(
                 settings.shopify_admin_token,
             )
             owns_shopify_client = True
+        if settings.shopify_enabled and getattr(app.state, "shopify_client", None) is not None:
+            # The gateway is built at import time and the connection opens
+            # here, so the agent's write path is completed now: from this
+            # point a tool call changes the real store, not only Margvia's
+            # model of it.
+            app.state.gateway.attach_shopify(app.state.shopify_client)
         try:
             yield
         finally:

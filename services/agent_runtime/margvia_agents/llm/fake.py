@@ -831,6 +831,8 @@ def _changes_nothing(step: dict[str, Any], context: dict[str, Any]) -> bool:
         return float(params.get("new_price", -1.0)) == float(item["price"])
     if tool == "update_product_discount" and item is not None:
         return float(params.get("discount_pct", -1.0)) == float(item.get("discount_pct") or 0.0)
+    if tool == "update_product_status" and item is not None and item.get("active") is not None:
+        return bool(params.get("active")) == bool(item["active"])
     if tool == "pause_campaign":
         for campaign in context.get("campaigns") or []:
             if str(campaign.get("campaign_id")) == str(params.get("campaign_id")):
@@ -974,6 +976,34 @@ def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B00
                                 "units": units,
                                 "lead_time_days": 2,
                             },
+                        }
+                    ],
+                    verification,
+                    {"stockout_probability": threshold},
+                )
+            )
+        if (
+            sku
+            and "update_product_status" in eligible
+            # Only where no supply lever is on the table: while the stock can
+            # still be ordered, taking the product off sale forfeits revenue
+            # the store could have served. Proposed ahead of the demand-
+            # dampening plans below so the truncation to three candidates
+            # cannot drop the one honest answer left when nothing can be
+            # ordered — the store stops accepting orders it cannot fill.
+            and "request_restock" not in eligible
+            and catalog_by_sku.get(sku, {}).get("active")
+        ):
+            plans.append(
+                _plan(
+                    "stop-selling",
+                    f"Taking {sku} off sale stops the store accepting orders it "
+                    "cannot fill: no replenishment is available, so every further "
+                    "sale past the remaining stock becomes a refund.",
+                    [
+                        {
+                            "tool": "update_product_status",
+                            "parameters": {"sku": sku, "active": False},
                         }
                     ],
                     verification,

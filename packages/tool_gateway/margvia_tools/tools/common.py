@@ -17,7 +17,10 @@ service reads the same shapes)
 ``bundles/{bundle_id}``
     :class:`margvia_domain.entities.Bundle` dump: ``{bundle_id, store_id, name,
     product_skus, bundle_price, status ("active"|"paused"), created_at,
-    schema_version}``.
+    schema_version}``, plus ``external_discount_id`` when the bundle was created
+    in real-store mode: the global id of the Shopify buy-X-get-Y discount that
+    expresses it, which is the only way ``pause_bundle`` can address that
+    discount later.
 
 ``campaigns/{campaign_id}``
     :class:`margvia_domain.entities.Campaign` dump: ``{campaign_id, store_id,
@@ -55,13 +58,19 @@ service reads the same shapes)
     PRD section 20 defines no dedicated segments collection.
 """
 
+import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 
 from margvia_domain import InventoryAuthority, InventoryItem, project_inventory
-from margvia_platform.ports import Clock, DocumentStore
+from margvia_platform.ports import Clock, DocumentStore, VersionConflictError
 from pydantic import BaseModel, ValidationError
+
+from ..shopify.writer import Receipt, ShopifyWriter
+
+logger = logging.getLogger(__name__)
 
 PRODUCTS = "products"
 INVENTORY = "inventory"
@@ -117,6 +126,14 @@ class ApplyInput:
     params: BaseModel
     expected_resource_version: int | None = None
     inventory_authority: InventoryAuthority = "simulated"
+    #: Present only in real-store mode. ``None`` is the simulated store, and a
+    #: tool that ignores it behaves exactly as it did before Shopify existed —
+    #: which is what keeps flag-off byte-identical.
+    shopify: ShopifyWriter | None = None
+    #: Stable URI for the action being executed, sent to Shopify as the
+    #: reference document / idempotency key so a change in the store can be
+    #: traced back to the decision that made it.
+    action_uri: str | None = None
 
 
 @dataclass
@@ -129,6 +146,59 @@ class ApplyOutput:
     rollback_payload: dict[str, Any]
     events: list[EventDraft]
     constraint_evaluation: dict[str, Any] = field(default_factory=dict)
+
+
+async def write_through(
+    inp: ApplyInput,
+    apply_external: Callable[[ShopifyWriter], Awaitable[Receipt]],
+) -> dict[str, Any] | None:
+    """Apply the change in the real store BEFORE committing it locally.
+
+    Order matters, and this is the whole argument for it. Shopify is the
+    likeliest thing to refuse a change — a stale quantity, a missing scope, a
+    price the store rejects — and refusing first means nothing happened
+    anywhere: the tool fails cleanly and the action ledger's row is true. The
+    reverse order would leave the store changed while the ledger recorded a
+    failure, which is the one outcome an audit trail must never produce.
+
+    Returns the receipt to record on the action, or ``None`` in simulated mode
+    where the local write is the only write.
+    """
+    if inp.shopify is None:
+        return None
+    receipt = await apply_external(inp.shopify)
+    return receipt.as_dict()
+
+
+async def commit(
+    inp: ApplyInput,
+    collection: str,
+    doc_id: str,
+    data: dict[str, Any],
+    expected_version: int,
+    *,
+    undo_external: Callable[[ShopifyWriter], Awaitable[Receipt]] | None = None,
+) -> int:
+    """Commit the local document, undoing the external write if it conflicts.
+
+    The window between the external write and this commit is small but real:
+    another actor can bump the document's version in it. When that happens the
+    store has already changed, so the external change is reversed before the
+    conflict propagates — otherwise a failed action would leave a live change
+    behind it.
+    """
+    try:
+        return await inp.store.put(collection, doc_id, data, expected_version=expected_version)
+    except VersionConflictError:
+        if undo_external is not None and inp.shopify is not None:
+            try:
+                await undo_external(inp.shopify)
+            except Exception:  # the conflict is the error worth reporting
+                logger.exception(
+                    "could not reverse the Shopify write after a local version conflict",
+                    extra={"collection": collection, "doc_id": doc_id},
+                )
+        raise
 
 
 def require(

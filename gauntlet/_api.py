@@ -106,6 +106,17 @@ class MargviaApi:
 
     # -- observation --------------------------------------------------------
 
+    async def execute_tool(self, tool: str, payload: dict) -> dict:
+        """Run one gateway tool call through the internal route (PRD 17)."""
+        return await self._post(f"/internal/actions/{tool}", payload, internal=True)
+
+    async def rollback(self, action_id: str, *, requested_by: str = "gauntlet") -> dict:
+        return await self._post(
+            "/internal/actions/rollback",
+            {"action_id": action_id, "requested_by": requested_by},
+            internal=True,
+        )
+
     async def current_goal(self) -> dict:
         """The active goal, or an empty dict when the store has none yet."""
         response = await self._client.get(f"{self._base}/v1/goals/current")

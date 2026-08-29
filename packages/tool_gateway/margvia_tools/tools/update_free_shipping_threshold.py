@@ -8,6 +8,17 @@ Mutates ``stores/{store_id}`` (``storefront.free_shipping_threshold``) and
 emits ``storefront.layout_changed``. The inverse operation restores
 ``storefront.free_shipping_threshold`` only — restore dicts merge recursively,
 so sibling storefront keys other tools own survive a late rollback.
+
+In real-store mode the threshold reaches the store first (``write_through``):
+Shopify has no store-wide "free shipping over N" setting, so the threshold is
+the minimum subtotal of the ONE automatic free-shipping discount titled
+"Margvia free shipping", found and updated in place so repeated changes never
+stack competing discounts (``margvia_domain.shopify_map``,
+``stores.storefront.free_shipping_threshold``). A rollback points that same
+discount back at the previous subtotal, so undoing the change in Margvia undoes
+it in the store — except for a store that carried no threshold at all, where
+the discount did not exist before this call and there is no subtotal to return
+it to.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -18,9 +29,11 @@ from .common import (
     ApplyInput,
     ApplyOutput,
     EventDraft,
+    commit,
     load_store_doc,
     require,
     resolve_expected_version,
+    write_through,
 )
 
 EVENT_TYPE = "storefront.layout_changed"
@@ -51,7 +64,28 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         **strip_meta(store_doc),
         "storefront": {**storefront, "free_shipping_threshold": params.threshold},
     }
-    version = await inp.store.put(STORES, inp.store_id, data, expected_version=expected)
+
+    starts_at = inp.clock.now().isoformat().replace("+00:00", "Z")
+    receipt = await write_through(
+        inp,
+        lambda writer: writer.set_free_shipping_threshold(params.threshold, starts_at=starts_at),
+    )
+    version = await commit(
+        inp,
+        STORES,
+        inp.store_id,
+        data,
+        expected,
+        # A store that carried no threshold had no Margvia discount either, and
+        # the one this call just created has no threshold to be pointed back at.
+        undo_external=(
+            None
+            if previous is None
+            else lambda writer: writer.set_free_shipping_threshold(
+                float(previous), starts_at=starts_at
+            )
+        ),
+    )
     after = await inp.store.get(STORES, inp.store_id) or data
 
     return ApplyOutput(
@@ -76,6 +110,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             )
         ],
         constraint_evaluation={
-            "threshold_in_range": {"threshold": params.threshold, "min": minimum, "max": maximum}
+            "threshold_in_range": {"threshold": params.threshold, "min": minimum, "max": maximum},
+            **({"shopify": receipt} if receipt else {}),
         },
     )

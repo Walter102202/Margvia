@@ -1,0 +1,500 @@
+"""Turns a Margvia intent into Shopify identity plus one or more operations.
+
+The Tool Gateway's tools speak Margvia's vocabulary — a SKU, a threshold, a
+campaign id. Shopify speaks in global ids. This writer is the only place the
+two are joined, and it joins them through the ``shopify_links`` documents the
+catalog sync maintains, never by querying Shopify for a SKU at write time: the
+link is the identity Margvia already agreed with the store, so a rename or a
+duplicated SKU cannot silently retarget a write.
+
+Each method here is small and does one merchandising thing. Where a change has
+no single Shopify mutation (a free-shipping threshold is a discount that must
+be found or created, a bundle is a buy-X-get-Y discount) the method composes
+operations from :mod:`margvia_tools.shopify.operations` and returns a receipt
+naming every one it ran, so the action ledger records exactly what happened in
+the store.
+"""
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from margvia_domain.shopify_map import field_map, to_shopify_price
+
+from . import operations as ops
+from .protocol import ShopifyGraphQL
+
+SHOPIFY_LINKS = "shopify_links"
+
+#: Discounts the agent owns are addressed by title, so a repeated change edits
+#: the same discount instead of stacking a second one on the storefront.
+FREE_SHIPPING_TITLE = "Margvia free shipping"
+BUNDLE_TITLE_PREFIX = "Margvia bundle"
+
+#: Namespace for the shop metafields Margvia writes.
+METAFIELD_NAMESPACE = "margvia"
+
+#: The collection whose manual order is the storefront's featured row.
+FEATURED_COLLECTION_HANDLE = "frontpage"
+
+
+class ShopifyIdentityError(RuntimeError):
+    """No active Shopify link for a SKU the tool was asked to change."""
+
+
+@dataclass(frozen=True)
+class ShopifyLink:
+    """The identity of one Margvia SKU inside the store."""
+
+    sku: str
+    product_gid: str
+    variant_gid: str
+    inventory_item_gid: str
+    location_gid: str
+
+
+@dataclass
+class Receipt:
+    """What a write actually did in the store, for the action ledger."""
+
+    applied: bool
+    operations: list[str] = field(default_factory=list)
+    external_ids: dict[str, str] = field(default_factory=dict)
+    detail: dict[str, Any] = field(default_factory=dict)
+
+    def record(self, operation: str, **ids: str) -> None:
+        self.operations.append(operation)
+        self.external_ids.update({k: v for k, v in ids.items() if v})
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "applied": self.applied,
+            "operations": list(self.operations),
+            "external_ids": dict(self.external_ids),
+            **({"detail": self.detail} if self.detail else {}),
+        }
+
+
+class ShopifyWriter:
+    """Applies Margvia's decisions to the real store, one small operation at a time."""
+
+    def __init__(self, api: ShopifyGraphQL, store: Any, store_id: str) -> None:
+        self._api = api
+        self._store = store
+        self._store_id = store_id
+
+    # -- identity ----------------------------------------------------------
+
+    async def link(self, sku: str) -> ShopifyLink:
+        """The active link for ``sku``; raises when the catalog has not been synced."""
+        docs = await self._store.query(
+            SHOPIFY_LINKS,
+            [("store_id", "==", self._store_id), ("sku", "==", sku), ("active", "==", True)],
+            limit=1,
+        )
+        if not docs:
+            raise ShopifyIdentityError(
+                f"no active Shopify link for sku {sku!r}: run the catalog sync before "
+                "asking the agent to change this product in the store"
+            )
+        doc = docs[0]
+        missing = [
+            key
+            for key in ("product_gid", "variant_gid", "inventory_item_gid", "location_gid")
+            if not doc.get(key)
+        ]
+        if missing:
+            raise ShopifyIdentityError(f"Shopify link for {sku!r} is missing {missing}")
+        return ShopifyLink(
+            sku=sku,
+            product_gid=str(doc["product_gid"]),
+            variant_gid=str(doc["variant_gid"]),
+            inventory_item_gid=str(doc["inventory_item_gid"]),
+            location_gid=str(doc["location_gid"]),
+        )
+
+    # -- price -------------------------------------------------------------
+
+    async def set_price(self, sku: str, *, list_price: float, discount_pct: float) -> Receipt:
+        """Write Margvia's list price and markdown as Shopify's price pair.
+
+        The pair is the whole mapping: the customer pays
+        ``list_price * (1 - discount_pct)`` and sees ``list_price`` struck
+        through when there is a markdown. Sending the markdown as a Shopify
+        discount object instead would stack it on top of this price at
+        checkout (``margvia_domain.shopify_map``, ``products.price``).
+        """
+        row = field_map("products.price")
+        assert row.write_op == ops.SET_VARIANT_PRICE.name
+        link = await self.link(sku)
+        effective, compare_at = to_shopify_price(list_price, discount_pct)
+        variant: dict[str, Any] = {"id": link.variant_gid, "price": effective}
+        variant["compareAtPrice"] = compare_at
+        payload = await ops.execute(
+            self._api,
+            ops.SET_VARIANT_PRICE,
+            {"productId": link.product_gid, "variants": [variant]},
+        )
+        receipt = Receipt(applied=True)
+        receipt.record(ops.SET_VARIANT_PRICE.name, variant=link.variant_gid)
+        receipt.detail = {
+            "price": float(effective),
+            "compare_at_price": compare_at,
+            "returned": (payload.get("productVariants") or [{}])[0],
+        }
+        return receipt
+
+    # -- availability ------------------------------------------------------
+
+    async def set_product_active(self, sku: str, *, active: bool) -> Receipt:
+        """Publish a product to the storefront or take it down (never archive)."""
+        link = await self.link(sku)
+        status = "ACTIVE" if active else "DRAFT"
+        await ops.execute(
+            self._api,
+            ops.SET_PRODUCT_STATUS,
+            {"product": {"id": link.product_gid, "status": status}},
+        )
+        receipt = Receipt(applied=True)
+        receipt.record(ops.SET_PRODUCT_STATUS.name, product=link.product_gid)
+        receipt.detail = {"status": status}
+        return receipt
+
+    async def set_inventory(
+        self, sku: str, *, quantity: int, expected_from: int, reference: str
+    ) -> Receipt:
+        """Set units on the shelf to an exact number, refusing a stale expectation.
+
+        ``expected_from`` is Shopify's ``changeFromQuantity``: the store rejects
+        the call when the location no longer holds that quantity, which is the
+        only protection against overwriting a sale that landed between the read
+        and the write.
+        """
+        link = await self.link(sku)
+        await ops.execute(
+            self._api,
+            ops.SET_INVENTORY_QUANTITY,
+            {
+                "input": {
+                    "reason": "correction",
+                    "name": "available",
+                    "referenceDocumentUri": reference,
+                    "quantities": [
+                        {
+                            "inventoryItemId": link.inventory_item_gid,
+                            "locationId": link.location_gid,
+                            "quantity": int(quantity),
+                            "changeFromQuantity": int(expected_from),
+                        }
+                    ],
+                },
+                "key": reference,
+            },
+        )
+        receipt = Receipt(applied=True)
+        receipt.record(ops.SET_INVENTORY_QUANTITY.name, inventory_item=link.inventory_item_gid)
+        receipt.detail = {"quantity": int(quantity), "change_from": int(expected_from)}
+        return receipt
+
+    async def adjust_inventory(
+        self, sku: str, *, delta: int, expected_from: int, reason: str, reference: str
+    ) -> Receipt:
+        """Move units on the shelf by a delta (a recount, damage, a write-off).
+
+        ``expected_from`` is required by the Admin API for the same reason the
+        absolute set requires it: the delta is applied only if the location
+        still holds the quantity the caller reasoned about.
+        """
+        link = await self.link(sku)
+        await ops.execute(
+            self._api,
+            ops.ADJUST_INVENTORY_QUANTITY,
+            {
+                "input": {
+                    "reason": reason,
+                    "name": "available",
+                    "referenceDocumentUri": reference,
+                    "changes": [
+                        {
+                            "delta": int(delta),
+                            "changeFromQuantity": int(expected_from),
+                            "inventoryItemId": link.inventory_item_gid,
+                            "locationId": link.location_gid,
+                        }
+                    ],
+                },
+                "key": reference,
+            },
+        )
+        receipt = Receipt(applied=True)
+        receipt.record(ops.ADJUST_INVENTORY_QUANTITY.name, inventory_item=link.inventory_item_gid)
+        receipt.detail = {"delta": int(delta), "change_from": int(expected_from), "reason": reason}
+        return receipt
+
+    # -- shipping ----------------------------------------------------------
+
+    async def set_free_shipping_threshold(self, threshold: float, *, starts_at: str) -> Receipt:
+        """Point the store's one Margvia free-shipping discount at a new subtotal."""
+        existing = await self._find_automatic_discount(FREE_SHIPPING_TITLE)
+        discount = {
+            "title": FREE_SHIPPING_TITLE,
+            "startsAt": starts_at,
+            "minimumRequirement": {
+                "subtotal": {"greaterThanOrEqualToSubtotal": f"{threshold:.2f}"}
+            },
+            "combinesWith": {"orderDiscounts": True, "productDiscounts": True},
+        }
+        receipt = Receipt(applied=True)
+        if existing:
+            await ops.execute(
+                self._api,
+                ops.UPDATE_FREE_SHIPPING_DISCOUNT,
+                {"id": existing, "discount": discount},
+            )
+            receipt.record(ops.UPDATE_FREE_SHIPPING_DISCOUNT.name, discount=existing)
+        else:
+            payload = await ops.execute(
+                self._api, ops.CREATE_FREE_SHIPPING_DISCOUNT, {"discount": discount}
+            )
+            created = (payload.get("automaticDiscountNode") or {}).get("id", "")
+            receipt.record(ops.CREATE_FREE_SHIPPING_DISCOUNT.name, discount=created)
+        receipt.detail = {"threshold": threshold}
+        return receipt
+
+    # -- storefront copy ---------------------------------------------------
+
+    async def set_shop_metafield(self, key: str, value: str) -> Receipt:
+        """Store one piece of storefront copy where the theme can read it."""
+        shop_gid = await self._shop_gid()
+        await ops.execute(
+            self._api,
+            ops.SET_SHOP_METAFIELD,
+            {
+                "metafields": [
+                    {
+                        "ownerId": shop_gid,
+                        "namespace": METAFIELD_NAMESPACE,
+                        "key": key,
+                        "type": "single_line_text_field",
+                        "value": value,
+                    }
+                ]
+            },
+        )
+        receipt = Receipt(applied=True)
+        receipt.record(ops.SET_SHOP_METAFIELD.name, shop=shop_gid)
+        receipt.detail = {"key": key}
+        return receipt
+
+    # -- storefront order --------------------------------------------------
+
+    async def reorder_featured(self, skus: list[str]) -> Receipt:
+        """Lead the storefront with these products, in this order."""
+        collection = await self._collection(FEATURED_COLLECTION_HANDLE)
+        if collection is None:
+            return Receipt(applied=False, detail={"reason": "no frontpage collection"})
+        collection_gid, sort_order = collection
+        receipt = Receipt(applied=True)
+        if sort_order != "MANUAL":
+            await ops.execute(
+                self._api,
+                ops.SET_COLLECTION_SORT_MANUAL,
+                {"collection": {"id": collection_gid, "sortOrder": "MANUAL"}},
+            )
+            receipt.record(ops.SET_COLLECTION_SORT_MANUAL.name, collection=collection_gid)
+        product_gids = []
+        for sku in skus:
+            link = await self.link(sku)
+            product_gids.append(link.product_gid)
+        # A product can only be moved inside a collection it belongs to.
+        for gid in product_gids:
+            await ops.execute(
+                self._api,
+                ops.SET_PRODUCT_COLLECTIONS,
+                {"product": {"id": gid, "collectionsToJoin": [collection_gid]}},
+            )
+        receipt.record(ops.SET_PRODUCT_COLLECTIONS.name, collection=collection_gid)
+        moves = [
+            {"id": gid, "newPosition": str(position)} for position, gid in enumerate(product_gids)
+        ]
+        if moves:
+            await ops.execute(
+                self._api,
+                ops.REORDER_COLLECTION_PRODUCTS,
+                {"id": collection_gid, "moves": moves},
+            )
+            receipt.record(ops.REORDER_COLLECTION_PRODUCTS.name, collection=collection_gid)
+        receipt.detail = {"order": skus}
+        return receipt
+
+    # -- marketing ---------------------------------------------------------
+
+    async def upsert_campaign(
+        self,
+        campaign_id: str,
+        *,
+        title: str,
+        active: bool,
+        daily_budget: float,
+        currency: str = "USD",
+    ) -> Receipt:
+        """Create or update the campaign, addressed by Margvia's own id.
+
+        ``remoteId`` is the Margvia campaign id, which makes this operation
+        idempotent in the store: a redelivered create updates the same activity
+        rather than opening a second one.
+        """
+        payload = await ops.execute(
+            self._api,
+            ops.UPSERT_MARKETING_ACTIVITY,
+            {
+                "input": {
+                    "title": title,
+                    "remoteId": campaign_id,
+                    "status": "ACTIVE" if active else "PAUSED",
+                    "remoteUrl": f"https://margvia.local/campaigns/{campaign_id}",
+                    "tactic": "AD",
+                    "marketingChannelType": "DISPLAY",
+                    # Shopify rejects a non-hierarchical activity with neither
+                    # UTM parameters nor a URL parameter value.
+                    "utm": {
+                        "campaign": campaign_id,
+                        "medium": "display",
+                        "source": "margvia",
+                    },
+                    "budget": {
+                        "budgetType": "DAILY",
+                        "total": {"amount": f"{daily_budget:.2f}", "currencyCode": currency},
+                    },
+                }
+            },
+        )
+        receipt = Receipt(applied=True)
+        activity = (payload.get("marketingActivity") or {}).get("id", "")
+        receipt.record(ops.UPSERT_MARKETING_ACTIVITY.name, marketing_activity=activity)
+        receipt.detail = {"status": "ACTIVE" if active else "PAUSED", "daily_budget": daily_budget}
+        return receipt
+
+    async def delete_campaign(self, campaign_id: str) -> Receipt:
+        """Remove a campaign the agent created."""
+        await ops.execute(
+            self._api, ops.DELETE_MARKETING_ACTIVITY, {"remoteId": campaign_id}
+        )
+        receipt = Receipt(applied=True)
+        receipt.record(ops.DELETE_MARKETING_ACTIVITY.name)
+        return receipt
+
+    # -- bundles -----------------------------------------------------------
+
+    async def create_bundle_discount(
+        self, bundle_id: str, *, skus: list[str], discount_pct: float, starts_at: str
+    ) -> Receipt:
+        """Express a Margvia bundle as a buy-X-get-Y automatic discount."""
+        if len(skus) < 2:
+            return Receipt(applied=False, detail={"reason": "a bundle needs at least two products"})
+        gids = []
+        for sku in skus:
+            link = await self.link(sku)
+            gids.append(link.product_gid)
+        payload = await ops.execute(
+            self._api,
+            ops.CREATE_BXGY_DISCOUNT,
+            {
+                "discount": {
+                    "title": f"{BUNDLE_TITLE_PREFIX} {bundle_id}",
+                    "startsAt": starts_at,
+                    "customerBuys": {
+                        "value": {"quantity": "1"},
+                        "items": {"products": {"productsToAdd": gids[:-1]}},
+                    },
+                    "customerGets": {
+                        "value": {
+                            "discountOnQuantity": {
+                                "quantity": "1",
+                                "effect": {"percentage": round(discount_pct, 4)},
+                            }
+                        },
+                        "items": {"products": {"productsToAdd": gids[-1:]}},
+                    },
+                    "combinesWith": {"orderDiscounts": True, "shippingDiscounts": True},
+                }
+            },
+        )
+        created = (payload.get("automaticDiscountNode") or {}).get("id", "")
+        receipt = Receipt(applied=True)
+        receipt.record(ops.CREATE_BXGY_DISCOUNT.name, discount=created)
+        receipt.detail = {"skus": skus, "discount_pct": discount_pct}
+        return receipt
+
+    async def set_discount_active(self, discount_gid: str, *, active: bool) -> Receipt:
+        """Turn one of the agent's discounts on or off without losing it."""
+        operation = ops.SET_DISCOUNT_ACTIVE if active else ops.SET_DISCOUNT_INACTIVE
+        await ops.execute(self._api, operation, {"id": discount_gid})
+        receipt = Receipt(applied=True)
+        receipt.record(operation.name, discount=discount_gid)
+        return receipt
+
+    # -- restock -----------------------------------------------------------
+
+    async def create_transfer(self, sku: str, *, units: int, reference: str) -> Receipt:
+        """Open a stock transfer so the merchant sees the units on the way."""
+        link = await self.link(sku)
+        payload = await ops.execute(
+            self._api,
+            ops.CREATE_INVENTORY_TRANSFER,
+            {
+                "input": {
+                    "destinationLocationId": link.location_gid,
+                    "referenceName": reference,
+                    "note": f"Margvia restock of {sku}",
+                    "lineItems": [
+                        {"inventoryItemId": link.inventory_item_gid, "quantity": int(units)}
+                    ],
+                },
+                "key": reference,
+            },
+        )
+        transfer = (payload.get("inventoryTransfer") or {}).get("id", "")
+        receipt = Receipt(applied=True)
+        receipt.record(ops.CREATE_INVENTORY_TRANSFER.name, transfer=transfer)
+        receipt.detail = {"units": int(units)}
+        return receipt
+
+    # -- reads used to address what already exists -------------------------
+
+    async def _shop_gid(self) -> str:
+        data = await ops.fetch(self._api, "read_shop", "{ shop { id } }")
+        return str((data.get("shop") or {}).get("id") or "")
+
+    async def _collection(self, handle: str) -> tuple[str, str] | None:
+        data = await ops.fetch(
+            self._api,
+            "read_collection",
+            """
+            query MargviaCollection($query: String!) {
+              collections(first: 1, query: $query) { nodes { id sortOrder } }
+            }
+            """,
+            {"query": f"handle:{handle}"},
+        )
+        nodes = (data.get("collections") or {}).get("nodes") or []
+        if not nodes:
+            return None
+        return str(nodes[0]["id"]), str(nodes[0].get("sortOrder") or "")
+
+    async def _find_automatic_discount(self, title: str) -> str | None:
+        data = await ops.fetch(
+            self._api,
+            "read_automatic_discounts",
+            """
+            query MargviaDiscount($query: String!) {
+              automaticDiscountNodes(first: 5, query: $query) {
+                nodes { id automaticDiscount { ... on DiscountAutomaticFreeShipping { title } } }
+              }
+            }
+            """,
+            {"query": f"title:'{title}'"},
+        )
+        for node in (data.get("automaticDiscountNodes") or {}).get("nodes") or []:
+            if ((node.get("automaticDiscount") or {}).get("title") or "") == title:
+                return str(node["id"])
+        return None

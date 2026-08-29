@@ -56,6 +56,7 @@ ENTITY_PARAMETER_KEYS: Final[dict[str, tuple[str, ...]]] = {
     "update_free_shipping_threshold": (),
     "update_checkout_message": (),
     "request_restock": ("sku",),
+    "update_product_status": ("sku",),
 }
 
 #: Store-level tools act on one fixed pseudo-entity.
@@ -79,6 +80,7 @@ SUMMARY_PARAMETER_KEYS: Final[dict[str, tuple[str, ...]]] = {
     "update_free_shipping_threshold": ("threshold",),
     "update_checkout_message": ("template_id",),
     "request_restock": ("sku", "units", "lead_time_days"),
+    "update_product_status": ("sku", "active"),
 }
 
 #: Tools whose call has a direction: the parameter that moves, and where the
@@ -88,6 +90,15 @@ DIRECTIONAL_TOOLS: Final[dict[str, str]] = {
     "update_product_price": "new_price",
     "update_product_discount": "discount_pct",
     "update_free_shipping_threshold": "threshold",
+    "update_product_status": "active",
+}
+
+#: For the SKU-scoped directional tools, the catalog-row field holding the
+#: value the call moves FROM (the planner context's own reading of the store).
+_CATALOG_FIELD: Final[dict[str, str]] = {
+    "update_product_price": "price",
+    "update_product_discount": "discount_pct",
+    "update_product_status": "active",
 }
 
 ROLLBACK_TOOL: Final[str] = "rollback_action"
@@ -113,12 +124,27 @@ def _number(value: Any) -> float | None:
     return float(value)
 
 
+def _directional_value(value: Any) -> float | None:
+    """The comparable magnitude of a directional parameter, flags included.
+
+    ``_number`` refuses booleans deliberately — a price is never ``True`` — but
+    one directional parameter IS a flag (``update_product_status.active``).
+    Without a number for it, taking a SKU off sale and putting it back would
+    share the undirected fingerprint ``(tool, sku, None)``, and the guard below
+    treats an unknown direction as the same call: a pause that verified HARMFUL
+    would then bar the very step that undoes it.
+    """
+    if isinstance(value, bool):
+        return float(value)
+    return _number(value)
+
+
 def change_direction(tool: str, parameters: Mapping[str, Any], previous: float | None) -> str | None:
     """``increase`` / ``decrease`` for a directional tool; ``None`` when unknown or n/a."""
     key = DIRECTIONAL_TOOLS.get(tool)
     if key is None or previous is None:
         return None
-    target = _number(parameters.get(key))
+    target = _directional_value(parameters.get(key))
     if target is None or target == previous:
         return None
     return "increase" if target > previous else "decrease"
@@ -133,6 +159,8 @@ def previous_value_from_ledger(tool: str, action_doc: Mapping[str, Any]) -> floa
         return _number(before.get("price"))
     if tool == "update_product_discount":
         return _number(before.get("discount_pct"))
+    if tool == "update_product_status":
+        return _directional_value(before.get("active"))
     if tool == "update_free_shipping_threshold":
         storefront = before.get("storefront")
         if isinstance(storefront, Mapping):
@@ -147,12 +175,12 @@ def previous_value_from_context(
     storefront: Mapping[str, Any] | None,
 ) -> float | None:
     """The value a PROPOSED directional step would move from (store state first)."""
-    if tool in ("update_product_price", "update_product_discount"):
+    field = _CATALOG_FIELD.get(tool)
+    if field is not None:
         sku = parameters.get("sku")
         for row in catalog or []:
             if row.get("sku") == sku:
-                field = "price" if tool == "update_product_price" else "discount_pct"
-                current = _number(row.get(field))
+                current = _directional_value(row.get(field))
                 if current is not None:
                     return current
         if tool == "update_product_price":

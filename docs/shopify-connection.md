@@ -23,13 +23,16 @@ Real when enabled:
 - Shopify redelivery idempotency through `X-Shopify-Webhook-Id` and natural resource keys.
 - Shopper-visible stock from synchronized `on_hand - reserved`. Local Margvia inbound lots are
   not credited because Shopify remains authoritative.
-- A read-only simulation boundary: storefront purchase controls are hidden, and public simulated
+- A closed simulated-write boundary (the agent's own tools are unaffected — they write the store,
+  `docs/shopify-tools.md`): storefront purchase controls are hidden, and public simulated
   order/inventory, Scenario Lab playback and sandbox mutation routes answer a deterministic 409.
 
 Explicitly not implemented in this PR:
 
-- Admin API writes, merchant approval, or remote rollback. Those belong to the follow-up
-  outbound-execution PR.
+- Admin API writes, merchant approval, or remote rollback. The outbound-execution work has since
+  landed and is documented in [`docs/shopify-tools.md`](shopify-tools.md) (PRD section 35.11–35.16):
+  the tools do write the store, and rollback reverses it for four of them. Merchant approval of an
+  outbound change is still not implemented, in this mode or any other.
 - Multiple Shopify locations.
 - Partial-refund and order-edit reconciliation.
 - Shopify session/product-view/cart telemetry; real-data conversion and checkout-friction
@@ -101,8 +104,9 @@ The platform building blocks are:
    - storefront stock reflects the synchronized location and has no simulated `Buy now` control;
    - redelivery reports deduplicated and causes no second mutation.
 
-The current demo stops there. It does not claim that approving a Margvia plan writes back to
-Shopify; that is the next integration layer.
+That is where this document stops: it certifies the inbound half only. A Margvia decision does now
+write back to Shopify — the tools, their execution order, rollback and the live proof are in
+[`docs/shopify-tools.md`](shopify-tools.md).
 
 ## Secrets handling
 

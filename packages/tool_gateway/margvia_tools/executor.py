@@ -72,8 +72,15 @@ from margvia_platform.ports import Platform, VersionConflictError
 from pydantic import ValidationError
 
 from .catalog import TOOL_CATALOG, get_tool
-from .compensation import compensation_idempotency_key, rollback_idempotency_key
+from .compensation import (
+    INVERTIBLE_IN_STORE,
+    compensation_idempotency_key,
+    rollback_idempotency_key,
+)
 from .params import RollbackActionParams
+from .shopify.operations import ShopifyWriteError
+from .shopify.protocol import ShopifyGraphQL
+from .shopify.writer import ShopifyIdentityError, ShopifyWriter
 from .tools.common import ApplyInput, ApplyOutput, EventDraft, PreconditionError
 from .tools.rollback_action import apply_restore_operations, event_type_for_restore
 
@@ -91,6 +98,10 @@ ERROR_INVALID_PARAMETERS = "INVALID_PARAMETERS"
 ERROR_PRECONDITION_FAILED = "PRECONDITION_FAILED"
 ERROR_VERSION_CONFLICT = "VERSION_CONFLICT"
 ERROR_TOOL_EXECUTION = "TOOL_EXECUTION_ERROR"
+#: The real store rejected the change. Distinct from a local precondition
+#: because the merchant can act on it (grant a scope, resync the catalog)
+#: and because it proves the store, not Margvia, refused.
+ERROR_EXTERNAL_STORE_REJECTED = "EXTERNAL_STORE_REJECTED"
 
 ExecutionStatus = Literal["SUCCESS", "FAILED", "SKIPPED_IDEMPOTENT"]
 PlanStatus = Literal["SUCCESS", "FAILED_COMPENSATED", "FAILED_PARTIAL"]
@@ -168,13 +179,60 @@ class PlanExecutionResult:
 class ToolGateway:
     """Executes typed tool calls against the platform's document store and bus."""
 
-    def __init__(self, platform: Platform, producer_version: str):
+    def __init__(
+        self,
+        platform: Platform,
+        producer_version: str,
+        shopify_api: "ShopifyGraphQL | None" = None,
+    ):
         self._platform = platform
         self._settings = platform.settings
         self._store = platform.store
         self._bus = platform.bus
         self._clock = platform.clock
         self._producer_version = producer_version
+        # Real-store mode only. Without a connection every tool sees
+        # ``ApplyInput.shopify is None`` and mutates Margvia alone, which is
+        # the behaviour the whole simulated-mode test suite pins.
+        self._shopify: ShopifyWriter | None = (
+            ShopifyWriter(shopify_api, platform.store, platform.settings.store_id)
+            if shopify_api is not None and platform.settings.shopify_enabled
+            else None
+        )
+
+    def attach_shopify(self, shopify_api: "ShopifyGraphQL") -> None:
+        """Give the gateway its store connection once the service has opened one.
+
+        ``commerce_api`` builds the gateway at import time and the Shopify
+        client in its lifespan, so the connection arrives after construction.
+        """
+        if self._settings.shopify_enabled:
+            self._shopify = ShopifyWriter(
+                shopify_api, self._platform.store, self._settings.store_id
+            )
+
+    async def _reverse_in_store(self, inverses: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Replay a rollback payload's store inverses, newest change first.
+
+        The payload names a method from
+        :data:`margvia_tools.compensation.INVERTIBLE_IN_STORE` and its
+        arguments; nothing else is callable, because this data was written to
+        the ledger by an earlier process and is replayed here without review.
+        """
+        if not inverses or self._shopify is None:
+            return []
+        receipts: list[dict[str, Any]] = []
+        for inverse in reversed(inverses):
+            method = str(inverse.get("method") or "")
+            if method not in INVERTIBLE_IN_STORE:
+                raise PreconditionError(
+                    "ROLLBACK_STORE_INVERSE",
+                    f"rollback payload names {method!r}, which is not an invertible store operation",
+                    {"method": method},
+                )
+            receipt = await getattr(self._shopify, method)(**dict(inverse.get("kwargs") or {}))
+            receipts.append(receipt.as_dict())
+        return receipts
 
     # ------------------------------------------------------------------ execute
 
@@ -259,6 +317,8 @@ class ToolGateway:
                                 if self._settings.shopify_enabled
                                 else "simulated"
                             ),
+                            shopify=self._shopify,
+                            action_uri=f"margvia://action/{req.action_id}",
                         )
                     )
                 constraint_evaluation = out.constraint_evaluation
@@ -276,6 +336,16 @@ class ToolGateway:
                     "failed_check": exc.check,
                     "message": exc.message,
                     "observed": exc.evaluation,
+                }
+            except (ShopifyWriteError, ShopifyIdentityError) as exc:
+                # The store refused the change (a stale quantity, a price it
+                # will not take, a SKU the catalog sync never linked). Nothing
+                # was mutated anywhere: the external write runs before the
+                # local commit precisely so this failure costs nothing.
+                status, error_code = "FAILED", ERROR_EXTERNAL_STORE_REJECTED
+                constraint_evaluation = {
+                    "failed_check": "SHOPIFY_WRITE_REJECTED",
+                    "message": str(exc),
                 }
             except VersionConflictError as exc:
                 status, error_code = "FAILED", ERROR_VERSION_CONFLICT
@@ -578,11 +648,17 @@ class ToolGateway:
                 {"action_id": params.action_id},
             )
 
+        # The store is reverted before the local documents, mirroring the
+        # forward path: if the shop refuses the inverse, Margvia has not yet
+        # claimed the decision was undone.
+        store_inverses = await self._reverse_in_store(payload.get("store_inverses") or [])
         results = await apply_restore_operations(self._store, self._clock, operations)
         before_state = {
             f"{r.collection}/{r.doc_id}": (r.before or {}) for r in results
         }
         after_state = {f"{r.collection}/{r.doc_id}": r.after for r in results}
+        if store_inverses:
+            after_state["shopify"] = {"reversed": store_inverses}
         events = [
             EventDraft(
                 event_type=event_type_for_restore(r.collection, r.after),

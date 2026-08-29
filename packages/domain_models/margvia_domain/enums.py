@@ -3,7 +3,7 @@
 from enum import IntEnum, StrEnum
 from typing import Literal
 
-# --- Tool catalog (the PRD section 17 dozen plus request_restock) --------------------------------
+# --- Tool catalog (the PRD section 17 dozen plus request_restock, update_product_status) ---------
 
 ToolName = Literal[
     "update_product_price",
@@ -18,6 +18,7 @@ ToolName = Literal[
     "update_free_shipping_threshold",
     "update_checkout_message",
     "request_restock",
+    "update_product_status",
     "rollback_action",
 ]
 
@@ -35,6 +36,7 @@ TOOL_NAMES: frozenset[str] = frozenset(
         "update_free_shipping_threshold",
         "update_checkout_message",
         "request_restock",
+        "update_product_status",
         "rollback_action",
     }
 )

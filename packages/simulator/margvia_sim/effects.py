@@ -1,7 +1,7 @@
 """Per-tool deterministic effect models for plan simulation (PRD sections 16.1-16.2).
 
 The simulator answers "what would this plan do to the business over the goal
-horizon?" with pure, seed-deterministic code. Each of the twelve gateway tools
+horizon?" with pure, seed-deterministic code. Each registered gateway tool
 has an effect model here; effects compose **sequentially** over a mutable
 :class:`SimState` built from a deep-copied :class:`~margvia_domain.summaries.BusinessSnapshot`.
 
@@ -78,6 +78,10 @@ TOOL_FAMILIES: Final[dict[str, str]] = {
     "update_free_shipping_threshold": "checkout",
     "update_checkout_message": "checkout",
     "request_restock": "inventory",
+    # Taking a product off sale is a merchandising decision, not a supply one:
+    # the demand it removes is certain, but where that demand goes is the same
+    # open question every placement change carries.
+    "update_product_status": "merchandising",
     "rollback_action": "rollback",
 }
 
@@ -313,6 +317,10 @@ class SkuState:
     #: horizon start: snapshot inbound lots plus any request_restock step.
     #: Credited on arrival day by the Monte-Carlo stockout probability.
     inbound_arrivals: list[tuple[int, int]] = field(default_factory=list)
+    #: Standalone demand parked by an ``update_product_status`` step that took
+    #: the SKU off sale, so a later step in the same plan that puts it back on
+    #: sale restores what it removed. ``None`` means the SKU is on sale.
+    paused_demand_per_day: float | None = None
 
     def units_arriving_within(self, horizon_days: int) -> int:
         """Total inbound units whose arrival day falls inside the horizon."""
@@ -1110,6 +1118,49 @@ def _apply_request_restock(
         )
 
 
+def _apply_update_product_status(
+    state: SimState, params: Mapping[str, Any], config: SimulationConfig
+) -> None:
+    """Off sale: the SKU's standalone demand is zero for the rest of the horizon.
+
+    Zero, not reduced: a delisted product cannot be ordered at all, which is
+    the entire point of the action — the store stops taking orders it cannot
+    fill. The removed demand does NOT reappear on substitutes here; unlike a
+    placement change, nothing is put in front of the shopper in its place, so
+    claiming the traffic converts elsewhere would credit the plan with revenue
+    no mechanism produces. Bundle draw on the SKU is unaffected: pausing the
+    bundle is a separate decision, and its own tool.
+    """
+    tool = "update_product_status"
+    sku_state = state.skus.get(params.get("sku", ""))
+    active = params.get("active")
+    if sku_state is None:
+        _note(state, tool, f"unknown sku {params.get('sku')!r}; no effect")
+        return
+    if not isinstance(active, bool):
+        _note(state, tool, f"invalid active {active!r}; no effect")
+        return
+    if not active:
+        if sku_state.paused_demand_per_day is not None:
+            _note(state, tool, f"{sku_state.sku} is already off sale in this plan; no effect")
+            return
+        sku_state.paused_demand_per_day = sku_state.demand_per_day
+        sku_state.demand_per_day = 0.0
+        return
+    if sku_state.paused_demand_per_day is None:
+        # The baseline velocity of a SKU nobody paused already prices it as
+        # listed, so there is no demand held back for this step to release.
+        _note(
+            state,
+            tool,
+            f"{sku_state.sku} was not taken off sale in this plan; its baseline "
+            "demand already assumes it is on sale, so putting it back adds nothing",
+        )
+        return
+    sku_state.demand_per_day = sku_state.paused_demand_per_day
+    sku_state.paused_demand_per_day = None
+
+
 def _apply_rollback_action(
     state: SimState, params: Mapping[str, Any], config: SimulationConfig
 ) -> None:
@@ -1131,5 +1182,6 @@ _EFFECTS: Final[dict[str, Any]] = {
     "update_free_shipping_threshold": _apply_update_free_shipping_threshold,
     "update_checkout_message": _apply_update_checkout_message,
     "request_restock": _apply_request_restock,
+    "update_product_status": _apply_update_product_status,
     "rollback_action": _apply_rollback_action,
 }

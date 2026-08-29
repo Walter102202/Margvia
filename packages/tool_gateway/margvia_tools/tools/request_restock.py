@@ -19,6 +19,14 @@ Preconditions:
 Mutates ``inventory/{sku}`` and emits ``inventory.inbound_confirmed``. The
 inverse operation restores the ``inbound`` list only — cancelling the pending
 lot while leaving ``on_hand`` / ``reserved`` to whatever other actors did.
+
+In real-store mode the order reaches the store first (``write_through``): the
+requested units become a Shopify inventory transfer into the SKU's stocked
+location, so the merchant sees the same expected delivery the forecast is
+already counting on (``margvia_domain.shopify_map``, ``inventory.inbound``).
+That transfer has no inverse in this API, so a rollback cancels the local lot
+alone and leaves the transfer standing for the merchant to close — the honest
+record of an order that really was placed.
 """
 
 from datetime import timedelta
@@ -37,8 +45,10 @@ from .common import (
     ApplyInput,
     ApplyOutput,
     EventDraft,
+    commit,
     require_active_product_by_sku,
     resolve_expected_version,
+    write_through,
 )
 
 EVENT_TYPE = "inventory.inbound_confirmed"
@@ -71,7 +81,15 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         }
     else:
         data = {**strip_meta(inventory), "inbound": new_inbound}
-    version = await inp.store.put(INVENTORY, params.sku, data, expected_version=expected)
+    receipt = await write_through(
+        inp,
+        lambda writer: writer.create_transfer(
+            params.sku,
+            units=params.units,
+            reference=inp.action_uri or f"margvia://restock/{params.sku}/{eta.isoformat()}",
+        ),
+    )
+    version = await commit(inp, INVENTORY, params.sku, data, expected)
     after = await inp.store.get(INVENTORY, params.sku) or data
 
     return ApplyOutput(
@@ -106,5 +124,6 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             "units": params.units,
             "lead_time_days": params.lead_time_days,
             "eta": eta.isoformat(),
+            **({"shopify": receipt} if receipt else {}),
         },
     )

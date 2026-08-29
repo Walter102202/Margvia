@@ -10,18 +10,28 @@ Preconditions (section 17 table "Within price-change and margin limits"):
 Mutates ``products/{product_id}`` and emits ``product.price_changed``. The
 inverse operation restores ``price`` only, so fields other actors legitimately
 change before a late rollback (``discount_pct``, ``unit_cost``) survive it.
+
+In real-store mode the price reaches the store first (``write_through``): the
+customer-facing price is the list price net of the SKU's standing markdown, and
+the struck-through price beside it is the list price itself, which is the pair
+Shopify uses to express what Margvia carries in two fields
+(``margvia_domain.shopify_map``, ``products.price``). A rollback restores that
+same pair from the recorded before-state, so undoing a price change in Margvia
+undoes it in the store.
 """
 
-from ..compensation import build_rollback_payload, restore_operation, strip_meta
+from ..compensation import build_rollback_payload, restore_operation, store_inverse, strip_meta
 from ..params import UpdateProductPriceParams
 from .common import (
     PRODUCTS,
     ApplyInput,
     ApplyOutput,
     EventDraft,
+    commit,
     require,
     require_active_product_by_sku,
     resolve_expected_version,
+    write_through,
 )
 
 EVENT_TYPE = "product.price_changed"
@@ -44,9 +54,26 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
 
     product_id = str(product["product_id"])
     old_price = float(product["price"])
+    discount_pct = float(product.get("discount_pct", 0.0))
     expected = resolve_expected_version(product, inp.expected_resource_version)
     data = {**strip_meta(product), "price": params.new_price}
-    version = await inp.store.put(PRODUCTS, product_id, data, expected_version=expected)
+
+    receipt = await write_through(
+        inp,
+        lambda writer: writer.set_price(
+            params.sku, list_price=params.new_price, discount_pct=discount_pct
+        ),
+    )
+    version = await commit(
+        inp,
+        PRODUCTS,
+        product_id,
+        data,
+        expected,
+        undo_external=lambda writer: writer.set_price(
+            params.sku, list_price=old_price, discount_pct=discount_pct
+        ),
+    )
     after = await inp.store.get(PRODUCTS, product_id) or data
 
     return ApplyOutput(
@@ -56,6 +83,14 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         rollback_payload=build_rollback_payload(
             restore_operation(PRODUCTS, product_id, {"price": old_price}),
             note=f"restore price of {params.sku} to {old_price}",
+            store_inverses=[
+                store_inverse(
+                    "set_price",
+                    sku=params.sku,
+                    list_price=old_price,
+                    discount_pct=discount_pct,
+                )
+            ],
         ),
         events=[
             EventDraft(
@@ -73,5 +108,6 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         constraint_evaluation={
             "product_active": True,
             "margin_non_negative": {"new_price": params.new_price, "unit_cost": unit_cost},
+            **({"shopify": receipt} if receipt else {}),
         },
     )

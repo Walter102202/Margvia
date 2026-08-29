@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from margvia_domain.shopify_map import from_shopify_price
 from margvia_platform.ports import Platform
 
 logger = logging.getLogger(__name__)
@@ -16,7 +17,14 @@ PRODUCTS = "products"
 INVENTORY = "inventory"
 SHOPIFY_LINKS = "shopify_links"
 
-DEFAULT_ELASTICITY = -1.2
+#: Only ever used for a product Margvia has not seen before. Shopify has no
+#: elasticity, so this number is invented — and it is the simulator's own
+#: invention (``margvia_sim.effects.SimulationConfig.default_elasticity``), so
+#: that a product whose elasticity was defaulted here behaves exactly like one
+#: the simulator defaulted itself. Two different guesses would make the same
+#: unknown product respond to a price move differently depending on which side
+#: filled the blank.
+DEFAULT_ELASTICITY = -1.5
 DEFAULT_COST_RATIO = 0.6
 DEFAULT_SAFETY_STOCK = 5
 
@@ -141,17 +149,22 @@ class ShopifyCatalogSync:
                     sku = f"{base_sku}-{suffix}"
                     suffix += 1
                 used_skus.add(sku)
-            price = float(node["price"])
+            # The pair, never either half alone: Margvia carries the list price
+            # and the markdown separately and multiplies them back together, so
+            # reading Shopify's (already marked-down) price into `price` while
+            # also deriving `discount_pct` from compareAtPrice takes the
+            # discount off twice (margvia_domain.shopify_map).
+            paid = float(node["price"])
+            compare_at = node.get("compareAtPrice")
+            price, discount_pct = from_shopify_price(
+                paid, float(compare_at) if compare_at else None
+            )
             unit_cost_raw = (inventory_item.get("unitCost") or {}).get("amount")
             unit_cost = (
                 float(unit_cost_raw)
                 if unit_cost_raw is not None
                 else round(price * DEFAULT_COST_RATIO, 2)
             )
-            compare_at = node.get("compareAtPrice")
-            discount_pct = 0.0
-            if compare_at and float(compare_at) > price > 0:
-                discount_pct = round(1 - price / float(compare_at), 4)
 
             variants.append(
                 CatalogVariant(
@@ -205,6 +218,13 @@ class ShopifyCatalogSync:
         for variant in variants:
             old_link = links_by_variant.get(variant.variant_tail)
             old_sku = str(old_link.get("sku") or "") if old_link else ""
+            # Elasticity has no Shopify counterpart, so a resync has nothing to
+            # say about it: re-defaulting it would throw away a value tuned for
+            # this product and silently change what the simulator predicts a
+            # price move will do, the same way re-defaulting safety_stock below
+            # would throw away the merchant's buffer.
+            current_product = await self._store.get(PRODUCTS, variant.product_id)
+            tuned_elasticity = (current_product or {}).get("elasticity")
             current_inventory = None
             if old_sku:
                 current_inventory = await self._store.get(INVENTORY, old_sku)
@@ -262,7 +282,11 @@ class ShopifyCatalogSync:
                     "price": variant.price,
                     "unit_cost": variant.unit_cost,
                     "discount_pct": variant.discount_pct,
-                    "elasticity": DEFAULT_ELASTICITY,
+                    "elasticity": (
+                        float(tuned_elasticity)
+                        if tuned_elasticity is not None
+                        else DEFAULT_ELASTICITY
+                    ),
                     "active": variant.active,
                     "schema_version": 1,
                 },

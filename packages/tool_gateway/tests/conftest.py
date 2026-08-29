@@ -1,4 +1,11 @@
-"""Fixtures for tool-gateway tests: in-memory platform, recording bus, seed data."""
+"""Fixtures for tool-gateway tests: in-memory platform, recording bus, seed data.
+
+Two platforms live here. The default one is the simulated store every tool test
+uses, where ``ApplyInput.shopify is None``. The ``shopify_*`` fixtures build the
+same seeded world in real-store mode, with a fake Admin API recording what the
+writer issues — the only way to assert that a decision reaches the merchant's
+shop without a live store.
+"""
 
 from typing import Any
 
@@ -9,9 +16,12 @@ from margvia_platform.local.store import InMemoryDocumentStore
 from margvia_platform.ports import Platform
 from margvia_platform.settings import Settings
 from margvia_tools.executor import ToolCallRequest, ToolGateway
+from margvia_tools.shopify.operations import OPERATIONS
 
 STORE_ID = "demo_store"
 PRODUCER_VERSION = "test-0.1.0"
+SHOPIFY_LOCATION_GID = "gid://shopify/Location/42"
+SHOPIFY_DISCOUNT_GID = "gid://shopify/DiscountAutomaticNode/1"
 
 
 class RecordingBus:
@@ -195,9 +205,69 @@ def seed_documents() -> dict[str, dict[str, dict[str, Any]]]:
     }
 
 
+def shopify_link_documents() -> dict[str, dict[str, Any]]:
+    """One catalog link per seeded SKU: the identity the writer joins through."""
+    return {
+        sku: {
+            "store_id": STORE_ID,
+            "sku": sku,
+            "product_gid": f"gid://shopify/Product/{index}",
+            "variant_gid": f"gid://shopify/ProductVariant/{index}",
+            "inventory_item_gid": f"gid://shopify/InventoryItem/{index}",
+            "location_gid": SHOPIFY_LOCATION_GID,
+            "active": True,
+        }
+        for index, sku in enumerate(("SKU-SHAMPOO", "SKU-COND", "SKU-SOAP"), start=1)
+    }
+
+
+class RecordingShopify:
+    """Admin API fake that records every operation the writer issues.
+
+    Every mutation is answered with the discount node the discount operations
+    read their created id back from; no other payload field is inspected by the
+    tools these fixtures drive.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def graphql(
+        self, query: str, variables: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        operation = next(op for op in OPERATIONS.values() if op.mutation == query)
+        self.calls.append((operation.name, dict(variables or {})))
+        return {
+            operation.payload_key: {
+                "automaticDiscountNode": {"id": SHOPIFY_DISCOUNT_GID},
+                "userErrors": [],
+            }
+        }
+
+    def only_call(self, operation: str) -> dict[str, Any]:
+        """Variables of the one call to ``operation``, asserting it happened once."""
+        matches = [variables for name, variables in self.calls if name == operation]
+        assert len(matches) == 1, f"expected one {operation} call, got {len(matches)}"
+        return matches[0]
+
+
 @pytest.fixture
 def settings() -> Settings:
     return Settings(_env_file=None, store_id=STORE_ID)
+
+
+@pytest.fixture
+def shopify_settings() -> Settings:
+    """Settings that put the gateway in real-store mode."""
+    return Settings(
+        _env_file=None,
+        store_id=STORE_ID,
+        shopify_enabled=True,
+        shopify_shop_domain="margvia-dev.myshopify.com",
+        shopify_admin_token="test-token",
+        shopify_webhook_secret="test-secret",
+        shopify_location_id=SHOPIFY_LOCATION_GID,
+    )
 
 
 @pytest.fixture
@@ -219,6 +289,32 @@ async def platform(settings: Settings, bus: RecordingBus) -> Platform:
 @pytest.fixture
 def gateway(platform: Platform) -> ToolGateway:
     return ToolGateway(platform, PRODUCER_VERSION)
+
+
+@pytest.fixture
+def shopify_api() -> RecordingShopify:
+    return RecordingShopify()
+
+
+@pytest.fixture
+async def shopify_platform(shopify_settings: Settings, bus: RecordingBus) -> Platform:
+    store = InMemoryDocumentStore()
+    documents = {**seed_documents(), "shopify_links": shopify_link_documents()}
+    for collection, docs in documents.items():
+        for doc_id, doc in docs.items():
+            await store.put(collection, doc_id, doc)
+    return Platform(
+        settings=shopify_settings,
+        store=store,
+        bus=bus,
+        tasks=NullTaskQueue(),
+        clock=SystemClock(),
+    )
+
+
+@pytest.fixture
+def shopify_gateway(shopify_platform: Platform, shopify_api: RecordingShopify) -> ToolGateway:
+    return ToolGateway(shopify_platform, PRODUCER_VERSION, shopify_api)
 
 
 def make_request(tool: str, parameters: dict, **overrides: Any) -> ToolCallRequest:

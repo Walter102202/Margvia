@@ -11,6 +11,14 @@ Mutates ``products/{product_id}`` and emits ``product.price_changed`` (the
 effective selling price changed). The inverse operation restores
 ``discount_pct`` only, so fields other actors legitimately change before a
 late rollback (``price``, ``unit_cost``) survive it.
+
+In real-store mode the markdown reaches the store first (``write_through``) as
+Shopify's price/compareAtPrice pair: the customer pays the list price net of the
+new markdown and sees the list price struck through beside it. It is never sent
+as a Shopify discount object, which would stack on top of the already
+marked-down price at checkout (``margvia_domain.shopify_map``,
+``products.discount_pct``). A rollback rewrites the same pair from the recorded
+before-state, so lifting a markdown in Margvia lifts it in the store.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -20,9 +28,11 @@ from .common import (
     ApplyInput,
     ApplyOutput,
     EventDraft,
+    commit,
     require,
     require_active_product_by_sku,
     resolve_expected_version,
+    write_through,
 )
 
 EVENT_TYPE = "product.price_changed"
@@ -51,7 +61,23 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
     old_discount = float(product.get("discount_pct", 0.0))
     expected = resolve_expected_version(product, inp.expected_resource_version)
     data = {**strip_meta(product), "discount_pct": params.discount_pct}
-    version = await inp.store.put(PRODUCTS, product_id, data, expected_version=expected)
+
+    receipt = await write_through(
+        inp,
+        lambda writer: writer.set_price(
+            params.sku, list_price=price, discount_pct=params.discount_pct
+        ),
+    )
+    version = await commit(
+        inp,
+        PRODUCTS,
+        product_id,
+        data,
+        expected,
+        undo_external=lambda writer: writer.set_price(
+            params.sku, list_price=price, discount_pct=old_discount
+        ),
+    )
     after = await inp.store.get(PRODUCTS, product_id) or data
 
     return ApplyOutput(
@@ -79,5 +105,6 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         constraint_evaluation={
             "product_active": True,
             "margin_non_negative": {"effective_price": effective_price, "unit_cost": unit_cost},
+            **({"shopify": receipt} if receipt else {}),
         },
     )

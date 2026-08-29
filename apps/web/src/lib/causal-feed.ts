@@ -463,7 +463,7 @@ export function cycleStatus(
 // Actions + measured results
 // --------------------------------------------------------------------------
 
-/** Merchant noun phrases for the 12 gateway tools (PRD section 17). */
+/** Merchant noun phrases for every gateway tool (PRD section 17 plus extensions). */
 const TOOL_LABELS: Record<string, string> = {
   update_product_price: "Price adjustment",
   update_product_discount: "Discount adjustment",
@@ -477,6 +477,7 @@ const TOOL_LABELS: Record<string, string> = {
   update_free_shipping_threshold: "Free-shipping threshold change",
   update_checkout_message: "Checkout message update",
   request_restock: "Inventory restock request",
+  update_product_status: "Product taken off sale, or put back",
   rollback_action: "Reversal of an earlier change",
 };
 

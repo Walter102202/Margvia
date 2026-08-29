@@ -6,7 +6,7 @@ Margvia is a 24/7 agentic commerce operator for small and medium online stores. 
 
 > "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts."
 
-After the merchant confirms that operating contract, Margvia autonomously monitors raw commerce events, detects material risks and opportunities with seven deterministic detectors, plans with a Google ADK agent graph, simulates and policy-gates every candidate plan, executes the best feasible plan through thirteen bounded tools, verifies the outcome after an observation window, and maintains, replans or rolls back — recording a complete causal history from root trigger to terminal outcome, including model calls, tokens and estimated model cost.
+After the merchant confirms that operating contract, Margvia autonomously monitors raw commerce events, detects material risks and opportunities with seven deterministic detectors, plans with a Google ADK agent graph, simulates and policy-gates every candidate plan, executes the best feasible plan through fourteen bounded tools, verifies the outcome after an observation window, and maintains, replans or rolls back — recording a complete causal history from root trigger to terminal outcome, including model calls, tokens and estimated model cost.
 
 The product presents that machinery as a business story: **what happened, why it
 matters for the goal, what Margvia decided, what changed, and whether it worked**.
@@ -16,6 +16,19 @@ complete raw proof remains one click away under **Technical details**.
 **The LLM proposes; code controls.** Forecasts, detector decisions, policy checks, tool execution, idempotency and rollback are deterministic. No raw event ever invokes Gemini.
 
 The entire product runs **end-to-end on a laptop with zero GCP credentials**: every cloud dependency (Firestore, Pub/Sub, Cloud Tasks, Vertex AI Gemini, Cloud Trace export) sits behind a typed port with a local adapter. Connecting Google Cloud is a pure configuration step — see [docs/gcp-connection.md](docs/gcp-connection.md).
+
+**It operates a real store, not a simulation of one.** Behind `MARGVIA_SHOPIFY_ENABLED`,
+Margvia connects to a live Shopify shop: its orders, checkouts and inventory levels arrive
+by webhook, its catalog and its own past seed the baselines, and every merchandising
+decision the agent makes is applied to the shop through the Admin API before it is
+committed locally — a price, a markdown, a free-shipping threshold, checkout copy, a
+campaign, the storefront order, a restock transfer, or taking a product off sale. A
+rollback reverses the shop first, then the local record. The translation between Margvia's
+vocabulary and Shopify's lives in one registry read by both directions
+([docs/shopify-tools.md](docs/shopify-tools.md)), and `gauntlet/` certifies the whole loop
+against the live store: eight critical scenarios, including one that reads a price back out
+of Shopify to prove a decision landed there, and one that squeezes real stock and waits to
+see whether the agent acts on its own.
 
 ---
 
@@ -120,7 +133,7 @@ margvia/
 │   ├── detectors/       # The seven detectors + materiality gate, cooldown, hysteresis
 │   ├── simulator/       # Deterministic per-tool effect models for candidate plans
 │   ├── policy_engine/   # Hard-constraint gate (nine rules) + risk-adjusted ranking
-│   └── tool_gateway/    # The 13 bounded tools, idempotency, action ledger, compensation
+│   └── tool_gateway/    # The 14 bounded tools, idempotency, action ledger, compensation
 ├── services/
 │   ├── commerce_api/    # :8001 — source of truth, §21 API, Scenario Lab engine, tool routes
 │   ├── signal_worker/   # :8002 — event ingestion, state aggregates, detector pipeline

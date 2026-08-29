@@ -12,6 +12,17 @@ appends any remainder). Mutates ``stores/{store_id}`` and emits
 ``storefront.featured_ids``/``storefront.product_order`` only — restore dicts
 merge recursively, so sibling storefront keys other tools own survive a late
 rollback.
+
+In real-store mode the new order reaches the store first (``write_through``):
+the promoted block is the ``frontpage`` collection's manual order, so those
+products are joined to that collection and moved into position
+(``margvia_domain.shopify_map``, ``stores.storefront.featured_ids``). Shopify
+addresses them by SKU, which the products read for the precondition already
+carry, so the translation costs no extra read. The tail of ``product_order``
+below the promoted block has no Shopify counterpart and stays Margvia's own
+bookkeeping. A rollback re-applies the previous featured order, and products
+this call joined to the collection stay members of it behind the restored
+ones — Shopify reorders a collection without removing anything from it.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -22,9 +33,11 @@ from .common import (
     ApplyInput,
     ApplyOutput,
     EventDraft,
+    commit,
     load_store_doc,
     require,
     resolve_expected_version,
+    write_through,
 )
 
 EVENT_TYPE = "storefront.layout_changed"
@@ -52,6 +65,12 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         pid for pid in previous_order if pid not in params.featured_ids
     ]
 
+    sku_by_id = {str(p["product_id"]): str(p["sku"]) for p in products}
+    featured_skus = [sku_by_id[pid] for pid in params.featured_ids]
+    # Built on every call, simulated mode included, so an id the catalog no
+    # longer carries must not raise here.
+    previous_skus = [sku_by_id[pid] for pid in previous_featured if pid in sku_by_id]
+
     expected = resolve_expected_version(store_doc, inp.expected_resource_version)
     data = {
         **strip_meta(store_doc),
@@ -61,7 +80,16 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             "product_order": new_order,
         },
     }
-    version = await inp.store.put(STORES, inp.store_id, data, expected_version=expected)
+
+    receipt = await write_through(inp, lambda writer: writer.reorder_featured(featured_skus))
+    version = await commit(
+        inp,
+        STORES,
+        inp.store_id,
+        data,
+        expected,
+        undo_external=lambda writer: writer.reorder_featured(previous_skus),
+    )
     after = await inp.store.get(STORES, inp.store_id) or data
 
     return ApplyOutput(
@@ -92,5 +120,8 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
                 },
             )
         ],
-        constraint_evaluation={"product_ids_valid": list(params.featured_ids)},
+        constraint_evaluation={
+            "product_ids_valid": list(params.featured_ids),
+            **({"shopify": receipt} if receipt else {}),
+        },
     )

@@ -3,8 +3,9 @@
 import logging
 
 from margvia_domain.action import ActionRecord
+from margvia_tools.executor import ToolGateway
 
-from .conftest import make_request
+from .conftest import PRODUCER_VERSION, make_request
 
 LEDGER_FIELDS = {
     # PRD section 18 "Action ledger" field list
@@ -266,4 +267,50 @@ async def test_unknown_tool_fails_gracefully(gateway, platform):
     assert result.status == "FAILED"
     assert result.error_code == "UNKNOWN_TOOL"
     product = await platform.store.get("products", "p_shampoo")
+    assert product["price"] == 15.0
+
+
+class RefusingShopify:
+    """Admin API fake that fails the way a transport failure actually arrives.
+
+    A missing access scope, an expired token or a malformed query never reach
+    the writer as ``userErrors``: the client raises its own transport error
+    (``margvia_platform.shopify.client.ShopifyApiError``), a type
+    ``margvia_tools`` cannot name without importing the adapter it must stay
+    free of. The fake raises an unrelated exception class on purpose — the
+    gateway has to classify it by where it came from, not by what it is.
+    """
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def graphql(self, query: str, variables: dict | None = None) -> dict:
+        self.calls += 1
+        raise RuntimeError("Admin API GraphQL errors: Access denied for productVariantsBulkUpdate")
+
+
+async def test_a_store_refusal_is_reported_as_the_store_refusing(shopify_platform):
+    """A missing scope is the merchant's to fix, so it must not read as our bug.
+
+    ``EXTERNAL_STORE_REJECTED`` tells the console the shop declined the change;
+    ``TOOL_EXECUTION_ERROR`` would send the merchant looking for a fault in
+    Margvia while the fix is one checkbox in their custom app's scopes.
+    """
+    api = RefusingShopify()
+    gateway = ToolGateway(shopify_platform, PRODUCER_VERSION, api)
+    req = make_request("update_product_price", {"sku": "SKU-SHAMPOO", "new_price": 12.5})
+
+    result = await gateway.execute(req)
+
+    assert api.calls == 1
+    assert result.status == "FAILED"
+    assert result.error_code == "EXTERNAL_STORE_REJECTED"
+    record = await shopify_platform.store.get("actions", req.action_id)
+    evaluation = record["constraint_evaluation"]
+    assert evaluation["failed_check"] == "SHOPIFY_WRITE_REJECTED"
+    # the operation and the store's own words survive into the ledger
+    assert "set_variant_price" in evaluation["message"]
+    assert "Access denied" in evaluation["message"]
+    # the store refused before Margvia committed anything locally
+    product = await shopify_platform.store.get("products", "p_shampoo")
     assert product["price"] == 15.0

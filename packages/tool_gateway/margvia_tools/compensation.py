@@ -55,6 +55,24 @@ REMOVE_ITEMS = "__remove_items__"
 
 ROLLBACK_KIND = "restore_state"
 
+#: Writer methods a rollback payload may name. A payload is data read back from
+#: the action ledger days after it was written, so the set of things it can ask
+#: the store to do is closed here rather than resolved by name at rollback time.
+INVERTIBLE_IN_STORE: frozenset[str] = frozenset(
+    {
+        "set_price",
+        "set_product_active",
+        "set_inventory",
+        "adjust_inventory",
+        "set_free_shipping_threshold",
+        "set_shop_metafield",
+        "upsert_campaign",
+        "delete_campaign",
+        "reorder_featured",
+        "set_discount_active",
+    }
+)
+
 
 def strip_meta(doc: dict[str, Any]) -> dict[str, Any]:
     """Return ``doc`` without the store-managed ``_version`` / ``_updated_at`` fields."""
@@ -66,9 +84,35 @@ def restore_operation(collection: str, doc_id: str, restore: dict[str, Any]) -> 
     return {"collection": collection, "doc_id": doc_id, "restore": strip_meta(restore)}
 
 
-def build_rollback_payload(*operations: dict[str, Any], note: str = "") -> dict[str, Any]:
-    """Build the rollback payload persisted on a successful action-ledger record."""
-    return {"kind": ROLLBACK_KIND, "operations": list(operations), "note": note}
+def store_inverse(method: str, **kwargs: Any) -> dict[str, Any]:
+    """One call that undoes this action in the merchant's real store.
+
+    Recorded as data — a method name from :data:`INVERTIBLE_IN_STORE` and its
+    arguments — rather than as a closure, because the payload is persisted on
+    the ledger and may be replayed days later by a different process than the
+    one that built it.
+    """
+    if method not in INVERTIBLE_IN_STORE:
+        raise ValueError(f"{method!r} is not an invertible store operation")
+    return {"method": method, "kwargs": kwargs}
+
+
+def build_rollback_payload(
+    *operations: dict[str, Any],
+    note: str = "",
+    store_inverses: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Build the rollback payload persisted on a successful action-ledger record.
+
+    ``store_inverses`` is what makes a rollback true in real-store mode: without
+    it, undoing a decision would restore Margvia's model of the shop while
+    leaving the shop itself changed — the console would say the price went back
+    and the storefront would still show the new one.
+    """
+    payload = {"kind": ROLLBACK_KIND, "operations": list(operations), "note": note}
+    if store_inverses:
+        payload["store_inverses"] = list(store_inverses)
+    return payload
 
 
 def rollback_idempotency_key(action_id: str) -> str:

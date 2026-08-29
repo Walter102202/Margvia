@@ -55,7 +55,7 @@ def test_triggering_signal(make_snapshot, make_ctx, now):
     assert run.detector_name == "inventory_plan_at_risk"
     # Impact: (40 forecast - 15 sellable) x $18 = $450.
     assert run.estimated_impact == 450.0
-    assert run.eligible_actions_count == 5
+    assert run.eligible_actions_count == 6
     # Causal envelope (PRD 13.3 example shape).
     assert run.correlation_id == "corr_000000000001"
     assert run.root_trigger_id == "evt_000000000001"
@@ -96,6 +96,7 @@ def test_triggering_signal(make_snapshot, make_ctx, now):
         "update_product_price",
         "reorder_storefront",
         "request_restock",
+        "update_product_status",
     ]
     # Reactive cooldown default: six hours (PRD 13.4).
     assert signal.cooldown_until == now + timedelta(hours=6)

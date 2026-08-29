@@ -73,7 +73,7 @@ async def test_model_calls_carry_prd_24_5_fields(
         assert call["model"] == "fake-gemini"
         assert call["model_version"] == "fake-gemini-001"
         assert call["prompt_template_id"]
-        expected_version = {"ActionPlanner": "v5", "RiskAuditor": "v3"}.get(
+        expected_version = {"ActionPlanner": "v6", "RiskAuditor": "v3"}.get(
             call["agent_stage"], "v1"
         )
         assert call["prompt_template_version"] == expected_version

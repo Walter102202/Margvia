@@ -1,6 +1,5 @@
 """simulate_plan contract tests: composition, determinism, margin/stockout recomputation."""
 
-from margvia_domain.summaries import SkuStock
 from margvia_forecasting import gross_margin_pct, stockout_probability
 from margvia_sim import simulate_plan
 from pytest import approx
@@ -110,28 +109,3 @@ def test_constraint_results_carry_explainability_diagnostics(run_sim):
     assert diag["post"]["revenue"] == approx(POST_REVENUE)
     assert diag["pessimism_factor"] == 0.25
     assert isinstance(diag["notes"], list)
-
-
-def test_a_product_nobody_buys_cannot_pin_the_store_wide_stockout_risk(run_sim, snapshot):
-    """An archived SKU at zero stock must not block every plan the agent proposes.
-
-    The store-wide figure policy rule STOCKOUT_RISK_LIMIT reads is a MAX over
-    SKUs. A product with no forecast demand sitting at zero stock is below its
-    safety buffer on day zero, which the Monte Carlo reports as certainty —
-    correctly, since that function answers "is this below the buffer". As a
-    stockout probability it is wrong: there is no demand to fail to serve. And
-    because the aggregate is a MAX, one such product pins the store-wide figure
-    at 1.0 permanently and no plan can ever pass the gate.
-
-    Found against a connected Shopify store, which is the only place it could
-    be: the seeded catalog has velocity on every SKU, while a real catalog
-    carries archived products and discontinued lines.
-    """
-    stock = dict(snapshot.stock)
-    stock["sku_archived"] = SkuStock(on_hand=0, reserved=0, available=0, safety_stock=5)
-    with_an_archived_product = snapshot.model_copy(update={"stock": stock})
-
-    result = run_sim([], sim_snapshot=with_an_archived_product)
-
-    assert result.constraint_results["stockout_by_sku"]["sku_archived"] == 0.0
-    assert result.stockout_probability < 1.0

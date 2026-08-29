@@ -1,6 +1,6 @@
 # PRD section index
 
-A one-line map of every section of [`Margvia_PRD_v3.0.md`](../Margvia_PRD_v3.0.md) (7,556
+A one-line map of every section of [`Margvia_PRD_v3.0.md`](../Margvia_PRD_v3.0.md) (8,009
 lines), so a citation like "PRD section 16.3" can be resolved without opening the whole
 spec. Sub-entries list only the subsections the codebase cites most.
 
@@ -13,11 +13,11 @@ Appendices A–C are new in v3.
 - **§1 — Executive summary** — What Margvia is: a 24/7 autonomous operator that perceives, reasons, acts and answers to a principal; the questions every material decision must answer.
 - **§2 — Product thesis: an operator that perceives, reasons and acts** — The MIT Sloan agentic-AI definition mapped clause by clause to the built system; how Margvia perceives/reasons/acts, the core promise and the name.
 - **§3 — Hackathon fit and mandatory constraints** — Non-negotiable contest rules (Gemini 3.7 Flash via Vertex, ADK 2.7.1, Terraform GCP stack), the three model backends and the vertex-only submission path, judging strategy and submission honesty.
-- **§4 — Target user and product scope** — The merchant persona, the 12-product seeded demo store, cold-start exclusion, the single meaning of "campaign", and the two store modes (simulated default, flag-gated Shopify inbound).
+- **§4 — Target user and product scope** — The merchant persona, the 12-product seeded demo store, cold-start exclusion, the single meaning of "campaign", and the two store modes (simulated default, flag-gated Shopify development store that Margvia both reads and writes).
 - **§5 — MVP goals** — Nine product goals plus the demo success bars for the integrated week (`weekly_autopilot`), asserted on the fake backend; real-model runs are scored by the §27 eval targets instead.
-- **§6 — Non-goals for the MVP** — Explicit out-of-scope list, including no cross-goal or learned memory, no chatbot interface, no per-action approvals; flag-gated exceptions (Shopify inbound, Telegram outbound) are documented deviations.
+- **§6 — Non-goals for the MVP** — Explicit out-of-scope list, including no cross-goal or learned memory, no chatbot interface, no per-action approvals; flag-gated exceptions (the Shopify development store, Telegram outbound) are documented deviations.
 - **§7 — Product principles** — The twenty invariants (LLM proposes/code controls, the ledger is the memory, at-least-once never duplicates, honest terminal states, a rollback is a natural experiment).
-- **§8 — Locked MVP decisions** — Decision table: three model backends, 13 tools, 6 LLM stages, 7 trigger types, 12 incident statuses, limits (3 steps, 2 shared replans), delivery leases, one time-scale knob.
+- **§8 — Locked MVP decisions** — Decision table: three model backends, 14 tools, 6 LLM stages, 7 trigger types, 12 incident statuses, limits (3 steps, 2 shared replans), delivery leases, one time-scale knob.
 - **§9 — Core user experience** — The four operating loops end to end, plus the goal lifecycle and the merchant's own channel back into a running goal.
   - §9.1 Goal creation and activation — Guided multi-turn intake (objective → horizon → guardrails), two-click activation; no per-action approval after.
   - §9.2 Initial planning — The strategic run fired by `goal.activated`; the frozen no-action baseline; trigger-derived run identity.
@@ -67,13 +67,13 @@ Appendices A–C are new in v3.
   - §16.3 Policy gate — Nine deterministic rules, ten reason codes, epsilon boundary semantics; rule 4's settled per-SKU three-branch stockout ceiling; the NO_ACTION vs POLICY_BLOCKED discrimination.
   - §16.4 Plan ranking — The four-term `risk_adjusted_score` (asymmetric spend term); strict > 0 selection; ties break on planner order.
   - §16.5 The auditor's authority — Remove-only: the auditor never sees rejected plans, the memory guard merges block flags after it, and no path (merchant included) goes around either.
-- **§17 — Tool gateway and action catalog** — The 13 allowlisted tools (12 grantable + system-only rollback_action); the model holds no tool bindings and the gateway is the only commerce writer on the agent path.
+- **§17 — Tool gateway and action catalog** — The 14 allowlisted tools (13 grantable + system-only rollback_action); the model holds no tool bindings and the gateway is the only commerce writer on the agent path; in real-store mode twelve of the thirteen grantable tools write the store before the local document (§35.13).
   - §17.2 Tool call requirements — Mandatory causal envelope on every call; every identifier minted by code; the trigger-derived idempotency-key chain.
   - §17.4 Idempotency contract — Only SUCCESS replays as SKIPPED_IDEMPOTENT; the three key families (plan step, compensate, shared rollback key).
   - §17.5 Ledger, events and publish ordering — Normative write order ledger row → event log → bus publish; audit mandatory, everything downstream best-effort.
   - §17.6 Multi-step execution — Sequential steps, reverse-order compensation, SUCCESS/FAILED_COMPENSATED/FAILED_PARTIAL semantics.
   - §17.7 Economic transactions and caps — The consolidated cap map per money-moving tool; the restock purchase order is the honest uncapped gap (rule 10 pending).
-  - §17.8 Rollback scope per tool — Field-scoped restores (never document snapshots), pause-never-delete creations, and what a rollback never undoes.
+  - §17.8 Rollback scope per tool — Field-scoped restores (never document snapshots), pause-never-delete creations, what a rollback never undoes, and the store-first reversal in real-store mode, which four tools record an inverse for (§35.14).
 - **§18 — Incident and action lifecycle** — The unit of situation from signal to terminal state the merchant can read.
   - §18.1 Incident state machine — 12 statuses (NO_ACTION, POLICY_BLOCKED, CLOSED_BY_MERCHANT among them), the 17-edge autonomous machine, the merchant transition table, and the five status sets each answering a different question.
   - §18.2 Priority and resource locks — The seven-level ladder, the constraint-breach override, and entity locks (priority ≤ 3, alias-expanded, enforced by rule 8).
@@ -86,12 +86,12 @@ Appendices A–C are new in v3.
   - §19.7 Key architectural rule — Who decides, who allows, who executes, who verifies, who explains — and that the merchant can redirect while the gate still decides.
   - §19.8 Local mode and adapter selection — The port/adapter matrix, the one-process local stack, the full environment-variable switch table and the time-scale knob.
 - **§20 — Firestore data model** — The document envelope (`_version`, create-only writes as leases), ~30 collections, the 24 required composite indexes (`firestore.tf` normative) and concurrency rules.
-- **§21 — API surface** — The complete served surface: 63 method/path pairs across the three services, grouped by audience, with status codes as contract.
+- **§21 — API surface** — The complete served surface: 66 method/path pairs across the three services, grouped by audience, with status codes as contract.
   - Merchant-facing — Goal lifecycle and guided compile, dashboard, operating summary, decisions, incidents and trace, detector runs, actions and manual rollback, costs and summary.
   - Merchant intervention and goal amendments — Incident messages and thread, amendment confirm/decline.
   - Commerce events — Ingestion endpoints plus the storefront read and the idempotent purchase route; ▲-marked routes answer 409 in real-store mode.
   - Scenario Lab — reset / run / step / pause / continue, run inspection, the causal feed and the sandbox perturbation routes.
-  - Real-store mode routes (flag-gated) — The HMAC-verified Shopify webhook and the internal catalog sync.
+  - Real-store mode routes (flag-gated) — The HMAC-verified Shopify webhook and the internal catalog sync; the two internal history routes and `bootstrap-configuration` sit in the Internal block, and only `import-shopify-orders` is real-store-mode-only (409 otherwise).
   - Internal — Tool Gateway routes, plan execution with the STALE_GOAL_VERSION preflight, push consumers, verification callback; the internal-auth predicate.
 - **§22 — Merchant Console requirements** — What each console surface must display; internal vocabulary stays behind the `Technical details` disclosure (test-enforced).
   - §22.3 Decisions — The canonical workspace: the 13-label merchant status vocabulary with ranks and buckets, the five-part story, the decision channel (§22.3.1) and the goal-amendment card (§22.3.2).
@@ -138,17 +138,23 @@ Appendices A–C are new in v3.
   - §34.8 Outbound decision notices — Three kinds (ACTION_EXECUTED, ROLLED_BACK, POLICY_BLOCKED) fired by code after persistence; deterministic message text; one attempt, outcome persisted; Console thread default, Telegram flag-gated.
   - §34.9 What a directive can never do — No waiver, no minted id, no confirmation skip, no rollback by directive, no memory reset, no widening by preference, no stale application, no raw text downstream.
   - §34.10 Acceptance criteria and evidence — The nine provable criteria and where the tests and eval cases live.
-- **§35 — Real-store mode: the Shopify bridge** — The flag-gated inbound-only connection to one Shopify development store; byte-identical behaviour when off; "perceives and decides on real store data", never "operates a real store".
-  - §35.1 Scope and deviation notice — Inbound only; no Admin API write on any code path; the deviation record.
+- **§35 — Real-store mode: the Shopify bridge** — The flag-gated connection to one Shopify development store, inbound and outbound; byte-identical behaviour when off; "operates one connected development store", never a production integration.
+  - §35.1 Scope and deviation notice — Perceives and acts behind one default-off flag; one store, one location; the deviation record; what may honestly be claimed, and the three limits stated with it (four reversible tools, conditional writes, two tools proven live).
   - §35.2 Configuration and the flag boundary — The five `MARGVIA_SHOPIFY_*` settings, fail-fast validation, routes absent when off.
   - §35.3 Inbound webhooks — Five topics; HMAC over raw bytes before parsing, shop-domain check, poison acks, webhook-id deduplication; same ingestion path as simulated events.
   - §35.4 Order projection — Only paid orders become revenue; cancellations reverse exactly once in any delivery order; mapping errors project nothing.
   - §35.5 Inventory authority — Timestamp-ordered absolute snapshots from Shopify; local inbound lots never credited while Shopify is authoritative.
-  - §35.6 Catalog synchronization — Fetch-and-validate first, stable variant identity via GID tails, Margvia-owned operational fields preserved.
-  - §35.7 The simulation boundary — The eight simulated write routes answer 409 `SHOPIFY_AUTHORITATIVE_MODE`; purchases disabled; the agent itself is unchanged.
-  - §35.8 Explicitly not implemented — Admin writes, multiple locations, refund reconciliation, session telemetry, OAuth; stated as scope, not gaps.
+  - §35.6 Catalog synchronization — Fetch-and-validate first, stable variant identity via GID tails; the four Margvia-only fields plus `inventory.inbound` are carried forward, and `unit_cost` is recomputed on every run.
+  - §35.7 The simulation boundary — The eight simulated write routes answer 409 `SHOPIFY_AUTHORITATIVE_MODE`; purchases disabled; the unguarded set including the history-import routes; campaign economics simulated but the campaign object real; the agent unchanged except where its change lands (§35.12).
+  - §35.8 Explicitly not implemented — Merchant approval, multiple locations, refund reconciliation, session telemetry, OAuth; plus the outbound gaps: `replace_bundle_product`, the three conditional non-writes, the checkout metafield no stock theme renders, the bundle's concentrated saving, and session import. Stated as scope, not gaps.
   - §35.9 How the mode fits the architecture — A settings flag, not an adapter swap; two added collections; everything downstream Shopify-unaware.
-  - §35.10 Acceptance criteria and evidence — The seven provable criteria and the recorded development-store exercise.
+  - §35.10 Acceptance criteria and evidence — The ten criteria (criterion 1 scoped to the platform adapter, since the gateway's Shopify layer loads in every mode), the offline registry and gateway tests, and the `gauntlet/` certification: CERTIFIED at 22/22 checks across ten scenarios, proving the store round trip for two tools.
+  - §35.11 The field map — The one registry that states both directions; what its tests check and what they do not (one production `field_map` call site); the list-price trap; the four Margvia-only fields and the rule that invents each.
+  - §35.12 The operations and the writer — Seventeen atomic operations with scope and inverse (three with none; one uncomposed, two composed but unreachable); identity resolved through `shopify_links`, never by querying Shopify at write time; the featured row's one-way effects and the bundle's buy-X-get-Y translation.
+  - §35.13 Execution order and failure — Store written before the local document; `EXTERNAL_STORE_REJECTED` covers `userErrors`, identity and transport/scope failures translated at `operations.execute`, and cannot distinguish a lost response; the five conflict paths that name no reversal; the conflict leaves no store receipt on the row.
+  - §35.14 Rollback reverses the store first — Inverses replayed before the local restore, as data restricted to the closed `INVERTIBLE_IN_STORE` set; coverage is four tools, and the mirror hazard (store reverted, local restore conflicted) is uncompensated.
+  - §35.15 Importing history — Exempt from the simulated-write guard because stating the past is not mutating the present; two internal routes, one of them real-store-mode-only; sessions cannot be imported.
+  - §35.16 Idempotency — Ledger key short-circuits before any store call; Shopify's `@idempotent` directive on the inventory mutations; `remoteId` is Margvia's campaign id; and the two discount `create` mutations the three layers do not cover.
 - **Appendix A — What changed from v2** — The document's only changelog: resolved ambiguities, newly specified subsystems, corrected counts, new sections, and the consolidated Pending-in-v3 table (A.5).
 - **Appendix B — Glossary** — One line per term, alphabetical, each pointing at its home section; the home section binds on any disagreement.
 - **Appendix C — Section stability and citation policy** — Sections 1–33 and §25 items 1–23 are frozen; citations resolve through this index; never invent authority; the amendment process.

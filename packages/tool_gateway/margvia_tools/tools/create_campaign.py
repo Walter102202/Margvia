@@ -23,6 +23,16 @@ campaign cannot be un-created, and the ``spend`` / ``attributable_revenue`` /
 really happened, so they are deliberately left intact (restoring the
 creation-time zeros would reset ``marketing_spend_total`` and reopen the
 goal's marketing-budget hard constraint, PRD section 10.2).
+
+In real-store mode the campaign is opened in the store first
+(``write_through``), as a Shopify marketing activity carrying the same daily
+budget and keyed by Margvia's own campaign id: that id IS the ``remoteId``,
+which is what makes a redelivered create update the one activity instead of
+opening a second (``margvia_domain.shopify_map``, ``campaigns.campaign_id``).
+Creating has an inverse in the store even though it has none in Margvia — if
+the local commit then loses a version race, the activity is deleted rather
+than left spending the merchant's budget behind a campaign that does not
+exist here.
 """
 
 from margvia_domain.entities import Campaign
@@ -37,8 +47,10 @@ from .common import (
     ApplyInput,
     ApplyOutput,
     EventDraft,
+    commit,
     load_store_doc,
     require,
+    write_through,
 )
 
 EVENT_TYPE = "campaign.started"
@@ -95,13 +107,11 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         product_or_bundle_id=params.product_or_bundle_id,
     )
 
+    name = f"{params.segment_id}: {params.offer_pct:.0%} off {params.product_or_bundle_id}"
     doc = Campaign(
         campaign_id=campaign_id,
         store_id=inp.store_id,
-        name=(
-            f"{params.segment_id}: {params.offer_pct:.0%} off "
-            f"{params.product_or_bundle_id}"
-        ),
+        name=name,
         segment_id=params.segment_id,
         status="active",
         budget=params.daily_budget,
@@ -113,7 +123,21 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         },
     ).model_dump(mode="json")
     expected = inp.expected_resource_version if inp.expected_resource_version is not None else 0
-    version = await inp.store.put(CAMPAIGNS, campaign_id, doc, expected_version=expected)
+
+    receipt = await write_through(
+        inp,
+        lambda writer: writer.upsert_campaign(
+            campaign_id, title=name, active=True, daily_budget=params.daily_budget
+        ),
+    )
+    version = await commit(
+        inp,
+        CAMPAIGNS,
+        campaign_id,
+        doc,
+        expected,
+        undo_external=lambda writer: writer.delete_campaign(campaign_id),
+    )
     after = await inp.store.get(CAMPAIGNS, campaign_id) or doc
 
     return ApplyOutput(
@@ -144,5 +168,6 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
         constraint_evaluation={
             "segment_allowlisted": {"segment_id": params.segment_id},
             "target_exists": {"product_or_bundle_id": params.product_or_bundle_id},
+            **({"shopify": receipt} if receipt else {}),
         },
     )

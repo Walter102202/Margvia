@@ -353,7 +353,11 @@ def test_projection_summarizes_every_tool_with_typed_fields_only() -> None:
             **price_action(action_id, plan_id=f"plan_{action_id}"),
             "tool": tool,
             "parameters": parameters,
-            "before_state": {"storefront": {"free_shipping_threshold": 50.0}, "discount_pct": 0.1},
+            "before_state": {
+                "storefront": {"free_shipping_threshold": 50.0},
+                "discount_pct": 0.1,
+                "active": True,
+            },
         }
 
     rows = project_prior_outcomes(
@@ -368,6 +372,7 @@ def test_projection_summarizes_every_tool_with_typed_fields_only() -> None:
             action("a8", "update_free_shipping_threshold", {"threshold": 40.0}),
             action("a9", "request_restock", {"sku": "SKU-A", "units": 40, "lead_time_days": 2}),
             action("b1", "update_product_discount", {"sku": "SKU-A", "discount_pct": 0.0}),
+            action("b2", "update_product_status", {"sku": "SKU-A", "active": False}),
         ],
         [],
     )
@@ -384,8 +389,13 @@ def test_projection_summarizes_every_tool_with_typed_fields_only() -> None:
     assert by_id["a8"]["direction"] == "decrease"
     assert by_id["a9"]["params_summary"] == {"sku": "SKU-A", "units": 40, "lead_time_days": 2}
     assert by_id["b1"]["direction"] == "decrease"
+    assert by_id["b2"]["entity_ids"] == ["SKU-A"]
+    assert by_id["b2"]["params_summary"] == {"sku": "SKU-A", "active": False}
+    # Off sale is "less" than on sale, so the flag reads as a direction like
+    # any other: without one, putting the SKU back would look like a repeat.
+    assert by_id["b2"]["direction"] == "decrease"
     for row in rows:
-        if row["tool"] not in {"update_product_price", "update_product_discount", "update_free_shipping_threshold"}:
+        if row["tool"] not in {"update_product_price", "update_product_discount", "update_free_shipping_threshold", "update_product_status"}:
             assert row["direction"] is None
     assert INJECTION not in json.dumps(rows)
 
@@ -413,6 +423,10 @@ def test_step_fingerprints_carry_the_entity_and_the_change_direction() -> None:
     assert step_fingerprints(
         "update_free_shipping_threshold", {"threshold": 40.0}, catalog=[], storefront={"free_shipping_threshold": 50.0}
     ) == {("update_free_shipping_threshold", "storefront", "decrease")}
+    listed = [{"sku": "HAIR-OIL-100", "product_id": "p_hair_oil", "active": True}]
+    assert step_fingerprints(
+        "update_product_status", {"sku": "HAIR-OIL-100", "active": False}, catalog=listed, storefront={}
+    ) == {("update_product_status", "HAIR-OIL-100", "decrease")}
 
 
 # --- the deterministic guard ---------------------------------------------------------------
@@ -456,6 +470,35 @@ def test_guard_keeps_the_opposite_direction_on_the_same_entity() -> None:
         storefront={},
     )
     assert flags == []
+
+
+def test_guard_keeps_the_reversal_of_a_harmful_pause() -> None:
+    """A pause that verified HARMFUL must not bar the step that undoes it."""
+    harmful_pause = {
+        **HARMFUL_PRICE_RAISE_ROW,
+        "action_id": "act_status0001",
+        "tool": "update_product_status",
+        "params_summary": {"sku": "HAIR-OIL-100", "active": False},
+        "direction": "decrease",
+    }
+    paused = [{"sku": "HAIR-OIL-100", "product_id": "p_hair_oil", "active": False}]
+    assert (
+        repeated_harmful_flags(
+            [plan("plan_x", "update_product_status", {"sku": "HAIR-OIL-100", "active": True})],
+            [harmful_pause],
+            catalog=paused,
+            storefront={},
+        )
+        == []
+    )
+    # The same pause proposed again is still barred.
+    listed = [{"sku": "HAIR-OIL-100", "product_id": "p_hair_oil", "active": True}]
+    assert repeated_harmful_flags(
+        [plan("plan_y", "update_product_status", {"sku": "HAIR-OIL-100", "active": False})],
+        [harmful_pause],
+        catalog=listed,
+        storefront={},
+    )
 
 
 def test_guard_keeps_the_same_call_on_another_entity() -> None:

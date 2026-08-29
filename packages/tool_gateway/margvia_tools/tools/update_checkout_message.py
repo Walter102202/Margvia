@@ -9,6 +9,14 @@ Mutates ``stores/{store_id}`` (``storefront.checkout_message`` and
 ``storefront.layout_changed``. The inverse operation restores those two keys
 only — restore dicts merge recursively, so sibling storefront keys other
 tools own survive a late rollback.
+
+In real-store mode the copy reaches the store first (``write_through``): Shopify
+has no first-class checkout-message field outside Plus scripts, so the message
+lands in the ``margvia`` shop metafield the theme reads
+(``margvia_domain.shopify_map``, ``stores.storefront.checkout_message``). A
+rollback rewrites the previous copy — an empty metafield for a store that
+carried none — so the storefront never keeps text the rollback took back. The
+template id stays Margvia's own bookkeeping and is not mirrored.
 """
 
 from ..compensation import build_rollback_payload, restore_operation, strip_meta
@@ -19,12 +27,16 @@ from .common import (
     ApplyInput,
     ApplyOutput,
     EventDraft,
+    commit,
     load_store_doc,
     require,
     resolve_expected_version,
+    write_through,
 )
 
 EVENT_TYPE = "storefront.layout_changed"
+
+METAFIELD_KEY = "checkout_message"
 
 
 async def apply(inp: ApplyInput) -> ApplyOutput:
@@ -44,6 +56,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
     )
 
     storefront = store_doc["storefront"]
+    old_message = storefront.get("checkout_message") or ""
     expected = resolve_expected_version(store_doc, inp.expected_resource_version)
     data = {
         **strip_meta(store_doc),
@@ -53,7 +66,18 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
             "checkout_message_template_id": params.template_id,
         },
     }
-    version = await inp.store.put(STORES, inp.store_id, data, expected_version=expected)
+
+    receipt = await write_through(
+        inp, lambda writer: writer.set_shop_metafield(METAFIELD_KEY, params.message)
+    )
+    version = await commit(
+        inp,
+        STORES,
+        inp.store_id,
+        data,
+        expected,
+        undo_external=lambda writer: writer.set_shop_metafield(METAFIELD_KEY, old_message),
+    )
     after = await inp.store.get(STORES, inp.store_id) or data
 
     return ApplyOutput(
@@ -86,5 +110,8 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
                 },
             )
         ],
-        constraint_evaluation={"template_approved": {"template_id": params.template_id}},
+        constraint_evaluation={
+            "template_approved": {"template_id": params.template_id},
+            **({"shopify": receipt} if receipt else {}),
+        },
     )

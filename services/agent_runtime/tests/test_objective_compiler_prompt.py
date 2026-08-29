@@ -34,6 +34,6 @@ def test_prompt_lists_the_allowed_actions_verbatim() -> None:
 def test_allowed_actions_have_a_single_source_of_truth() -> None:
     actions = objective_compiler.COMPILER_ALLOWED_ACTIONS
     assert fake.COMPILER_ALLOWED_ACTIONS is actions
-    assert len(actions) == 12
+    assert len(actions) == 13
     assert set(actions) <= TOOL_NAMES
     assert "rollback_action" not in actions

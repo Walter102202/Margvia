@@ -120,6 +120,17 @@ async def _shopify_available(ctx: Ctx, sku: str) -> int:
     return int(data["inventoryItem"]["inventoryLevel"]["quantities"][0]["quantity"])
 
 
+async def _shopify_price(ctx: Ctx, sku: str) -> float:
+    """The variant's live price in Shopify — the only reading that proves a write."""
+    data = await ctx.admin.graphql(
+        """
+        query Price($id: ID!) { productVariant(id: $id) { price } }
+        """,
+        {"id": ctx.links[sku]["variant"]},
+    )
+    return float(data["productVariant"]["price"])
+
+
 async def _squeeze_inventory(ctx: Ctx, sku: str, quantity: int) -> str:
     """Set the SKU's REAL available quantity (or forge the level webhook)."""
     if ctx.can_write_inventory:
@@ -455,6 +466,161 @@ async def chaos_delivery(ctx: Ctx) -> dict:
     return {"name": "chaos_delivery", "stimulus": "SYNTHETIC", "checks": checks, "observations": {}}
 
 
+async def decision_reaches_the_store(ctx: Ctx) -> dict:
+    """The whole point: a decision changes the real shop, and a rollback undoes it.
+
+    Every other scenario proves Margvia notices and decides. This one proves the
+    decision leaves the product: it drives one gateway tool call through the
+    same internal route the agent runtime uses, then reads the price back from
+    Shopify — not from Margvia's own documents, which would prove nothing — and
+    then rolls the action back and reads it again.
+    """
+    import time as _time
+
+    sku = "RS-CLAY-MASK"
+    nonce = int(_time.time())
+    before = await _shopify_price(ctx, sku)
+    target = round(before + 3.11, 2)
+
+    run_id = f"gauntlet-writethrough-{nonce}"
+    goal = await ctx.api.current_goal()
+    result = await ctx.api.execute_tool(
+        "update_product_price",
+        {
+            "tool": "update_product_price",
+            "parameters": {"sku": sku, "new_price": target},
+            "action_id": f"act_gauntlet_{nonce}",
+            "idempotency_key": f"{run_id}:plan-1:step-0",
+            "plan_id": f"plan_gauntlet_{nonce}",
+            "goal_id": str(goal.get("goal_id") or ""),
+            "goal_version": int(goal.get("version") or 1),
+            "incident_id": f"inc_gauntlet_{nonce}",
+            "workflow_run_id": run_id,
+            "tool_call_id": f"tc_gauntlet_{nonce}",
+            "correlation_id": f"corr_gauntlet_{nonce}",
+            "root_trigger_id": f"evt_gauntlet_{nonce}",
+        },
+    )
+    applied = await _shopify_price(ctx, sku)
+    checks = [
+        (
+            "gateway call succeeded",
+            result.get("status") == "SUCCESS",
+            f"{result.get('status')} {result.get('error_code') or ''}",
+        ),
+        (
+            "Shopify price is the decided price",
+            abs(applied - target) < 0.005,
+            f"shopify={applied} decided={target} (was {before})",
+        ),
+    ]
+
+    # The ledger row is filed under the action id the caller minted; the
+    # result only echoes one back for rollbacks.
+    action_id = f"act_gauntlet_{nonce}"
+    if result.get("status") == "SUCCESS":
+        reverted = await ctx.api.rollback(action_id)
+        restored = await _shopify_price(ctx, sku)
+        checks.append(
+            (
+                "rollback reverted the store, not just the model",
+                reverted.get("status") == "SUCCESS" and abs(restored - before) < 0.005,
+                f"status={reverted.get('status')} shopify={restored} original={before}",
+            )
+        )
+    else:
+        checks.append(("rollback reverted the store, not just the model", False, "no action to roll back"))
+
+    return {
+        "name": "decision_reaches_the_store",
+        "stimulus": "REAL",
+        "checks": checks,
+        "observations": {"sku": sku, "before": before, "decided": target},
+    }
+
+
+async def autonomous_change_lands_in_shopify(ctx: Ctx) -> dict:
+    """The whole product in one scenario: nobody tells the agent what to do.
+
+    ``decision_reaches_the_store`` proves the write path by driving a tool call
+    directly. This one drives nothing: it creates a real supply squeeze in the
+    store and then waits to see whether the agent, on its own, decides to act
+    and whether that decision shows up in Shopify. The proof is the action
+    ledger's own Shopify receipt — the operations the Tool Gateway actually ran
+    — read back out of the incident's causal trace.
+    """
+    sku = "RS-SHAMPOO-SOLID"
+    known = {i.get("incident_id") for i in await ctx.api.incidents()}
+    baseline = await _state_version_baseline(ctx)
+
+    # Severe but recoverable, and the distinction matters. Below the SKU's
+    # safety buffer the Monte Carlo reports certainty on day zero, and no
+    # inbound arriving later can strictly improve a probability already at 1.0
+    # — so the gate rejects every plan and the agent's correct answer becomes
+    # "escalate". Ten units against ~1.8/day over a seven-day horizon is a real
+    # shortfall the agent can still act on: ~3.1 units a day against fifteen
+    # on the shelf leaves the week roughly seven units short.
+    stimulus = await _squeeze_inventory(ctx, sku, 15)
+    incident = await _incident_with_signal(ctx, "inventory_plan_at_risk", known, baseline)
+
+    async def probe():
+        """Any action this run executed that reported a Shopify receipt."""
+        applied = []
+        for candidate in await ctx.api.incidents():
+            incident_id = str(candidate.get("incident_id") or "")
+            if not incident_id:
+                continue
+            trace = await ctx.api.incident_trace(incident_id)
+            for entry in trace.get("timeline", []):
+                if entry.get("stage") != "tool_executed":
+                    continue
+                action = entry.get("data") or {}
+                if action.get("status") != "SUCCESS":
+                    continue
+                receipt = (action.get("constraint_evaluation") or {}).get("shopify")
+                if receipt and receipt.get("applied"):
+                    applied.append(
+                        {
+                            "tool": action.get("tool"),
+                            "operations": receipt.get("operations"),
+                            "external_ids": receipt.get("external_ids"),
+                            "incident_id": incident_id,
+                        }
+                    )
+        return applied or None
+
+    applied = await ctx.api.poll(probe, timeout_s=300.0, label="an autonomous store write")
+    applied = applied or []
+    operations = sorted({op for row in applied for op in (row.get("operations") or [])})
+
+    # An executed action names the incident it belongs to, so the applied rows
+    # are stronger evidence than a second poll for the incident itself — and
+    # not flakier: the write poll runs longer, so the incident probe can time
+    # out on a run the agent went on to act in.
+    incident_id = str((incident or {}).get("incident_id") or "") or next(
+        (str(row.get("incident_id")) for row in applied if row.get("incident_id")), ""
+    )
+
+    return {
+        "name": "autonomous_change_lands_in_shopify",
+        "stimulus": stimulus,
+        "checks": [
+            ("the squeeze opened an incident", bool(incident_id), incident_id or "none"),
+            (
+                "the agent decided to act on its own",
+                bool(applied),
+                ", ".join(sorted({str(row.get("tool")) for row in applied})) or "no store write executed",
+            ),
+            (
+                "its decision ran real Shopify operations",
+                bool(operations),
+                ", ".join(operations) or "no operations recorded",
+            ),
+        ],
+        "observations": {"sku": sku, "applied": applied},
+    }
+
+
 async def _set_unit_cost(ctx: Ctx, sku: str, cost: float) -> float:
     """Set the SKU's cost of goods in Shopify; returns the cost it replaced.
 
@@ -578,6 +744,8 @@ async def _detector_observation(ctx: Ctx, signal_type: str) -> float | None:
 
 
 SCENARIOS = [
+    decision_reaches_the_store,
+    autonomous_change_lands_in_shopify,
     flash_sale_rush,
     stockout_cliff,
     restock_loop,

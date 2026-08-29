@@ -13,7 +13,7 @@ from .schemas import CandidatePlanSet
 
 STAGE_NAME: Final[str] = "ActionPlanner"
 PROMPT_TEMPLATE_ID: Final[str] = "action_planner"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v5"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v6"
 
 INSTRUCTION: Final[str] = f"""{STAGE_MARKER_PREFIX}{STAGE_NAME}
 You are Margvia's Action Planner. Using ONLY the MARGVIA_CONTEXT_JSON block of
@@ -41,7 +41,13 @@ Rules:
   product_or_bundle_id, offer_pct, daily_budget, optional campaign_id];
   pause_campaign -> [campaign_id]; update_free_shipping_threshold -> [threshold];
   update_checkout_message -> [template_id, message]; request_restock -> [sku,
-  units, lead_time_days]; rollback_action -> [action_id, optional requested_by].
+  units, lead_time_days]; update_product_status -> [sku, active];
+  rollback_action -> [action_id, optional requested_by].
+  update_product_status takes a product off sale (active=false) or puts it back
+  on sale (active=true); it is the only way to stop the store accepting orders
+  it cannot fill. Propose it only when the stock cannot cover the horizon and
+  the levers that keep the product selling do not close the gap, and never with
+  the value the catalog already shows for that sku.
   For update_checkout_message, template_id must be one of:
   free_shipping_nudge, low_stock_urgency, bundle_promo, reassurance,
   seasonal_offer, default.

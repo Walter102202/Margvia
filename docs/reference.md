@@ -26,17 +26,19 @@ from the **import** name (underscores) for every member:
 | `services/commerce_api` | `margvia-commerce` | `margvia_commerce` |
 | `services/signal_worker` | `margvia-signals` | `margvia_signals` |
 
-## The 13 gateway tools
+## The 14 gateway tools
 
 `packages/tool_gateway/margvia_tools/catalog.py` (`TOOL_CATALOG`); the PRD section 17
 dozen plus `request_restock` (the one tool that resolves a supply constraint instead
-of dampening demand around it). All are reversible except `rollback_action`, which is
-system-initiated (never merchant-granted, hence absent from `COMPILER_ALLOWED_ACTIONS`):
+of dampening demand around it) and `update_product_status` (the one that concedes it —
+stop selling what the store cannot ship). All are reversible except `rollback_action`,
+which is system-initiated (never merchant-granted, hence absent from
+`COMPILER_ALLOWED_ACTIONS`):
 
 `update_product_price` · `update_product_discount` · `create_bundle` · `pause_bundle` ·
 `replace_bundle_product` · `reorder_storefront` · `set_featured_product` ·
 `create_campaign` · `pause_campaign` · `update_free_shipping_threshold` ·
-`update_checkout_message` · `request_restock` · `rollback_action`
+`update_checkout_message` · `request_restock` · `update_product_status` · `rollback_action`
 
 ## The 9 policy-gate rules (10 reason codes)
 

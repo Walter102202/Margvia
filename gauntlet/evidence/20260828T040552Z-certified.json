@@ -1,0 +1,2641 @@
+{
+  "collected_at": "2026-08-28T04:05:52.575581+00:00",
+  "certification": {
+    "generated_at": "2026-08-28T04:05:51.162749+00:00",
+    "store": "margvia-dev.myshopify.com",
+    "scopes": [
+      "read_all_cart_transforms",
+      "read_all_orders",
+      "read_analytics",
+      "read_analytics_annotations",
+      "read_app_proxy",
+      "read_apps",
+      "read_assigned_fulfillment_orders",
+      "read_cart_transforms",
+      "read_cash_tracking",
+      "read_channels",
+      "read_checkout_and_accounts_configurations",
+      "read_checkout_branding_settings",
+      "read_checkout_kit_enhanced_buyer_events",
+      "read_companies",
+      "read_content",
+      "read_custom_fulfillment_services",
+      "read_custom_pixels",
+      "read_customer_data_erasure",
+      "read_customer_events",
+      "read_customer_merge",
+      "read_customers",
+      "read_delivery_customizations",
+      "read_delivery_option_generators",
+      "read_discounts",
+      "read_discounts_allocator_functions",
+      "read_discovery",
+      "read_draft_orders",
+      "read_files",
+      "read_fulfillment_constraint_rules",
+      "read_fulfillments",
+      "read_gift_card_transactions",
+      "read_gift_cards",
+      "read_inventory",
+      "read_inventory_shipments",
+      "read_inventory_shipments_received_items",
+      "read_inventory_transfers",
+      "read_legal_policies",
+      "read_locales",
+      "read_locations",
+      "read_marketing_events",
+      "read_marketing_integrated_campaigns",
+      "read_markets",
+      "read_markets_home",
+      "read_merchant_managed_fulfillment_orders",
+      "read_metaobject_definitions",
+      "read_metaobjects",
+      "read_online_store_navigation",
+      "read_online_store_pages",
+      "read_order_edits",
+      "read_orders",
+      "read_packing_slip_templates",
+      "read_payment_customizations",
+      "read_payment_notifications",
+      "read_payment_terms",
+      "read_pixels",
+      "read_price_rules",
+      "read_privacy_settings",
+      "read_product_feeds",
+      "read_product_listings",
+      "read_products",
+      "read_publications",
+      "read_purchase_options",
+      "read_reports",
+      "read_resource_feedbacks",
+      "read_returns",
+      "read_script_tags",
+      "read_shipping",
+      "read_shopify_payments_accounts",
+      "read_shopify_payments_bank_accounts",
+      "read_shopify_payments_disputes",
+      "read_shopify_payments_payouts",
+      "read_shopify_payments_provider_accounts_sensitive",
+      "read_store_credit_account_transactions",
+      "read_store_credit_accounts",
+      "read_themes",
+      "read_third_party_fulfillment_orders",
+      "read_translations",
+      "write_analytics_annotations",
+      "write_app_proxy",
+      "write_assigned_fulfillment_orders",
+      "write_cart_transforms",
+      "write_cash_tracking",
+      "write_channels",
+      "write_checkout_and_accounts_configurations",
+      "write_checkout_branding_settings",
+      "write_companies",
+      "write_content",
+      "write_custom_fulfillment_services",
+      "write_custom_pixels",
+      "write_customer_data_erasure",
+      "write_customer_merge",
+      "write_customers",
+      "write_delivery_customizations",
+      "write_delivery_option_generators",
+      "write_discounts",
+      "write_discounts_allocator_functions",
+      "write_discovery",
+      "write_draft_orders",
+      "write_files",
+      "write_fulfillment_constraint_rules",
+      "write_fulfillments",
+      "write_gift_card_transactions",
+      "write_gift_cards",
+      "write_inventory",
+      "write_inventory_shipments",
+      "write_inventory_shipments_received_items",
+      "write_inventory_transfers",
+      "write_legal_policies",
+      "write_locales",
+      "write_locations",
+      "write_marketing_events",
+      "write_marketing_integrated_campaigns",
+      "write_markets",
+      "write_markets_home",
+      "write_merchant_managed_fulfillment_orders",
+      "write_metaobject_definitions",
+      "write_metaobjects",
+      "write_online_store_navigation",
+      "write_online_store_pages",
+      "write_order_edits",
+      "write_orders",
+      "write_packing_slip_templates",
+      "write_payment_customizations",
+      "write_payment_notifications",
+      "write_payment_terms",
+      "write_pixels",
+      "write_price_rules",
+      "write_privacy_settings",
+      "write_product_feeds",
+      "write_product_listings",
+      "write_products",
+      "write_publications",
+      "write_purchase_options",
+      "write_reports",
+      "write_resource_feedbacks",
+      "write_returns",
+      "write_script_tags",
+      "write_shipping",
+      "write_shopify_payments_disputes",
+      "write_store_credit_account_transactions",
+      "write_themes",
+      "write_third_party_fulfillment_orders",
+      "write_translations"
+    ],
+    "duration_s": 266.1,
+    "scenarios": [
+      {
+        "name": "decision_reaches_the_store",
+        "stimulus": "REAL",
+        "checks": [
+          [
+            "gateway call succeeded",
+            true,
+            "SUCCESS "
+          ],
+          [
+            "Shopify price is the decided price",
+            true,
+            "shopify=25.11 decided=25.11 (was 22.0)"
+          ],
+          [
+            "rollback reverted the store, not just the model",
+            true,
+            "status=SUCCESS shopify=22.0 original=22.0"
+          ]
+        ],
+        "observations": {
+          "sku": "RS-CLAY-MASK",
+          "before": 22.0,
+          "decided": 25.11
+        },
+        "duration_s": 2.8
+      },
+      {
+        "name": "autonomous_change_lands_in_shopify",
+        "stimulus": "REAL",
+        "checks": [
+          [
+            "the squeeze opened an incident",
+            true,
+            "inc_40f44cef0f17"
+          ],
+          [
+            "the agent decided to act on its own",
+            true,
+            "request_restock"
+          ],
+          [
+            "its decision ran real Shopify operations",
+            true,
+            "create_inventory_transfer"
+          ]
+        ],
+        "observations": {
+          "sku": "RS-SHAMPOO-SOLID",
+          "applied": [
+            {
+              "tool": "request_restock",
+              "operations": [
+                "create_inventory_transfer"
+              ],
+              "external_ids": {
+                "transfer": "gid://shopify/InventoryTransfer/5237965116"
+              },
+              "incident_id": "inc_40f44cef0f17"
+            }
+          ]
+        },
+        "duration_s": 67.0
+      },
+      {
+        "name": "flash_sale_rush",
+        "stimulus": "REAL",
+        "checks": [
+          [
+            "inventory risk incident opened",
+            true,
+            "inc_01359221815a"
+          ],
+          [
+            "agent produced a decision",
+            true,
+            "Vitamin C Serum 30ml may sell out before the goal ends"
+          ]
+        ],
+        "observations": {
+          "incident": {
+            "incident_id": "inc_01359221815a",
+            "store_id": "demo_store",
+            "goal_id": "goal_2027e80190f8",
+            "goal_version": 1,
+            "signal_id": "sig_1f6c23095b6b",
+            "signal_type": "inventory_plan_at_risk",
+            "severity": "critical",
+            "status": "NO_ACTION",
+            "priority": 2,
+            "deduplication_key": "inventory_plan_at_risk:RS-VITC-SERUM-30",
+            "entity_ids": [
+              "RS-VITC-SERUM-30"
+            ],
+            "locked_entity_ids": [
+              "RS-VITC-SERUM-30"
+            ],
+            "replan_count": 0,
+            "workflow_run_ids": [
+              "run_76ab3231d154"
+            ],
+            "active_instruction_id": null,
+            "correlation_id": "corr_e2a3804754ed",
+            "root_trigger_id": "evt_shop_3f99b40d-f09e-521b-8548-b741817fa51c",
+            "causation_ref": {
+              "artifact_type": "signal",
+              "artifact_id": "sig_f50180d7244f"
+            },
+            "evidence": {
+              "available_inventory": 17,
+              "forecast_demand_until_goal_end": 15.66,
+              "confirmed_inbound_until_goal_end": 0,
+              "unserved_forecast_demand": 3.66,
+              "projected_stockout_date": "2026-09-02",
+              "stockout_probability": 0.782
+            },
+            "opened_at": "2026-08-28T04:02:46Z",
+            "resolved_at": null,
+            "merchant_disposition": null,
+            "notifications": [],
+            "schema_version": 1,
+            "_version": 5,
+            "_updated_at": "2026-08-28T04:03:45.222305+00:00"
+          },
+          "decision": {
+            "story_id": "inc_01359221815a",
+            "decision_id": "inc_01359221815a",
+            "headline": "Vitamin C Serum 30ml may sell out before the goal ends",
+            "status": "Reviewed \u2014 no action worth taking",
+            "category": "Inventory",
+            "opened_at": "2026-08-28T04:02:46Z",
+            "goal_relevance": {
+              "relationship": "direct",
+              "objective_or_constraint": "risk_constraints.maximum_stockout_probability_after_action",
+              "explanation": "Projected availability exceeds the goal's accepted stockout-risk limit.",
+              "estimated_goal_impact": 153.82,
+              "impact_calculation": {
+                "estimated_revenue_at_risk": 153.82,
+                "constraint_at_risk": false
+              },
+              "action_authorized": true
+            },
+            "what_happened": "Vitamin C Serum 30ml has 17 units available and is projected to sell out on 2026-09-02.",
+            "business_impact": "Stockout risk is 78%, putting an estimated $153.82 in revenue at risk.",
+            "decision": {
+              "selected_action": null,
+              "affected_entity": "Vitamin C Serum 30ml",
+              "before_value": null,
+              "after_value": null,
+              "duration": null,
+              "expected_effect": null,
+              "why_selected": null,
+              "goal_constraints_protected": [
+                "risk_constraints.maximum_stockout_probability_after_action"
+              ],
+              "alternatives_considered": [
+                {
+                  "summary": "Requesting replenishment is the most direct way to protect net revenue: Vitamin C Serum 30ml has 17 units available against 15.66 forecast demand, but its 0.782 stockout probability and 3.66 units of unserved demand indicate insufficient safety stock. Twenty additional units with a three-day lead time should close the exposure without discounting or reducing sales.",
+                  "selected": false,
+                  "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+                },
+                {
+                  "summary": "Contain demand if replenishment cannot be relied on: pause the active skin-renewal bundle and remove the serum from the featured storefront placement. This avoids repeating the prior create a product bundle action for Skin Renewal Duo, which was verified UNDERPERFORMING, while reducing incremental serum demand through two different levers.",
+                  "selected": false,
+                  "reason_not_selected": "It did not satisfy the active goal boundaries."
+                },
+                {
+                  "summary": "Use the maximum permitted modest price increase as a demand brake while preserving strong unit economics. The prior rolled-back price action was for Green Clay Mask 100ml, not Vitamin C Serum 30ml, so this serum price change is not barred by that prior outcome.",
+                  "selected": false,
+                  "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+                },
+                {
+                  "summary": "Do not intervene if preserving current demand and net revenue is preferred to taking a demand-suppressing action: available inventory of 17 units slightly exceeds the 15.66-unit forecast, and the observed 3.66-unit unserved forecast is an estimate. This remains a defensible fallback only if monitoring shows the stockout risk declines without intervention.",
+                  "selected": false,
+                  "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+                }
+              ],
+              "fallback": "Requesting replenishment is the most direct way to protect net revenue: Vitamin C Serum 30ml has 17 units available against 15.66 forecast demand, but its 0.782 stockout probability and 3.66 units of unserved demand indicate insufficient safety stock. Twenty additional units with a three-day lead time should close the exposure without discounting or reducing sales."
+            },
+            "actions": [],
+            "outcome": null,
+            "next_check": null,
+            "supporting_metrics": [
+              {
+                "label": "Stockout risk",
+                "value": "78%"
+              },
+              {
+                "label": "Revenue at risk",
+                "value": "$153.82"
+              }
+            ]
+          }
+        },
+        "duration_s": 77.7
+      },
+      {
+        "name": "stockout_cliff",
+        "stimulus": "REAL",
+        "checks": [
+          [
+            "imminent-stockout incident opened",
+            true,
+            "(detector SUPPRESSED)"
+          ],
+          [
+            "agent produced a decision",
+            true,
+            "detection deduplicated into an existing incident"
+          ]
+        ],
+        "observations": {
+          "incident": {
+            "incident_id": "(detector SUPPRESSED)",
+            "via": "detector_run",
+            "detector_run_id": "detector_e1d00c8007fb"
+          },
+          "decision": {
+            "headline": "detection deduplicated into an existing incident"
+          }
+        },
+        "duration_s": 6.5
+      },
+      {
+        "name": "restock_loop",
+        "stimulus": "OBSERVATION",
+        "checks": [
+          [
+            "a decision references restocking",
+            true,
+            "Solid Shampoo Bar Cedar may sell out before the goal ends"
+          ]
+        ],
+        "observations": {
+          "matching_decisions": [
+            "inc_40f44cef0f17",
+            "inc_01359221815a"
+          ],
+          "restock_events": [
+            "evt_27fdde61de70",
+            "evt_ca3d71a80101",
+            "evt_ca3d71a80101"
+          ]
+        },
+        "duration_s": 1.0
+      },
+      {
+        "name": "overstock_glut",
+        "stimulus": "REAL",
+        "checks": [
+          [
+            "detector observed days-of-supply above activation",
+            true,
+            "observed=561.21 thr=45.0 gate=BELOW_THRESHOLD"
+          ]
+        ],
+        "observations": {
+          "detector_run": {
+            "detector_run_id": "detector_68be3450d9dd",
+            "detector_name": "overstock_risk_detected",
+            "store_id": "demo_store",
+            "goal_id": "goal_2027e80190f8",
+            "goal_version": 1,
+            "correlation_id": "corr_4b3754e6996d",
+            "root_trigger_id": "evt_shop_dbd07d25-0548-5014-979f-bf0d2a2e97f4",
+            "causation_ref": {
+              "artifact_type": "event",
+              "artifact_id": "evt_shop_dbd07d25-0548-5014-979f-bf0d2a2e97f4"
+            },
+            "input_event_ids": [
+              "evt_shop_dbd07d25-0548-5014-979f-bf0d2a2e97f4"
+            ],
+            "input_state_version": 2598,
+            "observed_value": 561.21,
+            "threshold_value": 45.0,
+            "estimated_impact": 11475.0,
+            "eligible_actions_count": 4,
+            "cooldown_status": "CLEAR",
+            "decision": "NO_MATERIAL_CHANGE",
+            "reason_code": "BELOW_THRESHOLD",
+            "evaluated_at": "2026-08-28T04:04:10Z",
+            "_version": 1,
+            "_updated_at": "2026-08-28T04:04:11.805450+00:00"
+          }
+        },
+        "duration_s": 5.1
+      },
+      {
+        "name": "cancellation_storm",
+        "stimulus": "REAL",
+        "checks": [
+          [
+            "Shopify stock restored after cancel",
+            true,
+            "110 -> 110"
+          ],
+          [
+            "Margvia stock equals Shopify stock",
+            true,
+            "margvia=None shopify=110"
+          ]
+        ],
+        "observations": {},
+        "duration_s": 83.6
+      },
+      {
+        "name": "supplier_cost_shock",
+        "stimulus": "REAL",
+        "checks": [
+          [
+            "the new cost of goods reached Margvia",
+            true,
+            "RS-ARGAN-OIL-50=30.6, RS-SHAMPOO-SOLID=14.85, RS-SPF50-TUBE=25.2"
+          ],
+          [
+            "the agent's per-SKU margin collapsed with it",
+            true,
+            "RS-ARGAN-OIL-50=0.1, RS-SHAMPOO-SOLID=0.1, RS-SPF50-TUBE=0.1"
+          ],
+          [
+            "the store was left exactly as it was found",
+            true,
+            "RS-ARGAN-OIL-50=11.2, RS-SHAMPOO-SOLID=4.9, RS-SPF50-TUBE=9.1"
+          ]
+        ],
+        "observations": {
+          "raised": {
+            "RS-SHAMPOO-SOLID": 14.85,
+            "RS-SPF50-TUBE": 25.2,
+            "RS-ARGAN-OIL-50": 30.6
+          },
+          "arrived": {
+            "RS-SHAMPOO-SOLID": 14.85,
+            "RS-SPF50-TUBE": 25.2,
+            "RS-ARGAN-OIL-50": 30.6
+          },
+          "margins": {
+            "RS-SHAMPOO-SOLID": 0.1,
+            "RS-SPF50-TUBE": 0.1,
+            "RS-ARGAN-OIL-50": 0.1
+          }
+        },
+        "duration_s": 6.4
+      },
+      {
+        "name": "checkout_abandonment_wave",
+        "stimulus": "SYNTHETIC",
+        "checks": [
+          [
+            "checkout friction incident opened",
+            true,
+            "(detector SUPPRESSED)"
+          ]
+        ],
+        "observations": {
+          "incident": {
+            "incident_id": "(detector SUPPRESSED)",
+            "via": "detector_run",
+            "detector_run_id": "detector_c55a94f36654"
+          }
+        },
+        "duration_s": 6.8
+      },
+      {
+        "name": "chaos_delivery",
+        "stimulus": "SYNTHETIC",
+        "checks": [
+          [
+            "fresh level applied",
+            true,
+            "{\"topic\":\"inventory_levels/update\",\"sku\":\"RS-CLAY-MASK\",\"app"
+          ],
+          [
+            "duplicate deduplicated",
+            true,
+            "{\"topic\":\"inventory_levels/update\",\"sku\":\"RS-CLAY-MASK\",\"app"
+          ],
+          [
+            "stale level dropped by watermark",
+            true,
+            "{\"topic\":\"inventory_levels/update\",\"sku\":\"RS-CLAY-MASK\",\"applied\":false,\"event_i"
+          ],
+          [
+            "Margvia holds the fresh level",
+            true,
+            "on_hand=None"
+          ]
+        ],
+        "observations": {},
+        "duration_s": 0.1
+      }
+    ],
+    "verdict": "CERTIFIED"
+  },
+  "active_goal": {
+    "goal_id": "goal_2027e80190f8",
+    "store_id": "demo_store",
+    "source_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts.",
+    "objective": {
+      "metric": "net_revenue",
+      "direction": "maximize",
+      "target_value": null,
+      "comparison_baseline": "current performance"
+    },
+    "horizon": {
+      "start_at": "2026-08-28T04:00:16.257984Z",
+      "end_at": "2026-09-04T04:00:16.257984Z",
+      "timezone": "UTC"
+    },
+    "hard_constraints": {
+      "minimum_gross_margin_pct": 0.3,
+      "maximum_marketing_spend": 300.0
+    },
+    "risk_constraints": {
+      "maximum_price_change_pct_per_action": 0.08,
+      "maximum_discount_pct": 0.15,
+      "maximum_stockout_probability_after_action": 0.1,
+      "maximum_expected_downside": 200.0,
+      "minimum_plan_confidence": 0.6
+    },
+    "allowed_actions": [
+      "update_product_price",
+      "update_product_discount",
+      "create_bundle",
+      "pause_bundle",
+      "replace_bundle_product",
+      "reorder_storefront",
+      "set_featured_product",
+      "create_campaign",
+      "pause_campaign",
+      "update_free_shipping_threshold",
+      "update_checkout_message",
+      "request_restock",
+      "update_product_status"
+    ],
+    "autonomy_mode": "autonomous_within_policy",
+    "status": "active",
+    "version": 1,
+    "_version": 3,
+    "_updated_at": "2026-08-28T04:00:16.306457+00:00",
+    "activated_at": "2026-08-28T04:00:16.266572+00:00",
+    "baseline_weekly_revenue": 4203.5
+  },
+  "goal_costs": {
+    "goal_id": "goal_2027e80190f8",
+    "total": {
+      "agent_run_count": 11,
+      "model_call_count": 21,
+      "unpriced_call_count": 0,
+      "estimated_cost_usd": "0.05672840",
+      "tokens": {
+        "prompt_tokens": 53986,
+        "candidate_tokens": 7544,
+        "cached_content_tokens": 6940,
+        "tool_use_prompt_tokens": 0,
+        "thought_tokens": 31773,
+        "total_tokens": 93303
+      }
+    },
+    "by_day": [
+      {
+        "date": "2026-08-28",
+        "model_call_count": 21,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.05672840",
+        "tokens": {
+          "prompt_tokens": 53986,
+          "candidate_tokens": 7544,
+          "cached_content_tokens": 6940,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 31773,
+          "total_tokens": 93303
+        }
+      }
+    ],
+    "by_run": [
+      {
+        "workflow_run_id": "run_037f334a7a38",
+        "incident_id": "inc_40f44cef0f17",
+        "status": "NO_ACTION",
+        "trigger_type": "verification",
+        "model_call_count": 3,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.00918616",
+        "tokens": {
+          "prompt_tokens": 9260,
+          "candidate_tokens": 1144,
+          "cached_content_tokens": 1388,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 5176,
+          "total_tokens": 15580
+        }
+      },
+      {
+        "workflow_run_id": "run_45ab88c37ed6",
+        "incident_id": "inc_40f44cef0f17",
+        "status": "SUCCESS",
+        "trigger_type": "signal",
+        "model_call_count": 3,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.00785376",
+        "tokens": {
+          "prompt_tokens": 8592,
+          "candidate_tokens": 798,
+          "cached_content_tokens": 1388,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 4523,
+          "total_tokens": 13913
+        }
+      },
+      {
+        "workflow_run_id": "run_7296127246d2",
+        "incident_id": "inc_01359221815a",
+        "status": "RUNNING",
+        "trigger_type": "verification",
+        "model_call_count": 2,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.00989556",
+        "tokens": {
+          "prompt_tokens": 8217,
+          "candidate_tokens": 1286,
+          "cached_content_tokens": 1388,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 5799,
+          "total_tokens": 15302
+        }
+      },
+      {
+        "workflow_run_id": "run_76ab3231d154",
+        "incident_id": "inc_01359221815a",
+        "status": "NO_ACTION",
+        "trigger_type": "signal",
+        "model_call_count": 3,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.00836496",
+        "tokens": {
+          "prompt_tokens": 9204,
+          "candidate_tokens": 1415,
+          "cached_content_tokens": 1388,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 4230,
+          "total_tokens": 14849
+        }
+      },
+      {
+        "workflow_run_id": "run_8f5ddaee113f",
+        "incident_id": "",
+        "status": "UNDERPERFORMING",
+        "trigger_type": "verification",
+        "model_call_count": 1,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0001822",
+        "tokens": {
+          "prompt_tokens": 257,
+          "candidate_tokens": 55,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 54,
+          "total_tokens": 366
+        }
+      },
+      {
+        "workflow_run_id": "run_97101683ea27",
+        "incident_id": "inc_e287b1aad02a",
+        "status": "RUNNING",
+        "trigger_type": "signal",
+        "model_call_count": 1,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0007526",
+        "tokens": {
+          "prompt_tokens": 1837,
+          "candidate_tokens": 282,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 39,
+          "total_tokens": 2158
+        }
+      },
+      {
+        "workflow_run_id": "run_a431a9b539a7",
+        "incident_id": "inc_01359221815a",
+        "status": "SUCCESS",
+        "trigger_type": "signal",
+        "model_call_count": 3,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.01091096",
+        "tokens": {
+          "prompt_tokens": 9334,
+          "candidate_tokens": 1243,
+          "cached_content_tokens": 1388,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 6502,
+          "total_tokens": 17079
+        }
+      },
+      {
+        "workflow_run_id": "run_d5578028d624",
+        "incident_id": null,
+        "status": "SUCCESS",
+        "trigger_type": "goal_activated",
+        "model_call_count": 3,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0092130",
+        "tokens": {
+          "prompt_tokens": 6747,
+          "candidate_tokens": 1225,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 5328,
+          "total_tokens": 13300
+        }
+      },
+      {
+        "workflow_run_id": "run_da34217db969",
+        "incident_id": "inc_01359221815a",
+        "status": "RUNNING",
+        "trigger_type": "verification",
+        "model_call_count": 1,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0001702",
+        "tokens": {
+          "prompt_tokens": 269,
+          "candidate_tokens": 52,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 45,
+          "total_tokens": 366
+        }
+      },
+      {
+        "workflow_run_id": "run_ef51c2c9ba8d",
+        "incident_id": "inc_40f44cef0f17",
+        "status": "UNDERPERFORMING",
+        "trigger_type": "verification",
+        "model_call_count": 1,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0001990",
+        "tokens": {
+          "prompt_tokens": 269,
+          "candidate_tokens": 44,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 77,
+          "total_tokens": 390
+        }
+      }
+    ],
+    "by_incident": [
+      {
+        "incident_id": null,
+        "model_call_count": 3,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0092130",
+        "tokens": {
+          "prompt_tokens": 6747,
+          "candidate_tokens": 1225,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 5328,
+          "total_tokens": 13300
+        }
+      },
+      {
+        "incident_id": "",
+        "model_call_count": 1,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0001822",
+        "tokens": {
+          "prompt_tokens": 257,
+          "candidate_tokens": 55,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 54,
+          "total_tokens": 366
+        }
+      },
+      {
+        "incident_id": "inc_01359221815a",
+        "model_call_count": 9,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.02934168",
+        "tokens": {
+          "prompt_tokens": 27024,
+          "candidate_tokens": 3996,
+          "cached_content_tokens": 4164,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 16576,
+          "total_tokens": 47596
+        }
+      },
+      {
+        "incident_id": "inc_40f44cef0f17",
+        "model_call_count": 7,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.01723892",
+        "tokens": {
+          "prompt_tokens": 18121,
+          "candidate_tokens": 1986,
+          "cached_content_tokens": 2776,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 9776,
+          "total_tokens": 29883
+        }
+      },
+      {
+        "incident_id": "inc_e287b1aad02a",
+        "model_call_count": 1,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0007526",
+        "tokens": {
+          "prompt_tokens": 1837,
+          "candidate_tokens": 282,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 39,
+          "total_tokens": 2158
+        }
+      }
+    ],
+    "by_stage": [
+      {
+        "agent_stage": "ActionPlanner",
+        "model_call_count": 6,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.04740660",
+        "tokens": {
+          "prompt_tokens": 35817,
+          "candidate_tokens": 4510,
+          "cached_content_tokens": 6940,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 30067,
+          "total_tokens": 70394
+        }
+      },
+      {
+        "agent_stage": "CommerceDirector",
+        "model_call_count": 7,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0049858",
+        "tokens": {
+          "prompt_tokens": 10319,
+          "candidate_tokens": 2055,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 380,
+          "total_tokens": 12754
+        }
+      },
+      {
+        "agent_stage": "RiskAuditor",
+        "model_call_count": 5,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0037846",
+        "tokens": {
+          "prompt_tokens": 7055,
+          "candidate_tokens": 828,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 1150,
+          "total_tokens": 9033
+        }
+      },
+      {
+        "agent_stage": "VerifierSummary",
+        "model_call_count": 3,
+        "unpriced_call_count": 0,
+        "estimated_cost_usd": "0.0005514",
+        "tokens": {
+          "prompt_tokens": 795,
+          "candidate_tokens": 151,
+          "cached_content_tokens": 0,
+          "tool_use_prompt_tokens": 0,
+          "thought_tokens": 176,
+          "total_tokens": 1122
+        }
+      }
+    ]
+  },
+  "incidents": [
+    {
+      "incident_id": "inc_e287b1aad02a",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "signal_id": "sig_45bc2f8c9040",
+      "signal_type": "checkout_friction_detected",
+      "severity": "high",
+      "status": "PLANNING",
+      "priority": 4,
+      "deduplication_key": "checkout_friction_detected:demo_store",
+      "entity_ids": [
+        "demo_store"
+      ],
+      "locked_entity_ids": [],
+      "replan_count": 0,
+      "workflow_run_ids": [
+        "run_97101683ea27"
+      ],
+      "active_instruction_id": null,
+      "correlation_id": "corr_9fd4dd641a5e",
+      "root_trigger_id": "evt_shop_gauntlet-27",
+      "causation_ref": {
+        "artifact_type": "signal",
+        "artifact_id": "sig_45bc2f8c9040"
+      },
+      "evidence": {
+        "checkout_starts": 50,
+        "completed": 30,
+        "completion_rate": 0.6,
+        "baseline_completion_rate": 1.0,
+        "completion_drop_points": 0.4,
+        "top_abandon_reason": "payment_failed",
+        "top_abandon_reason_share": 1.0,
+        "abandon_reasons": {
+          "payment_failed": 19
+        }
+      },
+      "opened_at": "2026-08-28T04:05:39.816161Z",
+      "resolved_at": null,
+      "merchant_disposition": null,
+      "notifications": [],
+      "schema_version": 1,
+      "_version": 2,
+      "_updated_at": "2026-08-28T04:05:39.885649+00:00"
+    },
+    {
+      "incident_id": "inc_01359221815a",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "signal_id": "sig_1f6c23095b6b",
+      "signal_type": "inventory_plan_at_risk",
+      "severity": "critical",
+      "status": "REPLANNING",
+      "priority": 2,
+      "deduplication_key": "inventory_plan_at_risk:RS-VITC-SERUM-30",
+      "entity_ids": [
+        "RS-VITC-SERUM-30"
+      ],
+      "locked_entity_ids": [
+        "RS-VITC-SERUM-30"
+      ],
+      "replan_count": 1,
+      "workflow_run_ids": [
+        "run_76ab3231d154",
+        "run_a431a9b539a7",
+        "run_7296127246d2"
+      ],
+      "active_instruction_id": null,
+      "correlation_id": "corr_e2a3804754ed",
+      "root_trigger_id": "evt_shop_3f99b40d-f09e-521b-8548-b741817fa51c",
+      "causation_ref": {
+        "artifact_type": "signal",
+        "artifact_id": "sig_f50180d7244f"
+      },
+      "evidence": {
+        "available_inventory": 17,
+        "forecast_demand_until_goal_end": 18.46,
+        "confirmed_inbound_until_goal_end": 0,
+        "unserved_forecast_demand": 6.46,
+        "projected_stockout_date": "2026-09-01",
+        "stockout_probability": 0.932
+      },
+      "opened_at": "2026-08-28T04:02:46Z",
+      "resolved_at": null,
+      "merchant_disposition": null,
+      "notifications": [
+        {
+          "channel": "console",
+          "status": "AVAILABLE_IN_THREAD",
+          "external_ref": null,
+          "kind": "ACTION_EXECUTED",
+          "at": "2026-08-28T04:04:04.724846+00:00"
+        },
+        {
+          "channel": "console",
+          "status": "AVAILABLE_IN_THREAD",
+          "external_ref": null,
+          "kind": "ROLLED_BACK",
+          "at": "2026-08-28T04:04:37.610479+00:00"
+        }
+      ],
+      "schema_version": 1,
+      "_version": 13,
+      "_updated_at": "2026-08-28T04:04:37.632574+00:00"
+    },
+    {
+      "incident_id": "inc_40f44cef0f17",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "signal_id": "sig_825111ab96d8",
+      "signal_type": "inventory_plan_at_risk",
+      "severity": "critical",
+      "status": "NO_ACTION",
+      "priority": 2,
+      "deduplication_key": "inventory_plan_at_risk:RS-SHAMPOO-SOLID",
+      "entity_ids": [
+        "RS-SHAMPOO-SOLID"
+      ],
+      "locked_entity_ids": [
+        "RS-SHAMPOO-SOLID"
+      ],
+      "replan_count": 1,
+      "workflow_run_ids": [
+        "run_45ab88c37ed6",
+        "run_037f334a7a38"
+      ],
+      "active_instruction_id": null,
+      "correlation_id": "corr_850163c2416f",
+      "root_trigger_id": "evt_shop_7fd3142e-3317-5936-b2d3-32cd6b124db6",
+      "causation_ref": {
+        "artifact_type": "signal",
+        "artifact_id": "sig_825111ab96d8"
+      },
+      "evidence": {
+        "available_inventory": 15,
+        "forecast_demand_until_goal_end": 22.57,
+        "confirmed_inbound_until_goal_end": 0,
+        "unserved_forecast_demand": 12.57,
+        "projected_stockout_date": "2026-08-31",
+        "stockout_probability": 1.0
+      },
+      "opened_at": "2026-08-28T04:01:40Z",
+      "resolved_at": null,
+      "merchant_disposition": null,
+      "notifications": [
+        {
+          "channel": "console",
+          "status": "AVAILABLE_IN_THREAD",
+          "external_ref": null,
+          "kind": "ACTION_EXECUTED",
+          "at": "2026-08-28T04:02:40.893846+00:00"
+        }
+      ],
+      "schema_version": 1,
+      "_version": 8,
+      "_updated_at": "2026-08-28T04:04:15.407701+00:00"
+    }
+  ],
+  "decisions": [
+    {
+      "story_id": "inc_01359221815a",
+      "decision_id": "inc_01359221815a",
+      "headline": "Vitamin C Serum 30ml may sell out before the goal ends",
+      "status": "Adjusting strategy",
+      "category": "Inventory",
+      "opened_at": "2026-08-28T04:02:46Z",
+      "goal_relevance": {
+        "relationship": "direct",
+        "objective_or_constraint": "risk_constraints.maximum_stockout_probability_after_action",
+        "explanation": "Projected availability exceeds the goal's accepted stockout-risk limit.",
+        "estimated_goal_impact": 153.82,
+        "impact_calculation": {
+          "estimated_revenue_at_risk": 153.82,
+          "constraint_at_risk": false
+        },
+        "action_authorized": true
+      },
+      "what_happened": "Vitamin C Serum 30ml has 17 units available and is projected to sell out on 2026-09-02.",
+      "business_impact": "Stockout risk is 78%, putting an estimated $153.82 in revenue at risk.",
+      "decision": {
+        "selected_action": "Restock Vitamin C Serum 30ml with 10 incoming units.",
+        "affected_entity": "Vitamin C Serum 30ml may sell out before the goal ends",
+        "before_value": null,
+        "after_value": null,
+        "duration": null,
+        "expected_effect": "Expected incremental revenue: $61.43; projected gross margin: 67%; projected stockout risk: 51%. This does not bring stockout risk within the goal's 10% limit.",
+        "why_selected": "Requesting 10 serum units with a 3-day lead raises available supply from 17 to 27 against 18.46 forecast demand, creating a larger buffer while leaving current storefront and bundle selling unchanged. This is a lower-intervention alternative that avoids repeating the previously underperforming create a product bundle for Vitamin C Serum 30ml and Peptide Night Cream 50ml.",
+        "goal_constraints_protected": [
+          "risk_constraints.maximum_stockout_probability_after_action"
+        ],
+        "alternatives_considered": [
+          {
+            "summary": "Requesting replenishment is the most direct way to protect net revenue: Vitamin C Serum 30ml has 17 units available against 15.66 forecast demand, but its 0.782 stockout probability and 3.66 units of unserved demand indicate insufficient safety stock. Twenty additional units with a three-day lead time should close the exposure without discounting or reducing sales.",
+            "selected": false,
+            "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+          },
+          {
+            "summary": "Contain demand if replenishment cannot be relied on: pause the active skin-renewal bundle and remove the serum from the featured storefront placement. This avoids repeating the prior create a product bundle action for Skin Renewal Duo, which was verified UNDERPERFORMING, while reducing incremental serum demand through two different levers.",
+            "selected": false,
+            "reason_not_selected": "It did not satisfy the active goal boundaries."
+          },
+          {
+            "summary": "Use the maximum permitted modest price increase as a demand brake while preserving strong unit economics. The prior rolled-back price action was for Green Clay Mask 100ml, not Vitamin C Serum 30ml, so this serum price change is not barred by that prior outcome.",
+            "selected": false,
+            "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+          },
+          {
+            "summary": "Do not intervene if preserving current demand and net revenue is preferred to taking a demand-suppressing action: available inventory of 17 units slightly exceeds the 15.66-unit forecast, and the observed 3.66-unit unserved forecast is an estimate. This remains a defensible fallback only if monitoring shows the stockout risk declines without intervention.",
+            "selected": false,
+            "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+          },
+          {
+            "summary": "Vitamin C Serum 30ml has 17 units against 18.46 forecast demand and a 0.932 stockout probability. Replacing it in the active skin renewal bundle with well-stocked Mineral Sunscreen SPF50 removes one serum demand path while preserving a bundle offer, and an 8-unit restock with a 3-day lead provides inventory buffer. This avoids repeating the prior create a product bundle involving Vitamin C Serum 30ml and Peptide Night Cream 50ml, which was verified UNDERPERFORMING.",
+            "selected": false,
+            "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+          },
+          {
+            "summary": "No action is defensible only as a control if avoiding execution changes is valued more than the critical inventory risk. It preserves the current selling state but knowingly leaves 17 units against 18.46 forecast demand, a 0.932 stockout probability, and 271.42 of estimated revenue at risk; it also avoids repeating the prior UNDERPERFORMING create a product bundle action.",
+            "selected": false,
+            "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+          }
+        ],
+        "fallback": "Requesting replenishment is the most direct way to protect net revenue: Vitamin C Serum 30ml has 17 units available against 15.66 forecast demand, but its 0.782 stockout probability and 3.66 units of unserved demand indicate insufficient safety stock. Twenty additional units with a three-day lead time should close the exposure without discounting or reducing sales."
+      },
+      "actions": [
+        {
+          "status": "SUCCESS",
+          "what_changed": "A restock of 10 units of Vitamin C Serum 30ml was confirmed.",
+          "started_at": "2026-08-28T04:04:04.659430+00:00",
+          "storefront_url": "/"
+        },
+        {
+          "status": "SUCCESS",
+          "what_changed": "The previous business change was reversed.",
+          "started_at": "2026-08-28T04:04:37.516611+00:00",
+          "storefront_url": "/"
+        }
+      ],
+      "outcome": "Stockout risk increased from 94% to 100%. The harmful change was reversed. Once it was undone, stockout risk did not recover, so the decline came from elsewhere; the change is not blamed and may be tried again.",
+      "next_check": null,
+      "supporting_metrics": [
+        {
+          "label": "Stockout risk",
+          "value": "78%"
+        },
+        {
+          "label": "Revenue at risk",
+          "value": "$153.82"
+        }
+      ]
+    },
+    {
+      "story_id": "inc_e287b1aad02a",
+      "decision_id": "inc_e287b1aad02a",
+      "headline": "More customers are abandoning checkout",
+      "status": "Evaluating options",
+      "category": "Checkout",
+      "opened_at": "2026-08-28T04:05:39.816161Z",
+      "goal_relevance": {
+        "relationship": "indirect",
+        "objective_or_constraint": "objective.net_revenue",
+        "explanation": "Checkout abandonment puts projected net revenue at risk.",
+        "estimated_goal_impact": 919.2,
+        "impact_calculation": {
+          "estimated_revenue_at_risk": 919.2,
+          "constraint_at_risk": false
+        },
+        "action_authorized": true
+      },
+      "what_happened": "Checkout completion fell from 100% to 60% across 50 checkout starts.",
+      "business_impact": "Payment failed is the leading cause, with an estimated $919.20 in lost revenue.",
+      "decision": {},
+      "actions": [],
+      "outcome": null,
+      "next_check": null,
+      "supporting_metrics": []
+    },
+    {
+      "story_id": "inc_40f44cef0f17",
+      "decision_id": "inc_40f44cef0f17",
+      "headline": "Solid Shampoo Bar Cedar may sell out before the goal ends",
+      "status": "Reviewed \u2014 no action worth taking",
+      "category": "Inventory",
+      "opened_at": "2026-08-28T04:01:40Z",
+      "goal_relevance": {
+        "relationship": "direct",
+        "objective_or_constraint": "risk_constraints.maximum_stockout_probability_after_action",
+        "explanation": "Projected availability exceeds the goal's accepted stockout-risk limit.",
+        "estimated_goal_impact": 207.49,
+        "impact_calculation": {
+          "estimated_revenue_at_risk": 207.49,
+          "constraint_at_risk": false
+        },
+        "action_authorized": true
+      },
+      "what_happened": "Solid Shampoo Bar Cedar has 15 units available and is projected to sell out on 2026-08-31.",
+      "business_impact": "Stockout risk is 100%, putting an estimated $207.49 in revenue at risk.",
+      "decision": {
+        "selected_action": "Restock Solid Shampoo Bar Cedar with 13 incoming units.",
+        "affected_entity": "Solid Shampoo Bar Cedar may sell out before the goal ends",
+        "before_value": null,
+        "after_value": null,
+        "duration": null,
+        "expected_effect": "Expected incremental revenue: $124.99; projected gross margin: 67%; projected stockout risk: 49%. This does not bring stockout risk within the goal's 10% limit.",
+        "why_selected": "Solid Shampoo Bar Cedar has 12.57 units of forecast demand beyond the currently available stock, with stockout probability 1.0 and $207.49 of revenue at risk. Requesting 13 units with a 3-day lead time should replenish within the 7-day horizon without reducing price or margin.",
+        "goal_constraints_protected": [
+          "risk_constraints.maximum_stockout_probability_after_action"
+        ],
+        "alternatives_considered": [
+          {
+            "summary": "Use no action as a conservative baseline if replenishment timing cannot be confirmed, avoiding an operational commitment while preserving current pricing and margin. This accepts the known 12.57-unit demand shortfall and estimated $207.49 revenue risk; prior bundle and checkout-message actions were underperforming and are not repeated.",
+            "selected": false,
+            "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+          },
+          {
+            "summary": "Replenish Solid Shampoo Bar Cedar quickly with 10 units and a 1-day lead time. This raises available inventory from 15 to approximately 25 units, covering the 22.57-unit forecast and addressing the prior 13-unit, 3-day restock that was verified UNDERPERFORMING.",
+            "selected": false,
+            "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+          },
+          {
+            "summary": "Prevent unfillable orders by taking Solid Shampoo Bar Cedar off sale. Current inventory of 15 units is below the 22.57-unit seven-day forecast, there is no confirmed inbound, and the prior 13-unit, 3-day restock was verified UNDERPERFORMING; this is the conservative fallback when replenishment cannot reliably close the gap.",
+            "selected": false,
+            "reason_not_selected": "It did not satisfy the active goal boundaries."
+          },
+          {
+            "summary": "Do not intervene and avoid repeating an underperforming restock or sacrificing product revenue through deactivation. This remains a defensible alternative only if the business accepts the known risk of approximately 12.57 unserved units and $207.49 of estimated revenue at risk during the remaining seven-day horizon.",
+            "selected": false,
+            "reason_not_selected": "It produced a lower risk-adjusted result than the selected option."
+          }
+        ],
+        "fallback": "Use no action as a conservative baseline if replenishment timing cannot be confirmed, avoiding an operational commitment while preserving current pricing and margin. This accepts the known 12.57-unit demand shortfall and estimated $207.49 revenue risk; prior bundle and checkout-message actions were underperforming and are not repeated."
+      },
+      "actions": [
+        {
+          "status": "SUCCESS",
+          "what_changed": "A restock of 13 units of Solid Shampoo Bar Cedar was confirmed.",
+          "started_at": "2026-08-28T04:02:40.836066+00:00",
+          "storefront_url": "/"
+        }
+      ],
+      "outcome": "Stockout risk decreased from 99% to 51%.",
+      "next_check": null,
+      "supporting_metrics": [
+        {
+          "label": "Stockout risk",
+          "value": "100%"
+        },
+        {
+          "label": "Revenue at risk",
+          "value": "$207.49"
+        }
+      ]
+    }
+  ],
+  "recent_detector_runs": [
+    {
+      "detector_run_id": "detector_4e53b301b7de",
+      "detector_name": "inventory_plan_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_14818ad5cde2",
+      "root_trigger_id": "evt_shop_chaos-l1-1787889951",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_chaos-l1-1787889951"
+      },
+      "input_event_ids": [
+        "evt_shop_chaos-l1-1787889951"
+      ],
+      "input_state_version": 2753,
+      "observed_value": 1.0,
+      "threshold_value": 0.65,
+      "estimated_impact": 190.99,
+      "eligible_actions_count": 6,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "COOLDOWN_ACTIVE",
+      "evaluated_at": "2026-08-28T04:05:51.081611Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:51.142817+00:00"
+    },
+    {
+      "detector_run_id": "detector_2400de6b73a0",
+      "detector_name": "conversion_drop_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_14818ad5cde2",
+      "root_trigger_id": "evt_shop_chaos-l1-1787889951",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_chaos-l1-1787889951"
+      },
+      "input_event_ids": [
+        "evt_shop_chaos-l1-1787889951"
+      ],
+      "input_state_version": 2753,
+      "observed_value": null,
+      "threshold_value": 0.25,
+      "estimated_impact": null,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:51.081611Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:51.143088+00:00"
+    },
+    {
+      "detector_run_id": "detector_62d5756d4d83",
+      "detector_name": "margin_floor_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_14818ad5cde2",
+      "root_trigger_id": "evt_shop_chaos-l1-1787889951",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_chaos-l1-1787889951"
+      },
+      "input_event_ids": [
+        "evt_shop_chaos-l1-1787889951"
+      ],
+      "input_state_version": 2753,
+      "observed_value": 0.6744,
+      "threshold_value": 0.31,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:51.081611Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:51.143183+00:00"
+    },
+    {
+      "detector_run_id": "detector_3c64ef2d4153",
+      "detector_name": "campaign_underperforming",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_14818ad5cde2",
+      "root_trigger_id": "evt_shop_chaos-l1-1787889951",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_chaos-l1-1787889951"
+      },
+      "input_event_ids": [
+        "evt_shop_chaos-l1-1787889951"
+      ],
+      "input_state_version": 2753,
+      "observed_value": 143.86,
+      "threshold_value": 0.0,
+      "estimated_impact": 8.98,
+      "eligible_actions_count": 3,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:51.081611Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:51.143265+00:00"
+    },
+    {
+      "detector_run_id": "detector_48cfe7363af4",
+      "detector_name": "bundle_opportunity_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_14818ad5cde2",
+      "root_trigger_id": "evt_shop_chaos-l1-1787889951",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_chaos-l1-1787889951"
+      },
+      "input_event_ids": [
+        "evt_shop_chaos-l1-1787889951"
+      ],
+      "input_state_version": 2753,
+      "observed_value": 0.0,
+      "threshold_value": 1.5,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:51.081611Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:51.143345+00:00"
+    },
+    {
+      "detector_run_id": "detector_fbd6c7fc83b5",
+      "detector_name": "overstock_risk_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_14818ad5cde2",
+      "root_trigger_id": "evt_shop_chaos-l1-1787889951",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_chaos-l1-1787889951"
+      },
+      "input_event_ids": [
+        "evt_shop_chaos-l1-1787889951"
+      ],
+      "input_state_version": 2753,
+      "observed_value": 568.48,
+      "threshold_value": 45.0,
+      "estimated_impact": 11637.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:51.081611Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:51.143497+00:00"
+    },
+    {
+      "detector_run_id": "detector_f88d6d7822c6",
+      "detector_name": "checkout_friction_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_14818ad5cde2",
+      "root_trigger_id": "evt_shop_chaos-l1-1787889951",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_chaos-l1-1787889951"
+      },
+      "input_event_ids": [
+        "evt_shop_chaos-l1-1787889951"
+      ],
+      "input_state_version": 2753,
+      "observed_value": 0.5909,
+      "threshold_value": 0.15,
+      "estimated_impact": 2987.4,
+      "eligible_actions_count": 2,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "SEVERITY_NOT_INCREASED",
+      "evaluated_at": "2026-08-28T04:05:51.081611Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:51.143619+00:00"
+    },
+    {
+      "detector_run_id": "detector_f896ddcc7f64",
+      "detector_name": "inventory_plan_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_e11e61793cee",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_59"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_59"
+      ],
+      "input_state_version": 2752,
+      "observed_value": 1.0,
+      "threshold_value": 0.65,
+      "estimated_impact": 190.99,
+      "eligible_actions_count": 6,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "COOLDOWN_ACTIVE",
+      "evaluated_at": "2026-08-28T04:05:50.736950Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.793096+00:00"
+    },
+    {
+      "detector_run_id": "detector_43ebb89b0559",
+      "detector_name": "conversion_drop_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_e11e61793cee",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_59"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_59"
+      ],
+      "input_state_version": 2752,
+      "observed_value": null,
+      "threshold_value": 0.25,
+      "estimated_impact": null,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.736950Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.793259+00:00"
+    },
+    {
+      "detector_run_id": "detector_50d79684ac31",
+      "detector_name": "margin_floor_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_e11e61793cee",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_59"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_59"
+      ],
+      "input_state_version": 2752,
+      "observed_value": 0.6744,
+      "threshold_value": 0.31,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.736950Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.793347+00:00"
+    },
+    {
+      "detector_run_id": "detector_5158bd345d57",
+      "detector_name": "campaign_underperforming",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_e11e61793cee",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_59"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_59"
+      ],
+      "input_state_version": 2752,
+      "observed_value": 143.86,
+      "threshold_value": 0.0,
+      "estimated_impact": 8.98,
+      "eligible_actions_count": 3,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.736950Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.793487+00:00"
+    },
+    {
+      "detector_run_id": "detector_0a83e751d3d9",
+      "detector_name": "bundle_opportunity_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_e11e61793cee",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_59"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_59"
+      ],
+      "input_state_version": 2752,
+      "observed_value": 0.0,
+      "threshold_value": 1.5,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.736950Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.793581+00:00"
+    },
+    {
+      "detector_run_id": "detector_7a6492ba63ff",
+      "detector_name": "overstock_risk_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_e11e61793cee",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_59"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_59"
+      ],
+      "input_state_version": 2752,
+      "observed_value": 568.48,
+      "threshold_value": 45.0,
+      "estimated_impact": 11637.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.736950Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.793659+00:00"
+    },
+    {
+      "detector_run_id": "detector_c55a94f36654",
+      "detector_name": "checkout_friction_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_e11e61793cee",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_59"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_59"
+      ],
+      "input_state_version": 2752,
+      "observed_value": 0.5909,
+      "threshold_value": 0.15,
+      "estimated_impact": 2987.4,
+      "eligible_actions_count": 2,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "SEVERITY_NOT_INCREASED",
+      "evaluated_at": "2026-08-28T04:05:50.736950Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.793736+00:00"
+    },
+    {
+      "detector_run_id": "detector_65781ea4b562",
+      "detector_name": "inventory_plan_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a9e5f15189c9",
+      "root_trigger_id": "evt_shop_gauntlet-60",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-60"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-60"
+      ],
+      "input_state_version": 2751,
+      "observed_value": 1.0,
+      "threshold_value": 0.65,
+      "estimated_impact": 190.99,
+      "eligible_actions_count": 6,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "COOLDOWN_ACTIVE",
+      "evaluated_at": "2026-08-28T04:05:50.673656Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.729583+00:00"
+    },
+    {
+      "detector_run_id": "detector_3169ab8e51de",
+      "detector_name": "conversion_drop_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a9e5f15189c9",
+      "root_trigger_id": "evt_shop_gauntlet-60",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-60"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-60"
+      ],
+      "input_state_version": 2751,
+      "observed_value": null,
+      "threshold_value": 0.25,
+      "estimated_impact": null,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.673656Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.729753+00:00"
+    },
+    {
+      "detector_run_id": "detector_d81b5c78325e",
+      "detector_name": "margin_floor_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a9e5f15189c9",
+      "root_trigger_id": "evt_shop_gauntlet-60",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-60"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-60"
+      ],
+      "input_state_version": 2751,
+      "observed_value": 0.6744,
+      "threshold_value": 0.31,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.673656Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.729839+00:00"
+    },
+    {
+      "detector_run_id": "detector_5e980638f4f0",
+      "detector_name": "campaign_underperforming",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a9e5f15189c9",
+      "root_trigger_id": "evt_shop_gauntlet-60",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-60"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-60"
+      ],
+      "input_state_version": 2751,
+      "observed_value": 143.86,
+      "threshold_value": 0.0,
+      "estimated_impact": 8.98,
+      "eligible_actions_count": 3,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.673656Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.729919+00:00"
+    },
+    {
+      "detector_run_id": "detector_d8e0e9c24903",
+      "detector_name": "bundle_opportunity_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a9e5f15189c9",
+      "root_trigger_id": "evt_shop_gauntlet-60",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-60"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-60"
+      ],
+      "input_state_version": 2751,
+      "observed_value": 0.0,
+      "threshold_value": 1.5,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.673656Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.729998+00:00"
+    },
+    {
+      "detector_run_id": "detector_806144e9aa00",
+      "detector_name": "overstock_risk_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a9e5f15189c9",
+      "root_trigger_id": "evt_shop_gauntlet-60",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-60"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-60"
+      ],
+      "input_state_version": 2751,
+      "observed_value": 568.48,
+      "threshold_value": 45.0,
+      "estimated_impact": 11637.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.673656Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.730089+00:00"
+    },
+    {
+      "detector_run_id": "detector_40deb368b62d",
+      "detector_name": "checkout_friction_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a9e5f15189c9",
+      "root_trigger_id": "evt_shop_gauntlet-60",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-60"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-60"
+      ],
+      "input_state_version": 2751,
+      "observed_value": 0.5909,
+      "threshold_value": 0.15,
+      "estimated_impact": 2987.4,
+      "eligible_actions_count": 2,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "SEVERITY_NOT_INCREASED",
+      "evaluated_at": "2026-08-28T04:05:50.673656Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.730168+00:00"
+    },
+    {
+      "detector_run_id": "detector_8f74a32945fc",
+      "detector_name": "inventory_plan_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_670d318e4dfd",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_58"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_58"
+      ],
+      "input_state_version": 2750,
+      "observed_value": 1.0,
+      "threshold_value": 0.65,
+      "estimated_impact": 190.99,
+      "eligible_actions_count": 6,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "COOLDOWN_ACTIVE",
+      "evaluated_at": "2026-08-28T04:05:50.609822Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.666274+00:00"
+    },
+    {
+      "detector_run_id": "detector_4c4c395485c2",
+      "detector_name": "conversion_drop_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_670d318e4dfd",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_58"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_58"
+      ],
+      "input_state_version": 2750,
+      "observed_value": null,
+      "threshold_value": 0.25,
+      "estimated_impact": null,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.609822Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.666432+00:00"
+    },
+    {
+      "detector_run_id": "detector_72e40c1227e2",
+      "detector_name": "margin_floor_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_670d318e4dfd",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_58"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_58"
+      ],
+      "input_state_version": 2750,
+      "observed_value": 0.6744,
+      "threshold_value": 0.31,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.609822Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.666544+00:00"
+    },
+    {
+      "detector_run_id": "detector_a0b93840a1a5",
+      "detector_name": "campaign_underperforming",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_670d318e4dfd",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_58"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_58"
+      ],
+      "input_state_version": 2750,
+      "observed_value": 143.86,
+      "threshold_value": 0.0,
+      "estimated_impact": 8.98,
+      "eligible_actions_count": 3,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.609822Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.666693+00:00"
+    },
+    {
+      "detector_run_id": "detector_b8ba7710ca90",
+      "detector_name": "bundle_opportunity_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_670d318e4dfd",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_58"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_58"
+      ],
+      "input_state_version": 2750,
+      "observed_value": 0.0,
+      "threshold_value": 1.5,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.609822Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.666794+00:00"
+    },
+    {
+      "detector_run_id": "detector_84c50b310523",
+      "detector_name": "overstock_risk_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_670d318e4dfd",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_58"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_58"
+      ],
+      "input_state_version": 2750,
+      "observed_value": 568.48,
+      "threshold_value": 45.0,
+      "estimated_impact": 11637.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.609822Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.666875+00:00"
+    },
+    {
+      "detector_run_id": "detector_32efae3bc378",
+      "detector_name": "checkout_friction_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_670d318e4dfd",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_58"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_58"
+      ],
+      "input_state_version": 2750,
+      "observed_value": 0.5872,
+      "threshold_value": 0.15,
+      "estimated_impact": 2941.44,
+      "eligible_actions_count": 2,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "SEVERITY_NOT_INCREASED",
+      "evaluated_at": "2026-08-28T04:05:50.609822Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.666952+00:00"
+    },
+    {
+      "detector_run_id": "detector_deb3cada252d",
+      "detector_name": "inventory_plan_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a64a7e652c89",
+      "root_trigger_id": "evt_shop_gauntlet-59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-59"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-59"
+      ],
+      "input_state_version": 2749,
+      "observed_value": 1.0,
+      "threshold_value": 0.65,
+      "estimated_impact": 190.99,
+      "eligible_actions_count": 6,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "COOLDOWN_ACTIVE",
+      "evaluated_at": "2026-08-28T04:05:50.546448Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.601647+00:00"
+    },
+    {
+      "detector_run_id": "detector_4ebf3253dd68",
+      "detector_name": "conversion_drop_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a64a7e652c89",
+      "root_trigger_id": "evt_shop_gauntlet-59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-59"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-59"
+      ],
+      "input_state_version": 2749,
+      "observed_value": null,
+      "threshold_value": 0.25,
+      "estimated_impact": null,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.546448Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.601855+00:00"
+    },
+    {
+      "detector_run_id": "detector_ba6307d6a526",
+      "detector_name": "margin_floor_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a64a7e652c89",
+      "root_trigger_id": "evt_shop_gauntlet-59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-59"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-59"
+      ],
+      "input_state_version": 2749,
+      "observed_value": 0.6744,
+      "threshold_value": 0.31,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.546448Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.601970+00:00"
+    },
+    {
+      "detector_run_id": "detector_c32252e700f6",
+      "detector_name": "campaign_underperforming",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a64a7e652c89",
+      "root_trigger_id": "evt_shop_gauntlet-59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-59"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-59"
+      ],
+      "input_state_version": 2749,
+      "observed_value": 143.86,
+      "threshold_value": 0.0,
+      "estimated_impact": 8.98,
+      "eligible_actions_count": 3,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.546448Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.602078+00:00"
+    },
+    {
+      "detector_run_id": "detector_d25b8557a74d",
+      "detector_name": "bundle_opportunity_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a64a7e652c89",
+      "root_trigger_id": "evt_shop_gauntlet-59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-59"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-59"
+      ],
+      "input_state_version": 2749,
+      "observed_value": 0.0,
+      "threshold_value": 1.5,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.546448Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.602211+00:00"
+    },
+    {
+      "detector_run_id": "detector_c450681a4b32",
+      "detector_name": "overstock_risk_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a64a7e652c89",
+      "root_trigger_id": "evt_shop_gauntlet-59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-59"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-59"
+      ],
+      "input_state_version": 2749,
+      "observed_value": 568.48,
+      "threshold_value": 45.0,
+      "estimated_impact": 11637.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.546448Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.602333+00:00"
+    },
+    {
+      "detector_run_id": "detector_6551b7bc1401",
+      "detector_name": "checkout_friction_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_a64a7e652c89",
+      "root_trigger_id": "evt_shop_gauntlet-59",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-59"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-59"
+      ],
+      "input_state_version": 2749,
+      "observed_value": 0.5872,
+      "threshold_value": 0.15,
+      "estimated_impact": 2941.44,
+      "eligible_actions_count": 2,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "SEVERITY_NOT_INCREASED",
+      "evaluated_at": "2026-08-28T04:05:50.546448Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.602473+00:00"
+    },
+    {
+      "detector_run_id": "detector_48401866cb65",
+      "detector_name": "inventory_plan_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_c68c87870a05",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_57",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_57"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_57"
+      ],
+      "input_state_version": 2748,
+      "observed_value": 1.0,
+      "threshold_value": 0.65,
+      "estimated_impact": 190.99,
+      "eligible_actions_count": 6,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "COOLDOWN_ACTIVE",
+      "evaluated_at": "2026-08-28T04:05:50.486305Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.539772+00:00"
+    },
+    {
+      "detector_run_id": "detector_ef6a24cc57e0",
+      "detector_name": "conversion_drop_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_c68c87870a05",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_57",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_57"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_57"
+      ],
+      "input_state_version": 2748,
+      "observed_value": null,
+      "threshold_value": 0.25,
+      "estimated_impact": null,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.486305Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.539942+00:00"
+    },
+    {
+      "detector_run_id": "detector_3990a5e03f0d",
+      "detector_name": "margin_floor_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_c68c87870a05",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_57",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_57"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_57"
+      ],
+      "input_state_version": 2748,
+      "observed_value": 0.6744,
+      "threshold_value": 0.31,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.486305Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.540027+00:00"
+    },
+    {
+      "detector_run_id": "detector_cf8cad9013a7",
+      "detector_name": "campaign_underperforming",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_c68c87870a05",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_57",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_57"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_57"
+      ],
+      "input_state_version": 2748,
+      "observed_value": 143.86,
+      "threshold_value": 0.0,
+      "estimated_impact": 8.98,
+      "eligible_actions_count": 3,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.486305Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.540105+00:00"
+    },
+    {
+      "detector_run_id": "detector_c7e123e96501",
+      "detector_name": "bundle_opportunity_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_c68c87870a05",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_57",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_57"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_57"
+      ],
+      "input_state_version": 2748,
+      "observed_value": 0.0,
+      "threshold_value": 1.5,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.486305Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.540183+00:00"
+    },
+    {
+      "detector_run_id": "detector_f66b85753ad4",
+      "detector_name": "overstock_risk_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_c68c87870a05",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_57",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_57"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_57"
+      ],
+      "input_state_version": 2748,
+      "observed_value": 568.48,
+      "threshold_value": 45.0,
+      "estimated_impact": 11637.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.486305Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.540259+00:00"
+    },
+    {
+      "detector_run_id": "detector_6a3444019eac",
+      "detector_name": "checkout_friction_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_c68c87870a05",
+      "root_trigger_id": "evt_gwave_1787889944_abandoned_57",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_abandoned_57"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_abandoned_57"
+      ],
+      "input_state_version": 2748,
+      "observed_value": 0.5833,
+      "threshold_value": 0.15,
+      "estimated_impact": 2895.48,
+      "eligible_actions_count": 2,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "SEVERITY_NOT_INCREASED",
+      "evaluated_at": "2026-08-28T04:05:50.486305Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.540334+00:00"
+    },
+    {
+      "detector_run_id": "detector_e8da1579a358",
+      "detector_name": "inventory_plan_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_27b1ce703ac7",
+      "root_trigger_id": "evt_shop_gauntlet-58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-58"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-58"
+      ],
+      "input_state_version": 2747,
+      "observed_value": 1.0,
+      "threshold_value": 0.65,
+      "estimated_impact": 190.99,
+      "eligible_actions_count": 6,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "COOLDOWN_ACTIVE",
+      "evaluated_at": "2026-08-28T04:05:50.422745Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.479239+00:00"
+    },
+    {
+      "detector_run_id": "detector_cd998cc1c82d",
+      "detector_name": "conversion_drop_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_27b1ce703ac7",
+      "root_trigger_id": "evt_shop_gauntlet-58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-58"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-58"
+      ],
+      "input_state_version": 2747,
+      "observed_value": null,
+      "threshold_value": 0.25,
+      "estimated_impact": null,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.422745Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.479405+00:00"
+    },
+    {
+      "detector_run_id": "detector_4b68685be3e9",
+      "detector_name": "margin_floor_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_27b1ce703ac7",
+      "root_trigger_id": "evt_shop_gauntlet-58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-58"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-58"
+      ],
+      "input_state_version": 2747,
+      "observed_value": 0.6744,
+      "threshold_value": 0.31,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.422745Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.479489+00:00"
+    },
+    {
+      "detector_run_id": "detector_ef41d9c100cc",
+      "detector_name": "campaign_underperforming",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_27b1ce703ac7",
+      "root_trigger_id": "evt_shop_gauntlet-58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-58"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-58"
+      ],
+      "input_state_version": 2747,
+      "observed_value": 143.86,
+      "threshold_value": 0.0,
+      "estimated_impact": 8.98,
+      "eligible_actions_count": 3,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.422745Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.479587+00:00"
+    },
+    {
+      "detector_run_id": "detector_ef615b29f8d2",
+      "detector_name": "bundle_opportunity_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_27b1ce703ac7",
+      "root_trigger_id": "evt_shop_gauntlet-58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-58"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-58"
+      ],
+      "input_state_version": 2747,
+      "observed_value": 0.0,
+      "threshold_value": 1.5,
+      "estimated_impact": 0.0,
+      "eligible_actions_count": 2,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.422745Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.479665+00:00"
+    },
+    {
+      "detector_run_id": "detector_b14f13eb9003",
+      "detector_name": "overstock_risk_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_27b1ce703ac7",
+      "root_trigger_id": "evt_shop_gauntlet-58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-58"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-58"
+      ],
+      "input_state_version": 2747,
+      "observed_value": 568.48,
+      "threshold_value": 45.0,
+      "estimated_impact": 11637.0,
+      "eligible_actions_count": 4,
+      "cooldown_status": "CLEAR",
+      "decision": "NO_MATERIAL_CHANGE",
+      "reason_code": "BELOW_THRESHOLD",
+      "evaluated_at": "2026-08-28T04:05:50.422745Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.479743+00:00"
+    },
+    {
+      "detector_run_id": "detector_2ad302a35bf7",
+      "detector_name": "checkout_friction_detected",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_27b1ce703ac7",
+      "root_trigger_id": "evt_shop_gauntlet-58",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_shop_gauntlet-58"
+      },
+      "input_event_ids": [
+        "evt_shop_gauntlet-58"
+      ],
+      "input_state_version": 2747,
+      "observed_value": 0.5833,
+      "threshold_value": 0.15,
+      "estimated_impact": 2895.48,
+      "eligible_actions_count": 2,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "SEVERITY_NOT_INCREASED",
+      "evaluated_at": "2026-08-28T04:05:50.422745Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.479820+00:00"
+    },
+    {
+      "detector_run_id": "detector_7fc1be7f0b0d",
+      "detector_name": "inventory_plan_at_risk",
+      "store_id": "demo_store",
+      "goal_id": "goal_2027e80190f8",
+      "goal_version": 1,
+      "correlation_id": "corr_447b03f8593c",
+      "root_trigger_id": "evt_gwave_1787889944_completed_56",
+      "causation_ref": {
+        "artifact_type": "event",
+        "artifact_id": "evt_gwave_1787889944_completed_56"
+      },
+      "input_event_ids": [
+        "evt_gwave_1787889944_completed_56"
+      ],
+      "input_state_version": 2746,
+      "observed_value": 1.0,
+      "threshold_value": 0.65,
+      "estimated_impact": 190.99,
+      "eligible_actions_count": 6,
+      "cooldown_status": "ACTIVE",
+      "decision": "SUPPRESSED",
+      "reason_code": "COOLDOWN_ACTIVE",
+      "evaluated_at": "2026-08-28T04:05:50.358596Z",
+      "_version": 1,
+      "_updated_at": "2026-08-28T04:05:50.415351+00:00"
+    }
+  ]
+}

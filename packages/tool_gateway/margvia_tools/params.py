@@ -1,4 +1,4 @@
-"""Typed parameter models for the gateway tools (PRD section 17 plus request_restock).
+"""Typed parameter models for the gateway tools (PRD section 17 plus two extensions).
 
 Every tool call arrives with a plain ``parameters`` dict; the gateway validates
 it against the tool's model below before touching any state. All models forbid
@@ -127,6 +127,13 @@ class RequestRestockParams(ToolParams):
     lead_time_days: int = Field(gt=0, le=7)
 
 
+class UpdateProductStatusParams(ToolParams):
+    """Take a SKU off sale (``active=False``) or put it back on sale."""
+
+    sku: str = Field(min_length=1)
+    active: bool
+
+
 class RollbackActionParams(ToolParams):
     """Restore the captured before-state of a previously successful action."""
 
@@ -147,6 +154,7 @@ PARAM_MODELS: dict[ToolName, type[ToolParams]] = {
     "update_free_shipping_threshold": UpdateFreeShippingThresholdParams,
     "update_checkout_message": UpdateCheckoutMessageParams,
     "request_restock": RequestRestockParams,
+    "update_product_status": UpdateProductStatusParams,
     "rollback_action": RollbackActionParams,
 }
 """Tool name -> parameter model, covering every registered gateway tool."""

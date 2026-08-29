@@ -153,6 +153,35 @@ async def test_resync_preserves_local_inventory_fields(shopify_platform):
     assert updated["shopify_updated_at"] == "2026-08-23T12:00:00+00:00"
 
 
+async def test_resync_keeps_an_elasticity_tuned_for_the_product(shopify_platform):
+    """Elasticity is the only input to the simulator's price-effect factor.
+
+    Shopify has no elasticity to resync FROM, so re-defaulting it on every
+    upsert would quietly change what the agent predicts a price move will do —
+    the store would look identical and the forecast would not be.
+    """
+    sync = ShopifyCatalogSync(shopify_platform)
+    await sync.sync(FakePagedClient([page([variant(1)], has_next=False, cursor=None)]))
+    product = await shopify_platform.store.get("products", "prod_shop_1")
+    # a product Margvia has not seen before starts on the simulator's own guess
+    assert product["elasticity"] == -1.5
+    await shopify_platform.store.patch(
+        "products",
+        "prod_shop_1",
+        {"elasticity": -2.3},
+        expected_version=int(product["_version"]),
+    )
+
+    await sync.sync(
+        FakePagedClient([page([variant(1, available=12)], has_next=False, cursor=None)])
+    )
+
+    resynced = await shopify_platform.store.get("products", "prod_shop_1")
+    assert resynced["elasticity"] == -2.3
+    # the fields Shopify IS the source of still follow the store
+    assert (await shopify_platform.store.get("inventory", "SKU-1"))["on_hand"] == 12
+
+
 async def test_sku_rename_and_deletion_leave_no_stale_active_mapping(shopify_platform):
     sync = ShopifyCatalogSync(shopify_platform)
     await sync.sync(

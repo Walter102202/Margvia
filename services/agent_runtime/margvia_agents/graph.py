@@ -39,24 +39,19 @@ if TYPE_CHECKING:
 APP_NAME = "margvia_agents"
 USER_ID = "agent"
 
-#: Bounded output per stage. Every stage answers a fixed schema, never long
-#: prose, so a bound costs nothing — and without one LiteLLM reserves the
-#: model's ENTIRE output window (65536 tokens on the models reachable through
-#: OpenRouter) against provider credit on every single call, which exhausts a
-#: balance in a handful of runs. The bound must still be generous: a reasoning
-#: model spends its thinking from this same allowance before the answer is
-#: emitted, so a limit sized for a non-reasoning model truncates a reasoning one
-#: into FAILED_SCHEMA — and the backend this product is built on, Gemini via
-#: Vertex, thinks. 8192 is roughly eight times the largest stage output observed
-#: against a live model and still an eighth of the reserved window; the planner
-#: gets double because it emits two to four candidate plans with steps and
-#: verification policies.
-DEFAULT_MAX_OUTPUT_TOKENS = 8192
-STAGE_MAX_OUTPUT_TOKENS = {"ActionPlanner": 16384}
-
 STAGE_MARKER_PREFIX = "MARGVIA_STAGE: "
 CONTEXT_HEADER = "MARGVIA_CONTEXT_JSON:"
 REPAIR_HEADER = "MARGVIA_SCHEMA_REPAIR:"
+#: Bounded output per stage. The bound exists because LiteLLM reserves the
+#: model's ENTIRE output window (65536 tokens on the models we reach through
+#: OpenRouter) against provider credit on every call, which exhausts a balance
+#: in a handful of runs. It must stay generous enough for a thinking model:
+#: reasoning tokens are drawn from this same budget before the answer is
+#: emitted, so a bound tight enough to save credit on a non-reasoning model
+#: truncates a reasoning one into FAILED_SCHEMA. 8192 is ~8x the largest
+#: observed stage output and still an eighth of the reserved window.
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
+STAGE_MAX_OUTPUT_TOKENS = {"ActionPlanner": 16384}
 
 
 class StageError(Exception):
@@ -164,7 +159,7 @@ def extract_json_payload(text: str) -> dict[str, Any]:
 
 
 def output_token_limit(stage_name: str) -> int:
-    """Bound provider output while leaving a thinking model room to think."""
+    """Bound provider output while giving the reasoning-heavy planner room."""
     return STAGE_MAX_OUTPUT_TOKENS.get(stage_name, DEFAULT_MAX_OUTPUT_TOKENS)
 
 
@@ -192,16 +187,22 @@ class StageInvoker:
         return session_id
 
     def _build_runner(self, spec: StageSpec) -> Runner:
+        config = types.GenerateContentConfig(
+            temperature=spec.temperature,
+            # Bounded output: every stage answers a fixed schema, never long
+            # prose. Without this, litellm reserves the model's full output
+            # window (e.g. 65536 tokens) against provider credit per call. The
+            # planner gets a larger bound because reasoning tokens consume this
+            # same budget before its 2-4 plan JSON is emitted.
+            max_output_tokens=output_token_limit(spec.name),
+        )
         agent = LlmAgent(
             name=spec.name,
             model=self._model,
             instruction=spec.instruction,
             output_schema=spec.output_schema,
             include_contents="none",
-            generate_content_config=types.GenerateContentConfig(
-                temperature=spec.temperature,
-                max_output_tokens=output_token_limit(spec.name),
-            ),
+            generate_content_config=config,
         )
         return Runner(app_name=APP_NAME, agent=agent, session_service=self._session_service)
 

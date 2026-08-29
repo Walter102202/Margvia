@@ -1,6 +1,6 @@
 """Margvia deterministic plan simulator (build plan Task 2.3, PRD section 16.2).
 
-Pure, seed-deterministic effect models for the twelve gateway tools plus
+Pure, seed-deterministic effect models for every gateway tool plus
 :func:`simulate_plan`, which composes them sequentially over a deep-copied
 business snapshot and emits a PRD 16.2 ``SimulationResult``
 (``risk_adjusted_score`` stays 0.0 — plan ranking owns it).
