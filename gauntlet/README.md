@@ -82,8 +82,11 @@ and a run in which no check executed is `NO_CHECKS`, never `CERTIFIED` —
 
 - The gauntlet never talks to model backends directly; the agent path is
   whatever `MARGVIA_MODEL_BACKEND` selects (fake locally, Vertex on GCP).
-- Backfilled history is synthetic by definition and enters through the same
-  public API as any storefront — labeled `source="gauntlet_backfill"`.
+- Backfilled history is synthetic by definition and enters through the internal
+  history import (`POST /internal/history/import`, `X-Margvia-Internal` token),
+  not the public commerce routes — those correctly refuse simulated writes while
+  Shopify is authoritative, and the import writes the collections without
+  publishing on the bus — labeled `source="gauntlet_backfill"`.
 - Detector blind spots on real data (no Shopify session/view telemetry) are
   documented in `docs/shopify-connection.md`; scenario 5 exists precisely to
   exercise the parts that DO see real checkouts.

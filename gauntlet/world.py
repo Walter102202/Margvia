@@ -2,8 +2,9 @@
 
 Creates a coherent brand catalog in the REAL dev store (archiving Shopify's
 snowboard test data), syncs it into Margvia, and backfills a deterministic
-30-day history for the real SKUs through the public event API so detectors
-have velocity/conversion baselines. Demo-seed SKUs and real SKUs never
+30-day history for the real SKUs through the internal history import
+(``POST /internal/history/import``: recorded in the collections, never
+published on the bus) so detectors have velocity/conversion baselines. Demo-seed SKUs and real SKUs never
 collide (`RS-` prefix).
 """
 

@@ -169,9 +169,11 @@ policy — a tool composes operations, and the composition is the only place bus
 engagement). The two rows marked *live probe pending* are the ones added for the store reversal
 (`update_bxgy_discount` moves a bundle discount to new members; `delete_inventory_transfer`
 withdraws the draft transfer a restock opened) and are composed and unit-tested against the
-recording fake; their input shapes are probed against `margvia-dev.myshopify.com` on API `2026-07`
-before the change ships, like the seventeen before them, and the probe's findings replace this note
-(section 8; the probe is Task 9 of `docs/superpowers/plans/2026-08-28-shopify-store-reversal.md`).
+recording fake, but their live probe is **pending**: unlike the seventeen before them, their input
+shapes have not been exercised against `margvia-dev.myshopify.com` on API `2026-07` (`operations.py`
+marks both *probe pending*). The probe is Task 9 of
+`docs/superpowers/plans/2026-08-28-shopify-store-reversal.md`, and its findings replace this note
+when it lands (section 8).
 `REQUIRED_SCOPES` is the union of the scope column — `write_products`, `write_inventory`,
 `write_inventory_transfers`, `write_discounts`, `write_marketing_events` — additional to the read
 scopes the inbound doc lists. `test_every_operation_declares_a_write_scope` rejects a read scope on
@@ -372,13 +374,15 @@ collection (the three bundle cases made no store write to begin with). The free-
 not among them; note only that the id it switches off is whichever discount the title lookup
 returned — the one this call created, or one an earlier call updated when the store already carried
 a `Margvia free shipping` discount Margvia recorded no threshold for — and deactivating it is right
-either way, since the document the conflict leaves standing holds no threshold. Second, the
-failure leaves **no trace of the store write on the audit row**. It propagates out of the tool
-before its `ApplyOutput` is built, so the receipt `write_through` returned is discarded and the row
-records only its own error — `{"failed_check": "RESOURCE_VERSION", ...}` for a version
-conflict. An auditor reading the `actions` collection cannot
-tell that the store was written and reversed inside that call; only the shop's own history shows it.
-The rollback path does better on both counts, as the next section states.
+either way, since the document the conflict leaves standing holds no threshold. Second, when the
+undo succeeds the failure leaves **no trace of the store write on the audit row**. It propagates
+out of the tool before its `ApplyOutput` is built, so the receipt `write_through` returned is
+discarded and the row records only its own error — `{"failed_check": "RESOURCE_VERSION", ...}` for
+a version conflict. An auditor reading the `actions` collection cannot tell from the row alone that
+the store was written and reversed inside that call; only the shop's own history shows it. Only a
+failed undo leaves a trace: `commit()` sets `shopify = {"store_keeps_the_change": true,
+"undo_failed": "..."}` on the propagating error and the executor copies it onto the `FAILED` row's
+`constraint_evaluation`. The rollback path does better on both counts, as the next section states.
 
 ### Rollback reverses the store first
 
@@ -470,9 +474,11 @@ Shopify but copies `inbound` from the local document.
 
 **Legacy payloads.** Rows written before the projection existed carry `store_inverses` on their
 `rollback_payload` — frozen `{method, kwargs}` pairs from the four tools that once recorded them.
-`_reverse_in_store` still accepts that list, replayed newest change first, so rows already on the
-development store's ledger roll back; no tool writes the field any more, and the projection wins
-whenever both exist. A legacy row whose tool has no `STORE_REVERSALS` entry and that loses the
+No tool writes the field any more, and `_plan_store_reversal` reads it **only for a row whose tool
+has no `STORE_REVERSALS` entry**, replayed newest change first under the same closed-set check;
+since every reversible tool has an entry, a row of any catalog tool — the rows already on the
+development store's ledger included — is projected like any other and its frozen list is ignored:
+the projection wins whenever both exist. A legacy row whose tool has no `STORE_REVERSALS` entry and that loses the
 restore's version race after its inverses were replayed records `reprojected: {"skipped": ...}`
 rather than a list — there is no projection to run the other way. No tool in the catalog reaches
 that branch today, since every reversible tool has an entry.

@@ -160,9 +160,24 @@ GET  /v1/sandbox/perturbations    POST /v1/sandbox/perturbations/{recipe_id}
 POST /internal/actions/rollback   POST /internal/actions/{tool_name}
 POST /internal/plans/execute      POST /internal/reviews/daily-due
 POST /internal/goals/{id}/amendments
+POST /internal/history/bootstrap-configuration
+POST /internal/history/import     POST /internal/history/import-shopify-orders
 POST /v1/shopify/webhooks         POST /internal/shopify/sync-catalog
 GET  /healthz
 ```
+
+The three `/internal/history/*` routes (`routes/history.py`, PRD section 35.15) state a
+store's past and are exempt from `require_simulated_store`; all three answer
+`{"status": "ok", "counts": {...}}` and none publishes on the bus.
+`bootstrap-configuration` runs `ScenarioEngine.load_seed(configuration_only=True)` —
+segments, detector thresholds, simulation constants, the storefront with its product
+references blank; no products, inventory, campaigns or history — and answers
+`{segments}`. `import` takes an `extra="forbid"` body of `orders`/`sessions`/`checkouts`
+(the public ingestion payloads) and answers `{orders, sessions, checkouts,
+already_imported}`. `import-shopify-orders?days=N` (default 60) reads the connected
+store's paid orders and answers `{orders, already_imported, skipped_unpaid,
+skipped_unlinked, skipped_malformed, line_items}`; it is the only one of the three that is
+real-store-mode-only — 409 when the flag is off, 503 when no Admin client is attached.
 
 The two `shopify` routes exist only when `MARGVIA_SHOPIFY_ENABLED=true`
 (flag-gated real-store mode, docs/shopify-connection.md): the webhook route is

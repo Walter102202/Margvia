@@ -31,7 +31,8 @@ Explicitly not implemented in this PR:
 
 - Admin API writes, merchant approval, or remote rollback. The outbound-execution work has since
   landed and is documented in [`docs/shopify-tools.md`](shopify-tools.md) (PRD section 35.11–35.16):
-  the tools do write the store, and rollback reverses it for four of them. Merchant approval of an
+  the tools do write the store, and rollback reverses it for every one of them (`STORE_REVERSALS`,
+  thirteen tools, PRD section 35.14). Merchant approval of an
   outbound change is still not implemented, in this mode or any other.
 - Multiple Shopify locations.
 - Partial-refund and order-edit reconciliation.
