@@ -13,7 +13,7 @@ from .schemas import CandidatePlanSet
 
 STAGE_NAME: Final[str] = "ActionPlanner"
 PROMPT_TEMPLATE_ID: Final[str] = "action_planner"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v4"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v5"
 
 INSTRUCTION: Final[str] = f"""{STAGE_MARKER_PREFIX}{STAGE_NAME}
 You are Margvia's Action Planner. Using ONLY the MARGVIA_CONTEXT_JSON block of
@@ -32,6 +32,19 @@ Rules:
   and must contain EXACTLY the fields the named tool accepts — no extra keys
   (e.g. set_featured_product takes ONLY product_id; reorder_storefront takes
   ONLY featured_ids, a list of product ids in the desired order).
+- Exact executable parameter fields (fields marked optional may be omitted):
+  update_product_price -> [sku, new_price]; update_product_discount -> [sku,
+  discount_pct]; create_bundle -> [product_skus, bundle_price, title, optional
+  bundle_id]; pause_bundle -> [bundle_id]; replace_bundle_product -> [bundle_id,
+  old_sku, new_sku]; reorder_storefront -> [featured_ids];
+  set_featured_product -> [product_id]; create_campaign -> [segment_id,
+  product_or_bundle_id, offer_pct, daily_budget, optional campaign_id];
+  pause_campaign -> [campaign_id]; update_free_shipping_threshold -> [threshold];
+  update_checkout_message -> [template_id, message]; request_restock -> [sku,
+  units, lead_time_days]; rollback_action -> [action_id, optional requested_by].
+  For update_checkout_message, template_id must be one of:
+  free_shipping_nudge, low_stock_urgency, bundle_promo, reassurance,
+  seasonal_offer, default.
 - Price steps carry sku, old_price and new_price; discounts carry discount_pct
   as a fraction in [0, 1).
 - Every plan defines expected_effect and a verification policy whose

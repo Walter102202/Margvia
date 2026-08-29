@@ -26,15 +26,22 @@ from .conftest import AUTH, signal_trigger_payload
 # --- prompt: the minimum-2 / always-NO_ACTION requirement is explicit ------------------------
 
 
-def test_planner_prompt_v4_requires_two_plans_and_a_no_action_plan() -> None:
+def test_planner_prompt_v5_requires_two_plans_and_executable_tool_shapes() -> None:
     instruction = action_planner.INSTRUCTION
-    assert action_planner.PROMPT_TEMPLATE_VERSION == "v4"
+    assert action_planner.PROMPT_TEMPLATE_VERSION == "v5"
     # v3: the entity-scoped outcome memory (PRD 15.4) is an explicit rule.
     assert "prior_outcomes" in instruction
     assert "opposite" in instruction
     # v4: the post-rollback attribution — "environment" lifts the bar.
     assert "attribution" in instruction
     assert "post_rollback_delta" in instruction
+    # v5: the live INVALID_PARAMETERS mode — a real model inventing parameter
+    # names the typed models forbid. The prompt now states the exact fields.
+    assert "no extra keys" in instruction
+    assert "set_featured_product takes ONLY product_id" in instruction
+    assert "update_free_shipping_threshold -> [threshold]" in instruction
+    assert "request_restock -> [sku," in instruction
+    assert "free_shipping_nudge" in instruction
     # The live failure mode: a single (reasonable) plan violating min_length=2.
     assert "minimum of 2 plans" in instruction
     assert "single-plan response" in instruction

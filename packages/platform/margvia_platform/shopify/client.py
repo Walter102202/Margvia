@@ -85,7 +85,7 @@ class ShopifyClient:
         admin_token: str,
         *,
         client: httpx.AsyncClient | None = None,
-        max_attempts: int = 3,
+        max_attempts: int = 5,
         sleep: AsyncSleep = asyncio.sleep,
     ) -> None:
         self._endpoint = f"https://{shop_domain}/admin/api/{API_VERSION}/graphql.json"
@@ -103,11 +103,19 @@ class ShopifyClient:
     async def graphql(self, query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
         response: httpx.Response | None = None
         for attempt in range(self._max_attempts):
-            response = await self._client.post(
-                self._endpoint,
-                headers=self._headers,
-                json={"query": query, "variables": variables or {}},
-            )
+            try:
+                response = await self._client.post(
+                    self._endpoint,
+                    headers=self._headers,
+                    json={"query": query, "variables": variables or {}},
+                )
+            except httpx.TransportError as exc:
+                if attempt + 1 == self._max_attempts:
+                    raise ShopifyApiError(
+                        f"Admin API transport error after {self._max_attempts} attempts"
+                    ) from exc
+                await self._sleep(min(2.0**attempt, 4.0))
+                continue
             retryable = response.status_code == 429 or response.status_code >= 500
             if response.status_code == 200 or not retryable or attempt + 1 == self._max_attempts:
                 break

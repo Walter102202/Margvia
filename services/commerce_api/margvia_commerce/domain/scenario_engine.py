@@ -139,7 +139,18 @@ class SeedLoader:
         value = json.loads(path.read_text(encoding="utf-8"))
         return _shift_seed_times(value, self._time_shift, self._day_shift)
 
-    async def load(self, platform: Platform, producer_version: str) -> dict[str, int]:
+    async def load(
+        self, platform: Platform, producer_version: str, *, configuration_only: bool = False
+    ) -> dict[str, int]:
+        """Load the seed store.
+
+        ``configuration_only`` loads what Shopify has no opinion about — the
+        storefront layout, segments, detector thresholds, simulation constants
+        and the campaign history — and leaves products, inventory and the
+        commerce history alone. That is the shape a real store needs: its
+        catalog and its stock come from Shopify, but nobody in Shopify ever
+        chose Margvia's materiality thresholds or its customer segments.
+        """
         if not self._dir.is_dir():
             raise ScenarioError(
                 500,
@@ -159,15 +170,16 @@ class SeedLoader:
         store_id = platform.settings.store_id
         counts: dict[str, int] = {}
 
-        products = self._read("products.json", [])
-        for product in products:
-            await store.put("products", str(product["product_id"]), dict(product))
-        counts["products"] = len(products)
+        if not configuration_only:
+            products = self._read("products.json", [])
+            for product in products:
+                await store.put("products", str(product["product_id"]), dict(product))
+            counts["products"] = len(products)
 
-        inventory = self._read("inventory.json", [])
-        for item in inventory:
-            await store.put("inventory", str(item["sku"]), dict(item))
-        counts["inventory"] = len(inventory)
+            inventory = self._read("inventory.json", [])
+            for item in inventory:
+                await store.put("inventory", str(item["sku"]), dict(item))
+            counts["inventory"] = len(inventory)
 
         campaigns = self._read("campaigns_history.json", [])
         for campaign in campaigns:
@@ -191,6 +203,9 @@ class SeedLoader:
             store_doc["simulation_config"] = simulation_config
         await store.put("stores", store_id, store_doc)
         counts["segments"] = len(segments)
+
+        if configuration_only:
+            return counts
 
         counts["orders"] = await self._load_history(
             platform,

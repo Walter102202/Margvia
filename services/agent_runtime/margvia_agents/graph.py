@@ -128,13 +128,36 @@ def repair_message(context: dict[str, Any], error: str) -> str:
 
 
 def extract_json_payload(text: str) -> dict[str, Any]:
-    """Parse the stage output text as a JSON object (fenced blocks tolerated)."""
+    """Parse the stage output text as a JSON object.
+
+    Tolerates fenced blocks and leading/trailing prose: reasoning models
+    reached through LiteLLM (OpenRouter merges the reasoning stream into the
+    text) often emit thinking prose before the JSON object. The schema
+    validation downstream stays the only correctness gate — this only finds
+    the object.
+    """
     cleaned = text.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.strip("`")
         if cleaned.startswith("json"):
             cleaned = cleaned[4:]
-    parsed = json.loads(cleaned)
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        decoder = json.JSONDecoder()
+        parsed = None
+        start = cleaned.find("{")
+        while start != -1:
+            try:
+                candidate, _end = decoder.raw_decode(cleaned, start)
+            except json.JSONDecodeError:
+                candidate = None
+            if isinstance(candidate, dict):
+                parsed = candidate
+                break
+            start = cleaned.find("{", start + 1)
+        if parsed is None:
+            raise
     if not isinstance(parsed, dict):
         raise ValueError("stage output is valid JSON but not an object")
     return parsed

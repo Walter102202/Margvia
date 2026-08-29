@@ -39,6 +39,7 @@ from .routes import (
     decisions,
     detector_runs,
     goals,
+    history,
     incidents,
     internal_actions,
     internal_reviews,
@@ -149,6 +150,7 @@ def create_app(
     app.include_router(detector_runs.router)
     app.include_router(actions.router)
     app.include_router(commerce.router)
+    app.include_router(history.router)
     app.include_router(scenario.router)
     app.include_router(sandbox.router)
     app.include_router(storefront.router)
