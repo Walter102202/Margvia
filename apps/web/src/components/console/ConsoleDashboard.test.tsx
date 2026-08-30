@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import ConsoleDashboard from "./ConsoleDashboard";
 
@@ -659,5 +659,50 @@ describe("Console sales chart", () => {
 
     assert.ok(screen.getByText("Sales history is unavailable."));
     assert.equal(screen.queryByRole("button", { name: /August 16, 2026 · total/i }), null);
+  });
+});
+
+describe("Merchant overview — what is at stake", () => {
+  test("says why each active situation matters, straight from the decision's business impact", () => {
+    apiState.decisions = [
+      {
+        decision_id: "inc_impact",
+        story_id: "inc_impact",
+        status: "Evaluating options",
+        headline: "Hair Oil may sell out before the goal ends",
+        business_impact: "Stockout risk is 98%, putting an estimated $1,335.45 in revenue at risk.",
+        opened_at: "2026-08-22T00:15:00+00:00",
+      },
+      {
+        decision_id: "inc_review",
+        story_id: "inc_review",
+        status: "Blocked — needs your review",
+        headline: "Fewer visitors are completing a purchase",
+        business_impact: "The conversion decline puts an estimated $749.93 in revenue at risk.",
+        opened_at: "2026-08-22T00:16:00+00:00",
+      },
+    ];
+    render(<ConsoleDashboard />);
+    expect(
+      screen.getByText("Stockout risk is 98%, putting an estimated $1,335.45 in revenue at risk."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("The conversion decline puts an estimated $749.93 in revenue at risk."),
+    ).toBeTruthy();
+  });
+
+  test("shows nothing extra when a decision carries no business impact", () => {
+    apiState.decisions = [
+      {
+        decision_id: "inc_bare",
+        story_id: "inc_bare",
+        status: "Evaluating options",
+        headline: "Hair Oil may sell out before the goal ends",
+        business_impact: "",
+        opened_at: "2026-08-22T00:15:00+00:00",
+      },
+    ];
+    const { container } = render(<ConsoleDashboard />);
+    expect(container.querySelectorAll("[data-testid='situation-impact']").length).toBe(0);
   });
 });

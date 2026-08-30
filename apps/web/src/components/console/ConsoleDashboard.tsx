@@ -239,8 +239,18 @@ export default function ConsoleDashboard() {
                 href={`/console/decisions/${encodeURIComponent(story.decision_id)}`}
                 className="group flex items-center justify-between gap-4 rounded-sm border border-line bg-linen px-4 py-3 hover:border-brass/50"
               >
-                <span className="block text-sm font-medium text-ink group-hover:text-brass">
-                  {story.headline}
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-ink group-hover:text-brass">
+                    {story.headline}
+                  </span>
+                  {story.business_impact && (
+                    <span
+                      data-testid="situation-impact"
+                      className="mt-1 block text-[12px] leading-snug text-moss"
+                    >
+                      {story.business_impact}
+                    </span>
+                  )}
                 </span>
                 <span className="text-brass" aria-hidden="true">
                   →
@@ -294,6 +304,14 @@ export default function ConsoleDashboard() {
                     <span className="mt-1.5 block text-sm font-medium text-ink group-hover:text-[#8a3b2e]">
                       {story.headline}
                     </span>
+                    {story.business_impact && (
+                      <span
+                        data-testid="situation-impact"
+                        className="mt-1 block text-[12px] leading-snug text-moss"
+                      >
+                        {story.business_impact}
+                      </span>
+                    )}
                   </span>
                   <span className="text-[#8a3b2e]" aria-hidden="true">
                     →
