@@ -13,3 +13,4 @@ node_modules/
 .DS_Store
 /.worktrees/
 .superpowers/
+.claude/settings.local.json
