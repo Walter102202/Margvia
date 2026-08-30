@@ -317,7 +317,10 @@ The last two are **strategic runs**: the agent acting on the goal itself, with n
 signal and no incident behind it (PRD 9.2 point 5, 9.3). They are listed when the
 run status is `SUCCESS` or `NO_ACTION` (`STRATEGIC_RUN_STATUSES`) — a deliberate
 no-action review is a decision the merchant is entitled to read; every other
-status is a failed run, not a decision. A strategic run has **no IncidentStatus**:
+status is a failed run, not a decision. The Objective Compiler run is excluded too: it is
+recorded under `trigger_type = "goal_activated"` with `trigger_ref = "compile:{store_id}"`
+(PRD 10.3) so its model calls are priced with the activation, but it reads the merchant's
+sentence and decides nothing (`COMPILE_TRIGGER_REF_PREFIX`). A strategic run has **no IncidentStatus**:
 its merchant status is derived from its verification through
 `_STRATEGIC_STATUS_BY_OUTCOME`, which reuses the `_MERCHANT_STATUS` wording.
 Every entry in that table is **settled** wording, and `tests/test_registry_sync.py`

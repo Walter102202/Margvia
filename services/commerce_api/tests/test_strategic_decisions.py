@@ -784,3 +784,35 @@ async def test_the_decision_route_serves_the_brief(client, platform):
     body = (await client.get(f"/v1/decisions/{REVIEW_RUN_ID}")).json()
 
     assert body["morning_brief"]["brief_id"] == BRIEF_ID
+
+
+async def test_the_goal_compile_run_is_not_a_decision(client, platform):
+    """Compiling the goal text is recorded as a ``goal_activated`` run with
+    ``trigger_ref = "compile:{store_id}"`` (PRD 10.3) — it reads the merchant's
+    sentence, it decides nothing about the store, and it must never show up in
+    the inbox as a second "Goal activation" that "reviewed the store"."""
+    await seed_activation_run(platform)
+    await platform.store.put(
+        "agent_runs",
+        "run_compile00001",
+        {
+            "workflow_run_id": "run_compile00001",
+            "store_id": STORE_ID,
+            "goal_id": None,
+            "incident_id": None,
+            "trigger_type": "goal_activated",
+            "trigger_ref": f"compile:{STORE_ID}",
+            "correlation_id": "corr_compile",
+            "root_trigger_id": None,
+            "started_at": "2026-08-22T08:59:00+00:00",
+            "completed_at": "2026-08-22T08:59:04+00:00",
+            "status": "SUCCESS",
+            "selected_plan_id": None,
+        },
+    )
+
+    listing = await client.get("/v1/decisions")
+    detail = await client.get("/v1/decisions/run_compile00001")
+
+    assert [row["decision_id"] for row in listing.json()["decisions"]] == [ACTIVATION_RUN_ID]
+    assert detail.status_code == 404

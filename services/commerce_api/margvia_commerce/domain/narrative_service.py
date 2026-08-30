@@ -1525,11 +1525,20 @@ async def project_business_story(
     return _project_business_story_from_trace(trace, goal, catalog)
 
 
+#: ``trigger_ref`` prefix of the Objective Compiler run (PRD 10.3). It is
+#: recorded under ``trigger_type = "goal_activated"`` so its model calls are
+#: priced with the activation, but it reads the merchant's sentence and decides
+#: nothing about the store — listing it would put a second "Goal activation"
+#: that "reviewed the store; no changes needed" in the inbox at every activation.
+COMPILE_TRIGGER_REF_PREFIX = "compile:"
+
+
 def is_strategic_run(run: dict) -> bool:
     """A completed strategic run the merchant is entitled to read as a decision."""
     return (
         str(run.get("trigger_type") or "") in STRATEGIC_KIND_BY_TRIGGER
         and str(run.get("status") or "") in STRATEGIC_RUN_STATUSES
+        and not str(run.get("trigger_ref") or "").startswith(COMPILE_TRIGGER_REF_PREFIX)
     )
 
 
