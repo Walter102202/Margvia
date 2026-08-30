@@ -35,7 +35,7 @@ _SIGNAL_VERIFICATION_FALLBACKS: Final[dict[str, dict]] = {
     # INCONCLUSIVE, and read_metric's single-campaign fallback would answer it
     # with an unrelated campaign's losses and roll the pause back. The blended
     # margin is the post-pause health read, exactly as the planner's own pause
-    # plans verify (llm/fake._inherited_campaign_plan, prompt v7).
+    # plans verify (llm/fake._inherited_campaign_plan, prompt v8).
     # success_threshold 0.0 is the same convention as margin_floor_at_risk above,
     # not a floor: decide_outcome compares the ABSOLUTE observed value, so any
     # non-negative margin is SUCCESS. Deliberate - the fallback has no goal to

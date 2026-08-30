@@ -766,7 +766,7 @@ describe("Merchant overview", () => {
     await user.click(card);
 
     assert.equal(card.getAttribute("aria-expanded"), "true");
-    assert.ok(screen.getByRole("heading", { name: "Where the budget went" }));
+    assert.ok(screen.getByRole("heading", { name: "Marketing and promotions" }));
     assert.ok(screen.getByText("Skin Ritual VIP Preview"));
 
     await user.click(card);

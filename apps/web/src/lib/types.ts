@@ -428,6 +428,13 @@ export interface MarketingLedgerLine {
   spend_at_activation: number;
   spend_now: number;
   spend_since_activation: number;
+  channel: string | null;
+  simulated: boolean;
+  target_id: string | null;
+  target_name: string | null;
+  segment_id: string | null;
+  segment_name: string | null;
+  offer_pct: number | null;
   decision: MarketingLedgerDecision | null;
 }
 
@@ -696,6 +703,7 @@ export interface MerchantFollowUp {
 }
 
 export interface BusinessActionNarrative {
+  tool?: string | null;
   status: string | null;
   what_changed: string;
   started_at: string | null;

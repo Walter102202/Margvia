@@ -71,6 +71,11 @@ logger = logging.getLogger(__name__)
 
 SCENARIO_RUNS = "scenario_runs"
 GOALS = "goals"
+ACTIONS = "actions"
+CAMPAIGNS = "campaigns"
+ORDERS = "orders"
+PRODUCTS = "products"
+BUNDLES = "bundles"
 
 SCENARIOS_DIR_ENV = "MARGVIA_SCENARIOS_DIR"
 
@@ -123,6 +128,18 @@ def default_scenarios_dir() -> Path:
     return Path(__file__).resolve().parents[4] / "scenarios"
 
 
+class ActionObserver(BaseModel):
+    """Resolve a later raw event from a promotion Margvia actually executed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["promotion_purchase", "campaign_metrics"]
+    lookback_hours: float = Field(default=24.0, gt=0, le=24 * 30, allow_inf_nan=False)
+    quantity: int = Field(default=1, ge=1, le=5)
+    spend_days: float = Field(default=1.0, gt=0, le=31, allow_inf_nan=False)
+    recipients: int = Field(default=100, ge=1)
+
+
 class TimelineEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -131,6 +148,7 @@ class TimelineEntry(BaseModel):
     day: int = Field(default=0, ge=0)
     endpoint: str | None = None
     arrival_profile: str | None = None
+    action_observer: ActionObserver | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
     note: str | None = None
 
@@ -901,6 +919,17 @@ class ScenarioEngine:
         payload["source_context"] = source_context
         endpoint = entry.endpoint
 
+        if entry.action_observer is not None:
+            resolved = await self._resolve_observed_event(
+                entry.action_observer,
+                endpoint=endpoint,
+                payload=payload,
+                occurred_at=occurred_at,
+            )
+            if resolved is None:
+                return {"event_id": None, "deduplicated": False, "skipped": True}
+            endpoint, payload = resolved
+
         if endpoint == "/v1/orders":
             return await self._events.ingest_order(OrderIn.model_validate(payload))
         if endpoint == "/v1/inventory/adjustments":
@@ -927,6 +956,272 @@ class ScenarioEngine:
                 CampaignMetricsIn.model_validate(payload),
             )
         raise ScenarioError(500, f"unsupported scenario endpoint {endpoint!r}")
+
+    async def _resolve_observed_event(
+        self,
+        observer: ActionObserver,
+        *,
+        endpoint: str,
+        payload: dict[str, Any],
+        occurred_at: datetime,
+    ) -> tuple[str, dict[str, Any]] | None:
+        tools = (
+            {"create_campaign"}
+            if observer.kind == "campaign_metrics"
+            else {
+                "create_campaign",
+                "create_bundle",
+                "update_product_discount",
+                "update_product_price",
+            }
+        )
+        action = await self._latest_observed_action(
+            tools,
+            occurred_at=occurred_at,
+            lookback_hours=observer.lookback_hours,
+        )
+        if action is None:
+            return None
+        if observer.kind == "campaign_metrics":
+            return await self._observed_campaign_metrics(
+                action,
+                endpoint=endpoint,
+                payload=payload,
+                observer=observer,
+            )
+        return await self._observed_promotion_purchase(
+            action,
+            endpoint=endpoint,
+            payload=payload,
+            observer=observer,
+        )
+
+    async def _latest_observed_action(
+        self,
+        tools: set[str],
+        *,
+        occurred_at: datetime,
+        lookback_hours: float,
+    ) -> dict[str, Any] | None:
+        goal = await self._current_goal()
+        if goal is None or goal.get("status") != "active":
+            return None
+        rows = await self._store.query(ACTIONS, [("goal_id", "==", goal["goal_id"])])
+        earliest = occurred_at - timedelta(hours=lookback_hours)
+        priority = {
+            "update_product_price": 1,
+            "update_product_discount": 2,
+            "create_bundle": 3,
+            "create_campaign": 4,
+        }
+        reversed_action_ids = {
+            str((row.get("parameters") or {}).get("action_id"))
+            for row in rows
+            if row.get("tool") == "rollback_action"
+            and row.get("status") == "SUCCESS"
+            and (
+                (_parse_dt(row.get("business_started_at")) or _parse_dt(row.get("started_at")))
+                or occurred_at
+            )
+            <= occurred_at
+        }
+        candidates: list[tuple[datetime, int, str, dict[str, Any]]] = []
+        for row in rows:
+            tool = str(row.get("tool") or "")
+            if tool not in tools or str(row.get("status") or "") != "SUCCESS":
+                continue
+            if str(row.get("action_id") or "") in reversed_action_ids:
+                continue
+            stamp = _parse_dt(row.get("business_started_at")) or _parse_dt(
+                row.get("started_at")
+            )
+            if stamp is None or stamp < earliest or stamp > occurred_at:
+                continue
+            candidates.append(
+                (stamp, priority.get(tool, 0), str(row.get("action_id") or ""), row)
+            )
+        if not candidates:
+            return None
+        return max(candidates)[3]
+
+    async def _observed_promotion_purchase(
+        self,
+        action: dict[str, Any],
+        *,
+        endpoint: str,
+        payload: dict[str, Any],
+        observer: ActionObserver,
+    ) -> tuple[str, dict[str, Any]] | None:
+        if endpoint != "/v1/orders":
+            raise ScenarioError(500, "a promotion_purchase observer requires /v1/orders")
+        tool = str(action.get("tool") or "")
+        parameters = dict(action.get("parameters") or {})
+        after_state = dict(action.get("after_state") or {})
+        campaign_id: str | None = None
+        offer_pct = 0.0
+        target = ""
+        if tool == "create_campaign":
+            campaign_id = str(
+                after_state.get("campaign_id") or parameters.get("campaign_id") or ""
+            ) or None
+            campaign = (
+                await self._store.get(CAMPAIGNS, campaign_id) if campaign_id else None
+            )
+            if campaign is None or campaign.get("status") != "active":
+                return None
+            offer = dict(campaign.get("offer") or {})
+            target = str(offer.get("product_or_bundle_id") or "")
+            offer_pct = float(offer.get("offer_pct") or 0.0)
+        elif tool == "create_bundle":
+            target = str(after_state.get("bundle_id") or parameters.get("bundle_id") or "")
+        else:
+            target = str(parameters.get("sku") or "")
+
+        items = await self._promotion_order_items(
+            target,
+            quantity=observer.quantity,
+            offer_pct=offer_pct,
+            action=action,
+        )
+        if not items:
+            return None
+        source_context = dict(payload.get("source_context") or {})
+        source_context.update(
+            {
+                "promotion_action_id": str(action.get("action_id") or ""),
+                "promotion_tool": tool,
+                "promotion_decision_id": str(
+                    action.get("incident_id") or action.get("workflow_run_id") or ""
+                ),
+            }
+        )
+        payload.update(
+            {
+                "campaign_id": campaign_id,
+                "items": items,
+                "source_context": source_context,
+            }
+        )
+        return endpoint, payload
+
+    async def _promotion_order_items(
+        self,
+        target: str,
+        *,
+        quantity: int,
+        offer_pct: float,
+        action: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        bundle = await self._store.get(BUNDLES, target) if target else None
+        if bundle is None and action.get("tool") == "create_bundle":
+            bundle = dict(action.get("after_state") or {})
+        if bundle and bundle.get("status") != "active":
+            return []
+        if bundle and bundle.get("product_skus"):
+            skus = [str(sku) for sku in bundle["product_skus"]]
+            items = [{"sku": sku, "quantity": quantity} for sku in skus]
+            gross = 0.0
+            for sku in skus:
+                product = await self._product_by_target(sku)
+                if product is None:
+                    return []
+                gross += (
+                    float(product["price"])
+                    * (1.0 - float(product.get("discount_pct", 0.0) or 0.0))
+                    * quantity
+                )
+            bundle_price = float(bundle.get("bundle_price") or gross / quantity)
+            charged = bundle_price * quantity * (1.0 - offer_pct)
+            items[-1]["item_discount"] = round(max(0.0, gross - charged), 2)
+            return items
+
+        product = await self._product_by_target(target)
+        if product is None or product.get("active") is False:
+            return []
+        effective = float(product["price"]) * (
+            1.0 - float(product.get("discount_pct", 0.0) or 0.0)
+        )
+        return [
+            {
+                "sku": str(product["sku"]),
+                "quantity": quantity,
+                "item_discount": round(effective * quantity * offer_pct, 2),
+            }
+        ]
+
+    async def _product_by_target(self, target: str) -> dict[str, Any] | None:
+        product = await self._store.get(PRODUCTS, target) if target else None
+        if product is not None:
+            return product
+        rows = await self._store.query(
+            PRODUCTS,
+            [("store_id", "==", self._settings.store_id), ("sku", "==", target)],
+            limit=1,
+        )
+        return rows[0] if rows else None
+
+    async def _observed_campaign_metrics(
+        self,
+        action: dict[str, Any],
+        *,
+        endpoint: str,
+        payload: dict[str, Any],
+        observer: ActionObserver,
+    ) -> tuple[str, dict[str, Any]] | None:
+        if endpoint != "/v1/campaigns/{observed_campaign_id}/metrics":
+            raise ScenarioError(
+                500,
+                "a campaign_metrics observer requires "
+                "/v1/campaigns/{observed_campaign_id}/metrics",
+            )
+        parameters = dict(action.get("parameters") or {})
+        after_state = dict(action.get("after_state") or {})
+        campaign_id = str(
+            after_state.get("campaign_id") or parameters.get("campaign_id") or ""
+        )
+        campaign = await self._store.get(CAMPAIGNS, campaign_id) if campaign_id else None
+        if campaign is None or campaign.get("status") != "active":
+            return None
+        orders = await self._store.query(
+            ORDERS, [("store_id", "==", self._settings.store_id)]
+        )
+        attributed = [
+            order
+            for order in orders
+            if order.get("status") != "cancelled" and order.get("campaign_id") == campaign_id
+        ]
+        revenue = round(
+            sum(
+                float(item.get("unit_price") or 0.0) * int(item.get("quantity") or 0)
+                - float(item.get("item_discount") or 0.0)
+                for order in attributed
+                for item in order.get("items") or []
+            ),
+            2,
+        )
+        offer = dict(campaign.get("offer") or {})
+        daily_budget = float(offer.get("daily_budget") or campaign.get("budget") or 0.0)
+        payload.update(
+            {
+                "spend": round(
+                    float(campaign.get("spend") or 0.0)
+                    + daily_budget * observer.spend_days,
+                    2,
+                ),
+                "attributable_revenue": revenue,
+                "recipients": observer.recipients,
+                "conversions": len(attributed),
+            }
+        )
+        source_context = dict(payload.get("source_context") or {})
+        source_context.update(
+            {
+                "promotion_action_id": str(action.get("action_id") or ""),
+                "promotion_tool": "create_campaign",
+            }
+        )
+        payload["source_context"] = source_context
+        return endpoint.replace("{observed_campaign_id}", campaign_id), payload
 
     async def _emit_daily_review(self, occurred_at: datetime, virtual_day: int):
         """Emit the ``goal.daily_review_due`` root event (scheduler-equivalent).

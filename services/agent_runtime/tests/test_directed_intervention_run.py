@@ -128,7 +128,7 @@ def test_no_directed_fallback_verifies_on_a_metric_its_own_mitigation_destroys()
     ``campaign_underperforming`` (PRD 14.3). A fallback naming it could only
     ever land INCONCLUSIVE, and ``read_metric``'s single-campaign fallback can
     answer it with an unrelated campaign's losses, rolling back a pause the
-    merchant asked for. The planner (prompt v7 + ``llm/fake``) already carries
+    merchant asked for. The planner (prompt v8 + ``llm/fake``) already carries
     this rule; the deterministic fallback is the third producer of a
     verification policy and must carry it too.
     """

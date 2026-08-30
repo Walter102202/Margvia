@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from margvia_commerce.domain.scenario_engine import (
     SCENARIOS_DIR_ENV,
+    ActionObserver,
     ScenarioEngine,
     ScenarioError,
     SeedLoader,
@@ -255,6 +256,245 @@ async def test_step_stamps_virtual_offset(client, platform, scenario_files):
     assert event["event_type"] == "inventory.adjusted"
     occurred = datetime.fromisoformat(event["occurred_at"])
     assert occurred == virtual_start + timedelta(seconds=5)
+
+
+async def test_action_observer_turns_a_created_campaign_into_purchase_and_metrics(
+    client, platform, scenario_files
+):
+    write_json(
+        scenario_files / SCENARIO_ID / "scenario.json",
+        {
+            "scenario_id": SCENARIO_ID,
+            "title": "Observed campaign",
+            "goal_text": "Maximize revenue this week.",
+            "time_scale": 100000,
+            "timeline": [
+                {
+                    "kind": "event",
+                    "at_offset_s": 10,
+                    "endpoint": "/v1/orders",
+                    "action_observer": {
+                        "kind": "promotion_purchase",
+                        "lookback_hours": 24,
+                        "quantity": 1,
+                    },
+                    "payload": {"order_id": "ord_observed_campaign"},
+                },
+                {
+                    "kind": "event",
+                    "at_offset_s": 20,
+                    "endpoint": "/v1/campaigns/{observed_campaign_id}/metrics",
+                    "action_observer": {
+                        "kind": "campaign_metrics",
+                        "lookback_hours": 24,
+                        "spend_days": 2,
+                        "recipients": 100,
+                    },
+                    "payload": {"event_id": "evt_observed_campaign_metrics"},
+                },
+            ],
+        },
+    )
+    run = await _reset(client)
+    goal = await _activate_goal(client)
+    virtual_start = datetime.fromisoformat(run["virtual_start"])
+    campaign = {
+        "campaign_id": "cmp_observed",
+        "store_id": STORE_ID,
+        "name": "Loyal offer",
+        "segment_id": "seg_loyal",
+        "status": "active",
+        "budget": 5.0,
+        "spend": 0.0,
+        "attributable_revenue": 0.0,
+        "recipients": 0,
+        "conversions": 0,
+        "offer": {
+            "product_or_bundle_id": "p_s1",
+            "offer_pct": 0.10,
+            "daily_budget": 5.0,
+        },
+    }
+    await platform.store.put("campaigns", "cmp_observed", campaign)
+    await platform.store.put(
+        "actions",
+        "act_observed_campaign",
+        {
+            "action_id": "act_observed_campaign",
+            "goal_id": goal["goal_id"],
+            "workflow_run_id": "run_observed_campaign",
+            "incident_id": "inc_campaign_failure",
+            "store_id": STORE_ID,
+            "tool": "create_campaign",
+            "status": "SUCCESS",
+            "business_started_at": virtual_start.isoformat(),
+            "parameters": {
+                "campaign_id": "cmp_observed",
+                "segment_id": "seg_loyal",
+                "product_or_bundle_id": "p_s1",
+                "offer_pct": 0.10,
+                "daily_budget": 5.0,
+            },
+            "after_state": campaign,
+        },
+    )
+
+    purchase_step = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")).json()
+    assert purchase_step["errors"] == []
+    order = await platform.store.get("orders", "ord_observed_campaign")
+    assert order["campaign_id"] == "cmp_observed"
+    assert order["items"] == [
+        {
+            "sku": "SKU-1",
+            "quantity": 1,
+            "unit_price": 20.0,
+            "unit_cost": 8.0,
+            "item_discount": 2.0,
+        }
+    ]
+    purchase_event = await platform.store.get("events", purchase_step["injected_events"][0])
+    assert purchase_event["source_context"]["promotion_action_id"] == (
+        "act_observed_campaign"
+    )
+    assert purchase_event["source_context"]["promotion_tool"] == "create_campaign"
+
+    metrics_step = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")).json()
+    assert metrics_step["errors"] == []
+    updated_campaign = await platform.store.get("campaigns", "cmp_observed")
+    assert updated_campaign["spend"] == 10.0
+    assert updated_campaign["attributable_revenue"] == 18.0
+    assert updated_campaign["recipients"] == 100
+    assert updated_campaign["conversions"] == 1
+
+
+async def test_action_observer_skips_instead_of_inventing_a_promotion(
+    client, platform, scenario_files
+):
+    write_json(
+        scenario_files / SCENARIO_ID / "scenario.json",
+        {
+            "scenario_id": SCENARIO_ID,
+            "title": "No observed promotion",
+            "goal_text": "Maximize revenue this week.",
+            "time_scale": 100000,
+            "timeline": [
+                {
+                    "kind": "event",
+                    "at_offset_s": 10,
+                    "endpoint": "/v1/orders",
+                    "action_observer": {"kind": "promotion_purchase"},
+                    "payload": {"order_id": "ord_must_not_exist"},
+                }
+            ],
+        },
+    )
+    await _reset(client)
+    await _activate_goal(client)
+
+    stepped = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")).json()
+
+    assert stepped["status"] == "completed"
+    assert stepped["errors"] == []
+    assert stepped["injected_events"] == []
+    assert await platform.store.get("orders", "ord_must_not_exist") is None
+
+
+@pytest.mark.parametrize("blocker", ["paused_goal", "rolled_back", "paused_campaign"])
+async def test_action_observer_ignores_inactive_or_reversed_campaigns(
+    blocker, client, platform, scenario_files
+):
+    write_json(
+        scenario_files / SCENARIO_ID / "scenario.json",
+        {
+            "scenario_id": SCENARIO_ID,
+            "title": "Inactive observed campaign",
+            "goal_text": "Maximize revenue this week.",
+            "timeline": [
+                {
+                    "kind": "event",
+                    "at_offset_s": 10,
+                    "endpoint": "/v1/orders",
+                    "action_observer": {"kind": "promotion_purchase"},
+                    "payload": {"order_id": "ord_inactive_campaign"},
+                },
+                {
+                    "kind": "event",
+                    "at_offset_s": 20,
+                    "endpoint": "/v1/campaigns/{observed_campaign_id}/metrics",
+                    "action_observer": {"kind": "campaign_metrics"},
+                    "payload": {"event_id": "evt_inactive_campaign"},
+                },
+            ],
+        },
+    )
+    run = await _reset(client)
+    goal = await _activate_goal(client)
+    virtual_start = datetime.fromisoformat(run["virtual_start"])
+    campaign = {
+        "campaign_id": "cmp_inactive",
+        "store_id": STORE_ID,
+        "status": "active",
+        "offer": {
+            "product_or_bundle_id": "p_s1",
+            "offer_pct": 0.10,
+            "daily_budget": 5.0,
+        },
+    }
+    await platform.store.put("campaigns", "cmp_inactive", campaign)
+    await platform.store.put(
+        "actions",
+        "act_inactive_campaign",
+        {
+            "action_id": "act_inactive_campaign",
+            "goal_id": goal["goal_id"],
+            "store_id": STORE_ID,
+            "tool": "create_campaign",
+            "status": "SUCCESS",
+            "business_started_at": virtual_start.isoformat(),
+            "parameters": {
+                "product_or_bundle_id": "p_s1",
+                "offer_pct": 0.10,
+                "daily_budget": 5.0,
+            },
+            "after_state": campaign,
+        },
+    )
+    if blocker == "paused_goal":
+        await platform.store.patch("goals", goal["goal_id"], {"status": "paused"})
+    elif blocker == "rolled_back":
+        await platform.store.put(
+            "actions",
+            "act_rollback_campaign",
+            {
+                "action_id": "act_rollback_campaign",
+                "goal_id": goal["goal_id"],
+                "store_id": STORE_ID,
+                "tool": "rollback_action",
+                "status": "SUCCESS",
+                "business_started_at": (virtual_start + timedelta(seconds=5)).isoformat(),
+                "parameters": {"action_id": "act_inactive_campaign"},
+            },
+        )
+    else:
+        await platform.store.patch("campaigns", "cmp_inactive", {"status": "paused"})
+
+    suffix = "?allow_without_goal=true" if blocker == "paused_goal" else ""
+    for _ in range(2):
+        response = await client.post(f"/v1/scenarios/{SCENARIO_ID}/step{suffix}")
+        assert response.status_code == 200, response.text
+
+    stepped = response.json()
+    assert stepped["errors"] == []
+    assert stepped["injected_events"] == []
+    assert await platform.store.get("orders", "ord_inactive_campaign") is None
+    stored_campaign = await platform.store.get("campaigns", "cmp_inactive")
+    assert stored_campaign.get("spend") is None
+
+
+@pytest.mark.parametrize("field", ["lookback_hours", "spend_days"])
+def test_action_observer_rejects_non_finite_windows(field):
+    with pytest.raises(ValueError):
+        ActionObserver.model_validate({"kind": "campaign_metrics", field: float("inf")})
 
 
 async def test_late_timeline_event_persists_its_authored_scenario_day(

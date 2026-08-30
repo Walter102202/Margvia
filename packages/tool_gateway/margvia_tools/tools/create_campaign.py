@@ -100,7 +100,7 @@ async def apply(inp: ApplyInput) -> ApplyOutput:
     )
     assert segment is not None
     require(
-        bool(segment.get("allowlisted")),
+        segment.get("allowlisted") is True,
         "SEGMENT_ALLOWLISTED",
         f"segment {params.segment_id!r} is not allowlisted for campaigns",
         segment_id=params.segment_id,

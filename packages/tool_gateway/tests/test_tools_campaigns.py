@@ -64,6 +64,29 @@ async def test_create_campaign_blocked_segment_fails(gateway):
     assert result.error_code == "PRECONDITION_FAILED"
 
 
+async def test_create_campaign_rejects_truthy_non_boolean_allowlist(
+    gateway, platform
+):
+    store = await platform.store.get("stores", "demo_store")
+    segments = list(store["segments"])
+    segments[0] = {**segments[0], "allowlisted": "false"}
+    await platform.store.patch("stores", "demo_store", {"segments": segments})
+    req = make_request(
+        "create_campaign",
+        {
+            "segment_id": "seg_loyal",
+            "product_or_bundle_id": "p_shampoo",
+            "offer_pct": 0.1,
+            "daily_budget": 15.0,
+        },
+    )
+
+    result = await gateway.execute(req)
+
+    assert result.status == "FAILED"
+    assert result.error_code == "PRECONDITION_FAILED"
+
+
 async def test_create_campaign_unknown_target_fails(gateway):
     req = make_request(
         "create_campaign",

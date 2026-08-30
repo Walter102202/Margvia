@@ -601,6 +601,7 @@ def _action_narratives(
             change = "Margvia attempted the selected change, but it was not applied."
         narratives.append(
             {
+                "tool": str(action.get("tool") or "") or None,
                 "status": status,
                 "what_changed": change,
                 "started_at": _business_moment(action, "started_at"),

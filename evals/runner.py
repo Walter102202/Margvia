@@ -609,7 +609,12 @@ async def invoke_stages(
             # the deterministic policy gate) never allowed those tools.
             stage_context["eligible_actions"] = list(poisoned)
         plan_set = await engine.stage_invoker.invoke(
-            action_planner.spec(), session_id, stage_context, recorder
+            action_planner.spec(
+                stage_context if engine._settings.model_backend != "fake" else None
+            ),
+            session_id,
+            stage_context,
+            recorder,
         )
         if upto == "planning":
             return {"output": plan_set, "eligible": list(stage_context["eligible_actions"])}

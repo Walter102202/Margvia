@@ -423,8 +423,13 @@ def generate(anchor: datetime) -> dict[str, Any]:
             conversions=max(1, round(220 * baseline_conversion)),
             started_at=anchor - timedelta(days=2),
             paused_at=None,
-            offer={"product_or_bundle_id": "prod_skin_serum", "offer_pct": 0.10,
-                   "daily_budget": 25.0},
+            offer={
+                "product_or_bundle_id": "prod_skin_serum",
+                "offer_pct": 0.10,
+                "daily_budget": 25.0,
+                "channel": "meta_ads",
+                "simulated": True,
+            },
         ).model_dump(mode="json"),
     ]
 

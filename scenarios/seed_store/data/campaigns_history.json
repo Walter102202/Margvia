@@ -46,9 +46,11 @@
     "conversions": 39,
     "name": "Skin Ritual VIP Preview",
     "offer": {
+      "channel": "meta_ads",
       "daily_budget": 25.0,
       "offer_pct": 0.1,
-      "product_or_bundle_id": "prod_skin_serum"
+      "product_or_bundle_id": "prod_skin_serum",
+      "simulated": true
     },
     "paused_at": null,
     "recipients": 220,

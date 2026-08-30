@@ -958,16 +958,21 @@ class BoundedRunEngine:
         assert isinstance(diagnosis, Diagnosis)
 
         # ActionPlanner (LLM) -> typed candidates; the deterministic layer mints ids.
+        planner_stage_context = planner_context(
+            ctx,
+            trigger.trigger_type,
+            diagnosis.model_dump(),
+            preferred_tools=trigger.preferred_tools,
+            excluded_tools=trigger.excluded_tools,
+        )
         plan_set = await self.stage_invoker.invoke(
-            action_planner.spec(),
-            session_id,
-            planner_context(
-                ctx,
-                trigger.trigger_type,
-                diagnosis.model_dump(),
-                preferred_tools=trigger.preferred_tools,
-                excluded_tools=trigger.excluded_tools,
+            action_planner.spec(
+                planner_stage_context
+                if self._settings.model_backend != "fake"
+                else None
             ),
+            session_id,
+            planner_stage_context,
             recorder,
         )
         assert isinstance(plan_set, CandidatePlanSet)

@@ -403,7 +403,7 @@ def test_weekly_autopilot_structure():
         for entry in timeline
         if entry.get("note", "") and "MATERIAL CHANGE" in entry["note"]
     ]
-    assert len(material_changes) >= 3
+    assert len(material_changes) >= 4
 
     # The campaign turns unprofitable: cumulative spend exceeds attributable revenue,
     # so incremental profit (revenue x margin - spend, margin < 1) is negative for
@@ -412,6 +412,8 @@ def test_weekly_autopilot_structure():
         entry
         for entry in timeline
         if entry["kind"] == "event" and entry["endpoint"].startswith("/v1/campaigns/")
+        and "spend" in entry["payload"]
+        and "attributable_revenue" in entry["payload"]
     ]
     assert any(
         entry["payload"]["spend"] > entry["payload"]["attributable_revenue"]
@@ -450,3 +452,9 @@ def test_weekly_autopilot_structure():
         "conversion_drop_detected",
         "bundle_opportunity_detected",
     }
+    observer_kinds = {
+        entry.get("action_observer", {}).get("kind")
+        for entry in timeline
+        if entry.get("action_observer")
+    }
+    assert observer_kinds == {"promotion_purchase", "campaign_metrics"}

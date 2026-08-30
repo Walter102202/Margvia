@@ -70,7 +70,7 @@ describe("GoalContractHero", () => {
     const button = screen.getByRole("button", { name: /Marketing ≤/ });
     assert.equal(button.getAttribute("aria-expanded"), "false");
     assert.equal(button.getAttribute("aria-controls"), "marketing-ledger");
-    assert.ok(within(button).getByText(/Where the budget went/));
+    assert.ok(within(button).getByText(/See spend and promotions/));
     assert.ok(within(button).getByText("→"));
     fireEvent.click(button);
     assert.equal(onToggleLedger.mock.calls.length, 1);

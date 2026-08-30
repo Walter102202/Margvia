@@ -233,7 +233,9 @@ export default function ConsoleDashboard() {
       )}
 
       <div id="marketing-ledger" hidden={!ledgerOpen}>
-        {ledgerOpen && <MarketingLedgerPanel goalId={data.goal?.goal_id} />}
+        {ledgerOpen && (
+          <MarketingLedgerPanel goalId={data.goal?.goal_id} decisions={allDecisions} />
+        )}
       </div>
 
       {data.goal && (

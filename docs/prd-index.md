@@ -119,7 +119,7 @@ consolidated in Appendix A.5.
   - Reset semantics and the goal precondition — Reset wipes store and goal (local-mode only today); run/step return 409 without an active goal.
   - The sandbox palette — Five server-composed recipes at three intensities, ≤ 200 raw events per injection through the ordinary ingestion path.
   - The causal feed — The deterministic operations journal: detector runs grouped into causal cycles by correlation_id, quiet days collapsed to one vigilance line.
-  - Integrated week scenario — `weekly_autopilot` (330 entries): the normative expected block asserted by the e2e battery; the primary demo story.
+  - Integrated week scenario — `weekly_autopilot` (333 entries): the normative expected block asserted by the e2e battery; the primary demo story, including the real-model replacement-campaign decision and action-observing purchases.
 - **§24 — End-to-end traceability and model cost observability** — Three observability layers, bounded traces, run summaries and versioned cost accounting.
   - §24.2 Three-layer observability architecture — Firestore business audit (mandatory) vs ADK/OTel/Cloud Trace vs Logging/Monitoring (best-effort), and who owns what.
   - §24.3 Bounded traces — The actual trace boundaries: ingestion-to-decision shares one trace, every Cloud Tasks callback and replan starts a new one, HTTP hops are id-joined.

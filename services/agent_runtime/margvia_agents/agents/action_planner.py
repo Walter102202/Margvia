@@ -6,14 +6,14 @@ acting is not clearly beneficial. The deterministic layer mints plan IDs,
 simulates, gates and ranks — the planner only proposes.
 """
 
-from typing import Final
+from typing import Any, Final
 
 from ..graph import STAGE_MARKER_PREFIX, StageSpec, template_hash
-from .schemas import CandidatePlanSet
+from .schemas import CandidatePlanSet, PlannedPlan
 
 STAGE_NAME: Final[str] = "ActionPlanner"
 PROMPT_TEMPLATE_ID: Final[str] = "action_planner"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v7"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v8"
 
 INSTRUCTION: Final[str] = f"""{STAGE_MARKER_PREFIX}{STAGE_NAME}
 You are Margvia's Action Planner. Using ONLY the MARGVIA_CONTEXT_JSON block of
@@ -53,6 +53,15 @@ Rules:
   seasonal_offer, default.
 - Price steps carry sku, old_price and new_price; discounts carry discount_pct
   as a fraction in [0, 1).
+- When a campaign_underperforming signal allows both pause_campaign and
+  create_campaign, segments is non-empty, and the failing campaign exposes a
+  product_or_bundle_id, include BOTH a pause-only intervention and a replacement
+  intervention: pause the failing campaign, then create a campaign for that same
+  target. Use a segment_id from segments exactly as shown; never invent a segment
+  or target.
+  The deterministic simulator, policy gate and ranking still decide whether
+  that candidate is preferable to pausing without replacement, changing the
+  offer, or NO_ACTION.
 - Every plan defines expected_effect and a verification policy whose
   primary_metric is one of: conversion_rate, checkout_completion_rate,
   gross_margin_pct, net_revenue, campaign_incremental_profit,
@@ -93,7 +102,80 @@ Respond with ONLY a JSON object matching the CandidatePlanSet schema.
 PROMPT_TEMPLATE_HASH: Final[str] = template_hash(INSTRUCTION)
 
 
-def spec() -> StageSpec:
+def _is_pause_only(plan: PlannedPlan, campaign_id: str) -> bool:
+    return len(plan.steps) == 1 and plan.steps[0].step == 1 and (
+        plan.steps[0].tool == "pause_campaign"
+        and plan.steps[0].parameters.get("campaign_id") == campaign_id
+    )
+
+
+def _is_replacement(
+    plan: PlannedPlan,
+    *,
+    campaign_id: str,
+    target_id: str,
+    segment_ids: frozenset[str],
+) -> bool:
+    if len(plan.steps) != 2 or sorted(step.step for step in plan.steps) != [1, 2]:
+        return False
+    pause, create = sorted(plan.steps, key=lambda step: step.step)
+    return (
+        pause.tool == "pause_campaign"
+        and pause.parameters.get("campaign_id") == campaign_id
+        and create.tool == "create_campaign"
+        and create.parameters.get("product_or_bundle_id") == target_id
+        and create.parameters.get("segment_id") in segment_ids
+    )
+
+
+def spec(context: dict[str, Any] | None = None) -> StageSpec:
+    """Stage spec, binding the real-model campaign-alternative contract when applicable."""
+    projected = context or {}
+
+    def _validate(output: CandidatePlanSet) -> None:
+        signal = projected.get("signal") or {}
+        eligible = set(projected.get("eligible_actions") or [])
+        segments = projected.get("segments") or []
+        if (
+            signal.get("type") != "campaign_underperforming"
+            or not {"pause_campaign", "create_campaign"} <= eligible
+            or not segments
+        ):
+            return
+        entity_ids = set(signal.get("entity_ids") or [])
+        failing = next(
+            (
+                campaign
+                for campaign in projected.get("campaigns") or []
+                if campaign.get("campaign_id") in entity_ids
+                and campaign.get("product_or_bundle_id")
+            ),
+            None,
+        )
+        if failing is None:
+            return
+        campaign_id = str(failing["campaign_id"])
+        target_id = str(failing["product_or_bundle_id"])
+        segment_ids = frozenset(str(segment["segment_id"]) for segment in segments)
+        if not any(_is_pause_only(plan, campaign_id) for plan in output.plans):
+            raise ValueError(
+                "campaign_underperforming requires a pause-only candidate for "
+                f"{campaign_id}"
+            )
+        if not any(
+            _is_replacement(
+                plan,
+                campaign_id=campaign_id,
+                target_id=target_id,
+                segment_ids=segment_ids,
+            )
+            for plan in output.plans
+        ):
+            raise ValueError(
+                "campaign_underperforming requires a replacement campaign candidate "
+                f"for {campaign_id} targeting {target_id}"
+            )
+
     return StageSpec(
         name=STAGE_NAME,
         prompt_template_id=PROMPT_TEMPLATE_ID,
@@ -102,4 +184,5 @@ def spec() -> StageSpec:
         instruction=INSTRUCTION,
         output_schema=CandidatePlanSet,
         temperature=0.7,  # PRD 15.3: controlled diversity
+        post_validate=_validate,
     )

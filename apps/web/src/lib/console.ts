@@ -178,8 +178,8 @@ export const GOAL_SUMMARY_LABELS = {
 // --------------------------------------------------------------------------
 
 export const MARKETING_LEDGER_LABELS = {
-  title: "Where the budget went",
-  toggle: "Where the budget went",
+  title: "Marketing and promotions",
+  toggle: "See spend and promotions",
   empty: "No marketing spend since the goal started.",
   /** Every ledger line on screen spent money AFTER activation, so a line
    *  without a decision is unattributed spend — never older spend. */

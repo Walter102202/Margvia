@@ -294,6 +294,7 @@ async def test_inventory_story_resolves_names_and_explains_specific_change(platf
     assert story["actions"][0]["what_changed"] == (
         "Herbal Shampoo's price changed from $20.00 to $21.00."
     )
+    assert story["actions"][0]["tool"] == "update_product_price"
     assert story["actions"][0]["storefront_url"] == "/product/p_shampoo"
     assert story["outcome"] == (
         "Stockout risk decreased from 80% to 35%. The change met its target."

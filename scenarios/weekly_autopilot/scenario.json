@@ -1,7 +1,7 @@
 {
   "scenario_id": "weekly_autopilot",
   "title": "Weekly autopilot",
-  "description": "The integrated seven-day goal: daily reviews, an inventory shock, a campaign that turns unprofitable (forced replan), a conversion-harming change (forced rollback) and a bundle opportunity, ending with the final operating report (PRD 23).",
+  "description": "The integrated seven-day goal: daily reviews, an inventory shock, an inherited campaign that turns unprofitable and gives the real model a replacement-campaign opportunity, a conversion-harming change (forced rollback) and a bundle opportunity, ending with the final operating report (PRD 23).",
   "goal_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts.",
   "time_scale": 20000,
   "timeline": [
@@ -1182,7 +1182,7 @@
         "spend": 185.0,
         "attributable_revenue": 140.0
       },
-      "note": "MATERIAL CHANGE 2 - campaign turns unprofitable (PRD 14.4): incremental profit = $140.00 x 0.6274 - $185.00 = $-97.17 < 0 with the sample gates met (recipients >= 100, spend >= $20, >= 4h active). Goal-scoped marketing spend = $185.00 - $18.00 = $167.00 (plus whatever Margvia opens itself) <= $300 budget; the store's lifetime figure is $45 + $30 + $185.00 = $260.00 and is NOT what the goal is charged."
+      "note": "MATERIAL CHANGE 2 - campaign turns unprofitable (PRD 14.4): incremental profit = $140.00 x 0.6274 - $185.00 = $-97.17 < 0 with the sample gates met (recipients >= 100, spend >= $20, >= 4h active). A real model must compare pausing it with a segmented replacement campaign for the same product; simulation, policy and ranking choose. Goal-scoped marketing spend = $185.00 - $18.00 = $167.00 (plus whatever Margvia opens itself) <= $300 budget; the store's lifetime figure is $45 + $30 + $185.00 = $260.00 and is NOT what the goal is charged."
     },
     {
       "kind": "event",
@@ -1203,6 +1203,22 @@
         ]
       },
       "arrival_profile": "d3-after-campaign"
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 16347,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_057"
+      },
+      "note": "A shopper responds to the replacement promotion Margvia actually executed. If the selected action was a campaign, the harness buys its current target and preserves the causal action id; otherwise this raw event is skipped.",
+      "arrival_profile": "d3-replacement-campaign-response",
+      "action_observer": {
+        "kind": "promotion_purchase",
+        "lookback_hours": 12.0,
+        "quantity": 1
+      }
     },
     {
       "kind": "event",
@@ -1239,6 +1255,22 @@
         ]
       },
       "arrival_profile": "d3-after-campaign"
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 21626,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_wk_058"
+      },
+      "note": "A second customer buys the same live promotion so campaign attribution and conversions are visible in the Console.",
+      "arrival_profile": "d3-replacement-campaign-response",
+      "action_observer": {
+        "kind": "promotion_purchase",
+        "lookback_hours": 12.0,
+        "quantity": 1
+      }
     },
     {
       "kind": "event",
@@ -1478,6 +1510,22 @@
         "cart_value": 51.0
       },
       "arrival_profile": "d3-after-campaign"
+    },
+    {
+      "kind": "event",
+      "day": 3,
+      "at_offset_s": 54000,
+      "endpoint": "/v1/campaigns/{observed_campaign_id}/metrics",
+      "payload": {
+        "event_id": "evt_scn_wk_campaign_created_metrics"
+      },
+      "note": "The harness closes the loop only when Margvia created a campaign: one day of its daily budget is recorded as Meta Ads spend and the two observed purchases become attributable revenue and conversions.",
+      "action_observer": {
+        "kind": "campaign_metrics",
+        "lookback_hours": 16.0,
+        "spend_days": 1.0,
+        "recipients": 100
+      }
     },
     {
       "kind": "event",
@@ -5177,7 +5225,7 @@
       "kind": "expect",
       "day": 7,
       "at_offset_s": 0,
-      "note": "Expected outcome: >= 3 materially different changes handled (inventory shock, campaign failure, conversion drop, bundle opportunity), >= 1 forced replan (campaign), >= 1 verification-based rollback (storefront change), margin >= 0.30, goal-scoped marketing spend <= $300, no stockout, and a complete causal trail with no manual approvals."
+      "note": "Expected outcome: >= 3 materially different changes handled (inventory shock, campaign failure with a real-model replacement opportunity, conversion drop, bundle opportunity), >= 1 forced replan (campaign), >= 1 verification-based rollback (storefront change), margin >= 0.30, goal-scoped marketing spend <= $300, no stockout, and a complete causal trail with no manual approvals."
     }
   ],
   "expected": {
@@ -5251,6 +5299,16 @@
         6.0,
         4.0,
         2.0
+      ]
+    },
+    "d3-replacement-campaign-response": {
+      "day": 3,
+      "start_offset_s": 43200,
+      "end_offset_s": 54000,
+      "hourly_rates": [
+        4.0,
+        6.0,
+        5.0
       ]
     },
     "d2-demand-shock": {

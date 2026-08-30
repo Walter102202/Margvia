@@ -9,6 +9,7 @@ here calls a model.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -94,6 +95,7 @@ class RunContext:
     remaining_budget: Decimal = Decimal(0)
     horizon_days_remaining: int = 1
     catalog: list[dict[str, Any]] = field(default_factory=list)
+    segments: list[dict[str, Any]] = field(default_factory=list)
     bundles: list[dict[str, Any]] = field(default_factory=list)
     campaigns: list[dict[str, Any]] = field(default_factory=list)
     storefront: dict[str, Any] = field(default_factory=dict)
@@ -233,6 +235,21 @@ async def load_run_context(
 
     # Simulation config: store doc field, per-SKU economics filled from products.
     store_doc = await store.get(STORES, store_id) or {}
+    segments: list[dict[str, Any]] = []
+    for segment in store_doc.get("segments") or []:
+        if not isinstance(segment, Mapping) or segment.get("allowlisted") is not True:
+            continue
+        segment_id = _token_or_none(segment.get("segment_id"))
+        size = segment.get("size")
+        if (
+            segment_id is None
+            or not isinstance(size, int)
+            or isinstance(size, bool)
+            or size < 0
+        ):
+            continue
+        segments.append({"segment_id": segment_id, "size": size})
+    segments.sort(key=lambda item: item["segment_id"])
     raw_config = store_doc.get("simulation_config") or {}
     try:
         sim_config = SimulationConfig.model_validate(raw_config)
@@ -289,6 +306,30 @@ async def load_run_context(
     for doc in sorted(campaign_docs, key=lambda item: str(item.get("campaign_id"))):
         campaign_id = str(doc.get("campaign_id"))
         row: dict[str, Any] = {"campaign_id": campaign_id, "status": doc.get("status")}
+        # Campaign replacement needs the current executable offer, not its
+        # merchant-authored name or any other free text. Keep the identifier
+        # token-shaped and the two controls finite and typed before this row can
+        # enter planner context.
+        offer = doc.get("offer") if isinstance(doc.get("offer"), Mapping) else {}
+        target_id = _token_or_none(offer.get("product_or_bundle_id"))
+        offer_pct = offer.get("offer_pct")
+        daily_budget = offer.get("daily_budget")
+        if target_id is not None:
+            row["product_or_bundle_id"] = target_id
+        if (
+            isinstance(offer_pct, int | float)
+            and not isinstance(offer_pct, bool)
+            and math.isfinite(float(offer_pct))
+            and 0 <= float(offer_pct) < 1
+        ):
+            row["offer_pct"] = float(offer_pct)
+        if (
+            isinstance(daily_budget, int | float)
+            and not isinstance(daily_budget, bool)
+            and math.isfinite(float(daily_budget))
+            and float(daily_budget) > 0
+        ):
+            row["daily_budget"] = float(daily_budget)
         # Deterministic performance evidence from the worker's snapshot (only
         # active campaigns are tracked there), so the planner can reason about
         # campaign efficiency without inventing numbers (PRD 15.4).
@@ -395,6 +436,7 @@ async def load_run_context(
         remaining_budget=remaining_budget,
         horizon_days_remaining=_horizon_days_remaining(goal, now),
         catalog=catalog,
+        segments=segments,
         bundles=bundles,
         campaigns=campaigns,
         storefront=storefront,
@@ -783,6 +825,7 @@ def planner_context(
             ),
         },
         "catalog": ctx.catalog,
+        "segments": ctx.segments,
         "bundles": ctx.bundles,
         "campaigns": ctx.campaigns,
         # Current storefront state, so the planner can tell a real change from a

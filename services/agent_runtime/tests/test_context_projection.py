@@ -185,6 +185,87 @@ async def test_agent_catalog_uses_business_time_stock_projection(platform) -> No
     assert shampoo["available"] == 145
 
 
+async def test_planner_sees_only_allowlisted_segment_ids_and_sizes(platform) -> None:
+    store_doc = await platform.store.get("stores", STORE_ID)
+    await platform.store.patch(
+        "stores",
+        STORE_ID,
+        {
+            "segments": [
+                *store_doc["segments"],
+                {
+                    "segment_id": "seg_cold",
+                    "name": "Cold prospects",
+                    "allowlisted": False,
+                    "size": 900,
+                },
+                {
+                    "segment_id": INJECTION,
+                    "name": INJECTION,
+                    "allowlisted": True,
+                    "size": 50,
+                },
+                {
+                    "segment_id": "seg_string_false",
+                    "name": "Malformed consent",
+                    "allowlisted": "false",
+                    "size": 50,
+                },
+                {
+                    "segment_id": "seg_numeric_true",
+                    "name": "Malformed consent",
+                    "allowlisted": 1,
+                    "size": 50,
+                },
+            ]
+        },
+    )
+
+    ctx = await load_run_context(
+        platform,
+        store_id=STORE_ID,
+        goal_id=GOAL_ID,
+        signal_id=SIGNAL_ID,
+        incident_id=INCIDENT_ID,
+    )
+    planner = planner_context(ctx, "signal", {"summary": "s"})
+
+    assert planner["segments"] == [{"segment_id": "seg_loyal", "size": 500}]
+    assert INJECTION not in json.dumps(planner)
+
+
+async def test_planner_sees_campaign_target_and_typed_offer_without_free_text(platform) -> None:
+    await platform.store.patch(
+        "campaigns",
+        "cmp_loyal",
+        {
+            "name": INJECTION,
+            "offer": {
+                "product_or_bundle_id": "p_shampoo",
+                "offer_pct": 0.10,
+                "daily_budget": 12.0,
+                "merchant_note": INJECTION,
+            },
+        },
+    )
+
+    ctx = await load_run_context(
+        platform,
+        store_id=STORE_ID,
+        goal_id=GOAL_ID,
+        signal_id=SIGNAL_ID,
+        incident_id=INCIDENT_ID,
+    )
+    campaign = next(row for row in ctx.campaigns if row["campaign_id"] == "cmp_loyal")
+
+    assert campaign["product_or_bundle_id"] == "p_shampoo"
+    assert campaign["offer_pct"] == 0.10
+    assert campaign["daily_budget"] == 12.0
+    assert "name" not in campaign
+    assert "merchant_note" not in campaign
+    assert INJECTION not in json.dumps(planner_context(ctx, "signal", {"summary": "s"}))
+
+
 # --- the visible injection: the projection reports WHY each item was dropped ------------------
 
 _HOSTILE_EVIDENCE = {

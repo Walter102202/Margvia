@@ -133,6 +133,13 @@ class MarketingLedgerLine(DomainModel):
     spend_at_activation: float
     spend_now: float
     spend_since_activation: float
+    channel: str | None = None
+    simulated: bool = False
+    target_id: str | None = None
+    target_name: str | None = None
+    segment_id: str | None = None
+    segment_name: str | None = None
+    offer_pct: float | None = None
     decision: LedgerDecision | None = None
 
 
@@ -230,6 +237,9 @@ def build_marketing_ledger(
     campaigns: Iterable[Mapping[str, Any]],
     actions: Iterable[Mapping[str, Any]],
     agent_runs: Iterable[Mapping[str, Any]],
+    *,
+    target_names: Mapping[str, str] | None = None,
+    segment_names: Mapping[str, str] | None = None,
 ) -> MarketingLedger:
     """Project every campaign into one auditable line of the goal's budget.
 
@@ -246,6 +256,8 @@ def build_marketing_ledger(
 
     by_campaign = _campaign_actions(goal_id, actions)
     activation_run_id = _activation_run_id(goal_id, agent_runs)
+    target_names = target_names or {}
+    segment_names = segment_names or {}
 
     lines: list[MarketingLedgerLine] = []
     for doc in campaigns:
@@ -266,6 +278,15 @@ def build_marketing_ledger(
             origin = "inherited" if inherited else "created_by_margvia"
             spend_at_activation = baseline.get(campaign_id, 0.0)
         spend_now = _as_float(doc.get("spend"))
+        offer = doc.get("offer")
+        offer = offer if isinstance(offer, Mapping) else {}
+        target_id = str(offer.get("product_or_bundle_id") or "") or None
+        segment_id = str(doc.get("segment_id") or "") or None
+        offer_pct_raw = offer.get("offer_pct")
+        try:
+            offer_pct = float(offer_pct_raw) if offer_pct_raw is not None else None
+        except (TypeError, ValueError):
+            offer_pct = None
         lines.append(
             MarketingLedgerLine(
                 campaign_id=campaign_id,
@@ -275,6 +296,13 @@ def build_marketing_ledger(
                 spend_at_activation=round(spend_at_activation, 2),
                 spend_now=round(spend_now, 2),
                 spend_since_activation=round(max(0.0, spend_now - spend_at_activation), 2),
+                channel=str(offer.get("channel") or "") or None,
+                simulated=bool(offer.get("simulated", False)),
+                target_id=target_id,
+                target_name=target_names.get(target_id) if target_id else None,
+                segment_id=segment_id,
+                segment_name=segment_names.get(segment_id) if segment_id else None,
+                offer_pct=offer_pct,
                 decision=_decision(
                     campaign=doc,
                     campaign_actions=campaign_actions,

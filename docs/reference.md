@@ -255,7 +255,7 @@ a goal activated before the freeze existed has no baseline and falls back to it
 (`baseline_missing: true` on the ledger). The ledger's lines attribute each charged dollar to a
 decision — `kept_at_activation` (the successful `goal_activated` run left the campaign running),
 `paused` or `created` (the latest executed `pause_campaign` / `create_campaign` action of the
-goal) — which is why the ActionPlanner prompt (`v7`) asks a `goal_activated` run to keep or pause
+goal) — which is why the ActionPlanner prompt (`v8`) asks a `goal_activated` run to keep or pause
 each inherited campaign. A pause is always verified on `gross_margin_pct`, never on
 `campaign_incremental_profit`: `state.compute_snapshot` projects only ACTIVE campaigns, so a
 paused campaign's own profit stops being readable the instant the pause executes (the prompt and
@@ -300,6 +300,19 @@ scenario/profile seeds make the committed JSON reproducible. Fixed operational a
 retain their explicit offsets. Generated arrivals between 00:00 and 02:00 carry the server-owned authored
 `source_context.scenario_day`, which the activity grid and causal feed prefer; live events without that
 marker continue to bucket from their actual business time.
+
+`TimelineEntry.action_observer` is the closed demo-harness bridge from a decision to later raw facts. A
+`promotion_purchase` observer finds the newest successful `create_campaign`, `create_bundle`,
+`update_product_discount`, or `update_product_price` action for the active goal and submits an ordinary order for
+that action's current product(s), carrying the action id in `source_context`. Successful rollbacks exclude the
+original action, and the current product, bundle or campaign must still be active. A `campaign_metrics` observer
+finds only an active, unreversed `create_campaign`, derives its spend from the configured daily budget and its
+attributed revenue from those persisted orders, and submits an ordinary campaign metrics event. A paused goal or no
+matching action skips the entry; the harness never invents a model decision. Planner context exposes customer
+segments only when `allowlisted is True`, as sorted `{segment_id, size}` rows — never names, descriptions,
+malformed consent values or non-consenting groups. On provider-backed runs, the ActionPlanner's context-bound
+post-validator requires both pause-only and pause-then-create replacement candidates when the failing campaign has
+a typed target and those two tools are eligible; missing either candidate enters the normal schema-repair retry.
 
 `POST /internal/reviews/daily-due` is Cloud Scheduler's daily-review entry
 point (PRD 9.3): it emits the `goal.daily_review_due` root event through the
@@ -416,7 +429,7 @@ decision workspace (section 22.3); it is not presented as a new PRD section.
   closed `VerificationMetric` set scoped to an entity that its own mitigation
   removes from observation (`state.compute_snapshot` projects ACTIVE campaigns
   only), so `campaign_underperforming` falls back to `gross_margin_pct` — the
-  same rule the ActionPlanner prompt (`v7`) and `llm/fake` carry.
+  same rule the ActionPlanner prompt (`v8`) and `llm/fake` carry.
 
 ## The daily review and the morning brief
 

@@ -17,7 +17,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from margvia_agents.agents import action_planner
-from margvia_agents.agents.schemas import PlannedStep
+from margvia_agents.agents.schemas import CandidatePlanSet, PlannedStep
 from margvia_platform.ports import Platform
 from pydantic import ValidationError
 
@@ -26,9 +26,9 @@ from .conftest import AUTH, signal_trigger_payload
 # --- prompt: the minimum-2 / always-NO_ACTION requirement is explicit ------------------------
 
 
-def test_planner_prompt_v7_requires_two_plans_and_executable_tool_shapes() -> None:
+def test_planner_prompt_v8_requires_two_plans_and_executable_tool_shapes() -> None:
     instruction = action_planner.INSTRUCTION
-    assert action_planner.PROMPT_TEMPLATE_VERSION == "v7"
+    assert action_planner.PROMPT_TEMPLATE_VERSION == "v8"
     # v3: the entity-scoped outcome memory (PRD 15.4) is an explicit rule.
     assert "prior_outcomes" in instruction
     assert "opposite" in instruction
@@ -52,12 +52,93 @@ def test_planner_prompt_v7_requires_two_plans_and_executable_tool_shapes() -> No
     # v6: the tool that stops the store taking orders it cannot fill.
     assert "update_product_status -> [sku, active]" in instruction
     assert "never with\n  the value the catalog already shows" in instruction
-    # v7: inherited campaigns are an activation decision, and a pause is verified
+    # v8: inherited campaigns are an activation decision, and a pause is verified
     # on the margin floor — a paused campaign has no readable profit of its own.
     assert "goal_activated run" in instruction
     assert "incremental_profit" in instruction
     assert "pauses a campaign" in instruction
     assert "never on\n  campaign_incremental_profit" in instruction
+    # v8: a real model can build an executable replacement campaign from the
+    # safe segment projection; simulation and policy still decide whether it wins.
+    assert "campaign_underperforming signal allows both pause_campaign" in instruction
+    assert "include BOTH a pause-only intervention and a replacement" in instruction
+    assert "product_or_bundle_id" in instruction
+    assert "segment_id from segments exactly as shown" in instruction
+
+
+def _campaign_plan(key: str, steps: list[dict]) -> dict:
+    return {
+        "key": key,
+        "hypothesis": key,
+        "steps": steps,
+        "verification": {
+            "primary_metric": "gross_margin_pct",
+            "expected_direction": "increase",
+            "success_threshold": 0.30,
+            "window_type": "hours",
+            "window_value": 4,
+        },
+    }
+
+
+def test_planner_contract_requires_pause_and_replacement_candidates_when_possible() -> None:
+    context = {
+        "signal": {
+            "type": "campaign_underperforming",
+            "entity_ids": ["cmp_failing"],
+        },
+        "eligible_actions": ["pause_campaign", "create_campaign"],
+        "segments": [{"segment_id": "seg_vip", "size": 20}],
+        "campaigns": [
+            {
+                "campaign_id": "cmp_failing",
+                "status": "active",
+                "product_or_bundle_id": "prod_serum",
+            }
+        ],
+    }
+    pause = _campaign_plan(
+        "pause",
+        [{"step": 1, "tool": "pause_campaign", "parameters": {"campaign_id": "cmp_failing"}}],
+    )
+    no_action = _campaign_plan("hold", [])
+    replacement = _campaign_plan(
+        "replace",
+        [
+            {"step": 1, "tool": "pause_campaign", "parameters": {"campaign_id": "cmp_failing"}},
+            {
+                "step": 2,
+                "tool": "create_campaign",
+                "parameters": {
+                    "segment_id": "seg_vip",
+                    "product_or_bundle_id": "prod_serum",
+                    "offer_pct": 0.10,
+                    "daily_budget": 20.0,
+                },
+            },
+        ],
+    )
+    validate = action_planner.spec(context).post_validate
+    assert validate is not None
+
+    with pytest.raises(ValueError, match="replacement campaign"):
+        validate(CandidatePlanSet.model_validate({"plans": [pause, no_action]}))
+
+    reversed_execution = _campaign_plan(
+        "reversed",
+        [
+            {**replacement["steps"][0], "step": 2},
+            {**replacement["steps"][1], "step": 1},
+        ],
+    )
+    with pytest.raises(ValueError, match="replacement campaign"):
+        validate(
+            CandidatePlanSet.model_validate(
+                {"plans": [pause, reversed_execution, no_action]}
+            )
+        )
+
+    validate(CandidatePlanSet.model_validate({"plans": [pause, replacement, no_action]}))
 
 
 # --- schema: step parameters validate against the gateway's typed models ---------------------

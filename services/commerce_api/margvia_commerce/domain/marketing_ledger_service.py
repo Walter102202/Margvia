@@ -22,6 +22,9 @@ GOALS = "goals"
 CAMPAIGNS = "campaigns"
 ACTIONS = "actions"
 AGENT_RUNS = "agent_runs"
+PRODUCTS = "products"
+BUNDLES = "bundles"
+STORES = "stores"
 
 
 async def build_goal_marketing_ledger(
@@ -39,5 +42,31 @@ async def build_goal_marketing_ledger(
         by_goal = [("goal_id", "==", goal_id)]
         actions = await store.query(ACTIONS, by_goal)
         agent_runs = await store.query(AGENT_RUNS, by_goal)
-        ledger = build_marketing_ledger(goal, campaigns, actions, agent_runs)
+        products = await store.query(PRODUCTS, [("store_id", "==", store_id)])
+        bundles = await store.query(BUNDLES, [("store_id", "==", store_id)])
+        store_doc = await store.get(STORES, store_id) or {}
+        target_names: dict[str, str] = {}
+        for doc in products:
+            target_id = doc.get("product_id")
+            if target_id:
+                target_names[str(target_id)] = str(doc.get("name") or target_id)
+        for doc in bundles:
+            target_id = doc.get("bundle_id")
+            if target_id:
+                target_names[str(target_id)] = str(doc.get("name") or target_id)
+        raw_segments = store_doc.get("segments")
+        segments = raw_segments if isinstance(raw_segments, list) else []
+        segment_names = {
+            str(doc["segment_id"]): str(doc.get("name") or doc["segment_id"])
+            for doc in segments
+            if isinstance(doc, dict) and doc.get("segment_id")
+        }
+        ledger = build_marketing_ledger(
+            goal,
+            campaigns,
+            actions,
+            agent_runs,
+            target_names=target_names,
+            segment_names=segment_names,
+        )
     return ledger.model_dump(mode="json")

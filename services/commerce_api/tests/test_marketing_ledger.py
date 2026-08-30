@@ -16,10 +16,43 @@ async def seed_ledger(platform) -> None:
     }
     await store.put("goals", GOAL_ID, goal)
 
-    for campaign_id, name, status, spend in (
-        ("cmp_hist_spring_glow", "Spring Glow Skincare Push", "ended", 45.0),
-        ("cmp_hist_summer_hair", "Summer Hair Repair Week", "ended", 30.0),
-        ("cmp_active_skin_ritual", "Skin Ritual VIP Preview", "active", 60.0),
+    store_doc = await store.get("stores", STORE_ID) or {"store_id": STORE_ID}
+    store_doc["segments"] = [
+        {
+            "segment_id": "seg_vip",
+            "name": "VIP repeat buyers",
+            "allowlisted": True,
+        }
+    ]
+    await store.put("stores", STORE_ID, store_doc)
+    await store.put(
+        "products",
+        "prod_skin_serum",
+        {
+            "product_id": "prod_skin_serum",
+            "store_id": STORE_ID,
+            "sku": "SKIN-SERUM-30",
+            "name": "Vitamin C Serum",
+            "active": True,
+        },
+    )
+
+    for campaign_id, name, status, spend, offer in (
+        ("cmp_hist_spring_glow", "Spring Glow Skincare Push", "ended", 45.0, {}),
+        ("cmp_hist_summer_hair", "Summer Hair Repair Week", "ended", 30.0, {}),
+        (
+            "cmp_active_skin_ritual",
+            "Skin Ritual VIP Preview",
+            "active",
+            60.0,
+            {
+                "channel": "meta_ads",
+                "simulated": True,
+                "product_or_bundle_id": "prod_skin_serum",
+                "offer_pct": 0.10,
+                "daily_budget": 25.0,
+            },
+        ),
     ):
         await store.put(
             "campaigns",
@@ -32,6 +65,7 @@ async def seed_ledger(platform) -> None:
                 "status": status,
                 "budget": 150.0,
                 "spend": spend,
+                "offer": offer,
             },
         )
 
@@ -72,6 +106,13 @@ async def test_ledger_shows_the_goal_scoped_spend_and_its_attribution(client, pl
     assert running["origin"] == "inherited"
     assert running["spend_at_activation"] == 18.0
     assert running["spend_since_activation"] == 42.0
+    assert running["channel"] == "meta_ads"
+    assert running["simulated"] is True
+    assert running["target_id"] == "prod_skin_serum"
+    assert running["target_name"] == "Vitamin C Serum"
+    assert running["segment_id"] == "seg_vip"
+    assert running["segment_name"] == "VIP repeat buyers"
+    assert running["offer_pct"] == 0.10
     assert running["decision"] == {
         "kind": "kept_at_activation",
         "action_id": None,

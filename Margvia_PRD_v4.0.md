@@ -735,7 +735,7 @@ recorded with its reason.
 7. The Action Planner proposes two to four candidate plans, `NO_ACTION` among them (§16.1); plan ids are
    derived from the run id and the candidate index. On this run the planner also decides on every campaign
    already running when the goal was activated — keep it (no step) or `pause_campaign` it when its measured
-   `incremental_profit` is negative (planner prompt `v7`; the fake planner's `activation-inherited-campaigns`
+   `incremental_profit` is negative (planner prompt `v8`; the fake planner's `activation-inherited-campaigns`
    candidate) — because such a campaign spends the goal's budget from activation onward, and the ledger
    attributes a kept campaign's spend to this run when it executed a plan (§11).
 8. Code simulates every candidate with a Monte-Carlo seed derived from the **business identity** of the
@@ -1106,7 +1106,7 @@ the planner prompt states and the fake planner follows, and that no validator en
 > answered: the verification names no entity, so an activation plan that verifies on
 > `campaign_incremental_profit` reads whichever single campaign is active once it has executed — its own only
 > when it created one and paused the rest — and is `INCONCLUSIVE` whenever two remain. The prompt rule and the
-> fake planner keep the path off the local battery; a real model ignoring the `v7` rule reaches it. The
+> fake planner keep the path off the local battery; a real model ignoring the `v8` rule reaches it. The
 > fail-closed rule cannot be written inside `read_metric` alone: the verification carries the signal's ids,
 > not the plan's, and from the snapshot "the named campaigns are all gone" and "the named ids are SKUs, not
 > campaigns" look the same, while the latter is a legitimate read — the rule needs the plan's entity ids, and
@@ -2918,7 +2918,7 @@ a strict output schema and a per-stage temperature:
 | Objective Compiler | `objective_compiler` / v3 | `CompiledGoal` | 0.1 |
 | Incident Directive Compiler | `incident_directive_compiler` / v2 | `DirectiveCompilation` | 0.1 |
 | Commerce Director | `commerce_director` / v1 | `Diagnosis` | 0.2 |
-| Action Planner | `action_planner` / v7 | `CandidatePlanSet` | 0.7 |
+| Action Planner | `action_planner` / v8 | `CandidatePlanSet` | 0.7 |
 | Risk Auditor | `risk_auditor` / v3 | `RiskAudit` | 0.2 |
 | Verifier Summary | `verifier_summary` / v1 | `VerifierSummary` | 0.1 |
 | Morning Brief Writer | `morning_brief` / v2 | `MorningBrief` | 0.2 |
@@ -2973,6 +2973,13 @@ a strict output schema and a per-stage temperature:
   (target equal to the current state), re-issue a step this incident already rolled back, or repeat a
   `(tool, entity, direction)` call the goal verified harmful unless the post-rollback read blamed the environment
   (§15.6).
+- When `campaign_underperforming` makes both `pause_campaign` and `create_campaign` eligible, the failing campaign
+  exposes an executable `product_or_bundle_id`, and the store has an allowlisted segment, it includes a replacement
+  alternative alongside pause-only, offer changes and `NO_ACTION`: pause the failing campaign, then create one for
+  the same target, copying `segment_id` from the safe segment projection. The deterministic simulator, policy gate
+  and ranking — not the prompt — still choose whether that replacement is executed (§16). On provider-backed runs,
+  a context-bound post-validator requires both pause-only and valid pause-then-create candidates under those exact
+  preconditions; omission enters the one schema-repair retry instead of silently removing the alternative.
 - On a `goal_activated` run it decides every campaign the goal inherits: a campaign still running at activation
   spends the goal's budget from that moment on (§11), so the planner keeps it when its `incremental_profit` is
   positive or unknown, proposes `pause_campaign` when it is negative, and names the campaigns it kept in the
@@ -3153,8 +3160,9 @@ scheduling jitter; see §23):
 | `signal`, `incident` | Loaded by id when the trigger names them; a replan reloads the incident's signal so eligible actions stay signal-appropriate |
 | `sim_config` | The store's simulation configuration plus per-SKU economics and the live storefront placement holders (§16.2.2), the `products` collection merged in through `merge_product_economics`: an authored `sku_economics` entry wins on price, cost, discount and elasticity, and each product's `active` flag is the document's in every case — live state the seed cannot know (§16.2) |
 | `catalog` | Every product: `product_id`, `sku`, `name`, `price`, `unit_cost`, `discount_pct`, `active`, `available` (projected inventory), `velocity` |
+| `segments` | Only customer segments whose `allowlisted` value is the literal boolean `true`, projected as `{segment_id, size}` and sorted by id; names, descriptions, non-allowlisted or malformed-consent segments and every other free-text field are omitted before model context |
 | `bundles` | `bundle_id`, `product_skus`, `active` |
-| `campaigns` | `campaign_id`, `status`, and snapshot metrics: `spend`, `attributable_revenue`, `conversion_rate`, `baseline_conversion_rate`, `incremental_profit` |
+| `campaigns` | `campaign_id`, `status`; the typed executable offer (`product_or_bundle_id`, `offer_pct`, `daily_budget`) with every free-text field omitted; and snapshot metrics: `spend`, `attributable_revenue`, `conversion_rate`, `baseline_conversion_rate`, `incremental_profit` |
 | `storefront` | The store's storefront block (free-shipping threshold, featured ids, featured product) |
 | `locked_entity_ids` | Union of the locked entity ids of every open incident with strictly higher priority than this run's incident (all open incidents when the run has none), expanded with sku ⇄ product-id catalog aliases |
 | `marketing_spend_since_activation` | The spend charged to this goal — per campaign, from the baseline frozen at activation onward (`goal_marketing_spend`, §11) — never the store's lifetime `marketing_spend_total` |
@@ -3189,7 +3197,8 @@ about is the goal block's `remaining_budget`.
 allowed actions; minus `excluded_tools`; ordered by `preferred_tools` rank then name); `allowed_actions`;
 `preferred_tools`; `excluded_tools`; `locked_entity_ids`; a five-key `constraints` block
 (`minimum_gross_margin_pct`, `remaining_budget` — the goal-scoped figure, `maximum_price_change_pct_per_action`,
-`maximum_discount_pct`, `maximum_stockout_probability_after_action`); `catalog`; `bundles`; `campaigns`; a
+`maximum_discount_pct`, `maximum_stockout_probability_after_action`); `catalog`; allowlisted `segments`;
+`bundles`; `campaigns`; a
 storefront block (`free_shipping_threshold`, `featured_ids`, `featured_product_id`); `rolled_back_steps`;
 `prior_outcomes`; conversion and checkout rate/baseline pairs; `include_no_action: true`.
 
@@ -3498,7 +3507,7 @@ Schema contract, as validated at proposal time and re-validated in the domain mo
   (`stockout_probability`, `days_of_supply`) survive `update_product_status` and `pause_bundle`: the verifier reads
   an off-sale SKU at zero demand — an explicit 0.0 stockout probability, a finite days of supply (the denominator is
   floored at 0.1 units/day, §11) — never `None`; the remaining four metrics are store-level. The rule is carried by
-  the three producers: the ActionPlanner instruction (prompt template version `v7`, §15.2 — a plan that pauses a
+  the three producers: the ActionPlanner instruction (prompt template version `v8`, §15.2 — a plan that pauses a
   campaign verifies on `gross_margin_pct`, generalised to any step that stops an entity being measured), the
   deterministic test double (every pause plan — `pause-campaign`, `pause-dilutive-campaign` and the activation
   plan on inherited campaigns — verifies on `gross_margin_pct` against the goal floor, §15.3) and the directed-run
@@ -6246,9 +6255,9 @@ trigger arithmetic is recomputed by `tests/test_scenarios.py` against the commit
 
 ### Integrated week scenario
 
-A separate `weekly_autopilot` scenario — 330 timeline entries: 321 `event` (56 orders, 232 sessions, 29
-checkouts, 3 campaign syncs, 1 inventory adjustment), 7 `advance_day`, 2 `expect`; 13 named arrival profiles
-compile 317 of the events and the other 4 are fixed anchors; declared `time_scale: 20000` — must:
+A separate `weekly_autopilot` scenario — 333 timeline entries: 324 `event` (58 orders, 232 sessions, 29
+checkouts, 4 campaign syncs, 1 inventory adjustment), 7 `advance_day`, 2 `expect`; 14 named arrival profiles
+compile 319 of the events and the other 5 are fixed anchors; declared `time_scale: 20000` — must:
 
 1. Activate the seven-day goal (through the normal `/v1/goals` endpoints before playback — the timeline
    itself is raw events only). `goal.activated` freezes both baselines on the goal — the no-action revenue
@@ -6276,7 +6285,13 @@ compile 317 of the events and the other 4 are fixed anchors; declared `time_scal
 
 The week's narrative rides on its anchors and profiles. Day 1: a healthy campaign sync at 14:00. Day 2: the
 `d2-demand-shock` burst, then the inventory shock (`inventory.adjusted`) at 15:06 — the `inventory_plan_at_risk`
-incident and its mitigation. Day 3: the campaign turns unprofitable at 09:21 (material change 2). Day 4: the
+incident and its mitigation. Day 3: the inherited campaign turns unprofitable at 09:21 (material change 2). A real
+Action Planner sees only allowlisted segment ids and the current typed offer, must include pause-plus-replacement as
+an alternative, and code selects among it, pause-only, an offer change and `NO_ACTION`. Two later order observers
+buy the replacement campaign's target only if `create_campaign` actually succeeded, remains active and was not
+rolled back; a final observer then syncs one
+day of its budget plus the attributed revenue and conversions, so the marketing ledger shows the real decision. An
+observer with no matching active, unreversed campaign action skips the raw event rather than inventing a promotion. Day 4: the
 `d4-low-intent` burst — 110 sessions between 08:10 and 09:16, minutes after that morning's review — trips
 `conversion_drop_detected`, and the still-bleeding campaign sync at 00:53 the following night, an
 after-midnight anchor that stays on day 4, lands the first fix `UNDERPERFORMING` and forces the replan. Day 5:
@@ -6430,7 +6445,7 @@ it was billed:
   "model": "gemini-3.7-flash",
   "model_version": "<resolved_provider_version>",
   "prompt_template_id": "action_planner",
-  "prompt_template_version": "v7",
+  "prompt_template_version": "v8",
   "prompt_template_hash": "<sha256>",
   "started_at": "<timestamp>",
   "latency_ms": "<measured_integer>",
@@ -7488,7 +7503,7 @@ trading day: each day's events lie inside the 08:00–02:00 window measured from
 a valid arrival profile, and the arrival-profile compiler reproduces the committed file unchanged — the
 `--check` invariant of `scenarios/intraday.py` (§23). The harness also injects a runtime-only hostile order (an
 adversarial SKU string that exists in no committed file) and proves it never reaches a context projection. The
-integrated week (`weekly_autopilot`, 330 timeline entries) is asserted against §5's bars and the three
+integrated week (`weekly_autopilot`, 333 timeline entries) is asserted against §5's bars and the three
 natural-experiment invariants of the post-rollback read; it also asserts that the week's strategic runs are
 readable decisions — every one with a `run_`-prefixed `decision_id`, a headline and a status that is never the
 "Watching" fallback, every review with an integer `day_index`, and every story with changes carrying its
@@ -8011,7 +8026,7 @@ are part of the specification: removing a mitigation reopens its risk.
 | A certification that ran nothing reads `CERTIFIED`: `all([])` is `True`, so a `--scenario` typo ran nothing, read `CERTIFIED`, and `gauntlet.evidence` would have frozen a "certified" bundle from it | `--scenario` validates against the scenario registry (argparse `choices`, exit 2 before a connection opens), the verdict is `NO_CHECKS` when no check ran, and `freeze_bundle` refuses a bundle that certifies nothing (§35.10) |
 | A dead tunnel is indistinguishable from a broken agent: the inventory scenarios fail identically either way | `gauntlet/repoint.py` re-points the webhook subscriptions at a fresh tunnel in one command, and the runner logs the granted scopes and names each missing write scope whose stimuli degrade to `SYNTHETIC`, before any scenario runs (§35.10) |
 | The goal's marketing cap was checked against the store's lifetime campaign spend: "Remaining marketing budget" read "$93.00 used so far" the moment a goal was activated — the seed's two campaigns that ended in July plus the one still running — and every reader of the cap (the dashboard, the closing summary, the daily-review gate, policy rule 2, the verifier's breach) compared this week's budget with money spent before the goal existed (#63) | `goals.marketing_spend_baseline` is frozen at `goal.activated` over every campaign document then present, any status, and every reader charges the goal `Σ max(0, spend_now − baseline)` through one function, `margvia_domain.marketing_ledger.goal_marketing_spend`; the snapshot's `marketing_spend_total` keeps its lifetime meaning and never reaches a goal decision, and the brief's stage context has it stripped so the model cannot quote it (§11, §9.3.1) |
-| A plan verified on a metric its own step destroys: `pause_campaign` removes the campaign from the snapshot (only `active` campaigns are projected), so `campaign_incremental_profit` read `None` and an activation pause could only ever verify `INCONCLUSIVE` (#63) | Every producer of a verification policy avoids the one vanishing metric — the test double's three pause paths and the ActionPlanner prompt (`v7`) verify a pause on `gross_margin_pct` against the goal's floor, and the directed-run fallback for `campaign_underperforming` names the same metric — at a `0.0` threshold, not the goal's floor (§34.5) — with a test pinning the metric choice across the fallback table. **Open:** nothing deterministic couples a plan's verification metric to its steps, so for a real model the rule holds by prompt (§16.1) |
+| A plan verified on a metric its own step destroys: `pause_campaign` removes the campaign from the snapshot (only `active` campaigns are projected), so `campaign_incremental_profit` read `None` and an activation pause could only ever verify `INCONCLUSIVE` (#63) | Every producer of a verification policy avoids the one vanishing metric — the test double's three pause paths and the ActionPlanner prompt (`v8`) verify a pause on `gross_margin_pct` against the goal's floor, and the directed-run fallback for `campaign_underperforming` names the same metric — at a `0.0` threshold, not the goal's floor (§34.5) — with a test pinning the metric choice across the fallback table. **Open:** nothing deterministic couples a plan's verification metric to its steps, so for a real model the rule holds by prompt (§16.1) |
 | The single-campaign read answers with a sibling: when the named campaign is absent and exactly one campaign remains, `read_metric` reads that one, so another campaign's losses can judge a pause `HARMFUL` and roll back — and so re-activate — the money-losing campaign the agent deliberately stopped (#63) | **Open** (`verifier.py`): a fail-closed rule needs the plan's entity ids next to the metric, which is the validator above; until it exists the mitigation is that no shipped producer verifies a pause on the campaign metric (§9.5) |
 | The directed run's fallback verification passes on any non-negative margin: `resolve_directed_verification` has no goal to read a floor from, so the `campaign_underperforming` and `margin_floor_at_risk` fallbacks carry `success_threshold: 0.0` and the outcome is decided against the absolute observation — a merchant-directed pause is judged against zero, not against the contract's `minimum_gross_margin_pct` | **Open** (`intervention_verification.py`, §34.5): the resolver must receive the goal, and the same change must hold the fallback table to `SIGNAL_TYPES` in the registry-sync battery; until then the safe failure mode is deliberate — a directed action is never rolled back on this reading |
 | The invisible strategic run: the activation run discounted a product by 8% and the Console showed the revenue move next to "No business situation currently requires action" — the store changed with no decision behind it — while the "Last review" line, derived from the 500 most recent detector runs, vanished by day 3 (#64) | `GET /v1/decisions` lists every completed `goal_activated` and `daily_review` run (`SUCCESS` or `NO_ACTION`) as a decision keyed by `workflow_run_id`, with a merchant status derived from its verification that can only ever be settled wording (a registry-sync test enforces it), and the dashboard's `last_daily_review` is served by a query on the gate's detector name (§18.5, §22.2) |
@@ -10460,7 +10475,7 @@ callouts rather than fixed, and are named where they sit.
 - **§16.1** — the absent plan validator coupling a verification's metric to the plan's own steps is
   recorded as a Pending callout (a review finding).
 - **§16.4 / §34.5 — a verification whose metric the action destroys.** The class is closed at its three
-  producers: the ActionPlanner prompt (v7) states the rule for any step that stops an entity being
+  producers: the ActionPlanner prompt (v8) states the rule for any step that stops an entity being
   measured, the fake planner's inherited-campaign pause verifies on `gross_margin_pct`, and the
   per-signal directed fallback for `campaign_underperforming` does the same. The two holes left open —
   `read_metric`'s sibling answer and the vacuous `gross_margin_pct ≥ 0.0` threshold on the directed
@@ -10537,7 +10552,7 @@ callouts rather than fixed, and are named where they sit.
   the pace direction in the headline and mentions membership — never prose similarity), `planning` at 14
   (`pl-014`, the inherited-campaign decision) and `incident_directives` at 10. Counts refreshed to 157
   test files defining 1,779 test functions, 2,271 collected, and 30 Vitest files / 221 cases on the web
-  side. Prompt versions: `action_planner` v7, `incident_directive_compiler` v2, `morning_brief` v2
+  side. Prompt versions: `action_planner` v8, `incident_directive_compiler` v2, `morning_brief` v2
   (#66, #68).
 - **§30, §32** — the status ledger and the submission checklist move to `main` `e3a32dc` (2026-08-30):
   95 commits, 70 pull requests.
@@ -10559,7 +10574,7 @@ Counts and passages where the v3.1 file disagreed with what is built:
 | --- | --- | --- | --- |
 | §8, §15.2 | six model stages | seven; the seventh is `MorningBriefWriter`, which writes a document instead of a timeline step | #66 |
 | §11, §22.2 | the goal's marketing budget is `BusinessSnapshot.marketing_spend_total` | the goal is charged from `goals.marketing_spend_baseline`, frozen at activation and clamped per campaign; the snapshot aggregate keeps its own meaning (the store's lifetime spend) | #66 |
-| §15.2 | the stage table listed `action_planner` v4 and `incident_directive_compiler` v1 — the planner row already stale, the code at `8ea6302` reading v6 | `action_planner` v7 and `incident_directive_compiler` v2, both read from the code, with `morning_brief` v2 added | #66, #68 |
+| §15.2 | the stage table listed `action_planner` v4 and `incident_directive_compiler` v1 — the planner row already stale, the code at `8ea6302` reading v6 | `action_planner` v8 and `incident_directive_compiler` v2, both read from the code, with `morning_brief` v2 added; v8 also adds a safe, allowlisted replacement-campaign alternative | #66, #68, #78 |
 | §20 | 30 collections read or written by non-test code | 31, with `daily_briefs`; the 24 composite indexes are unchanged | #66 |
 | §21 | the served inventory as of `8ea6302` | 68 method/path pairs with the Shopify flag off — 57 commerce, 4 signal worker, 7 agent runtime — of which four are new; 70 in real-store mode (`POST /v1/shopify/webhooks`, `POST /internal/shopify/sync-catalog`) | #66, #75 |
 | §22.3 | the decision inbox lists incidents | three decision kinds — `incident`, `goal_activation`, `daily_review` — the two strategic ones with no incident and no `IncidentStatus` | #66, #71 |

@@ -3,7 +3,64 @@ import assert from "node:assert/strict";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, test, vi } from "vitest";
 
+import type { BusinessStory } from "@/lib/types";
 import MarketingLedgerPanel from "./MarketingLedgerPanel";
+
+const promotionDecisions: BusinessStory[] = [
+  {
+    story_id: "inc_campaign_1",
+    decision_id: "inc_campaign_1",
+    kind: "incident",
+    day_index: null,
+    headline: "Skin Ritual VIP Preview is losing money",
+    status: "Measuring results",
+    category: "Marketing",
+    opened_at: "2026-09-02T09:21:52Z",
+    goal_relevance: {
+      relationship: "direct",
+      objective_or_constraint: "hard_constraints.maximum_marketing_spend",
+      explanation: "Unprofitable campaign spend threatens the goal's marketing budget.",
+      estimated_goal_impact: 130.5,
+      impact_calculation: {},
+      action_authorized: true,
+    },
+    what_happened: "The campaign became unprofitable.",
+    business_impact: "Continued spend would reduce goal performance.",
+    decision: {
+      selected_action: "Pause the campaign and discount Vitamin C Serum.",
+      affected_entity: "Skin Ritual VIP Preview",
+      before_value: null,
+      after_value: null,
+      duration: null,
+      expected_effect: null,
+      why_selected: null,
+      goal_constraints_protected: [],
+      alternatives_considered: [],
+      fallback: null,
+    },
+    actions: [
+      {
+        tool: "update_product_discount",
+        status: "SUCCESS",
+        what_changed: "Vitamin C Serum's discount changed from 0% to 10%.",
+        started_at: "2026-09-02T08:31:57-04:00",
+        storefront_url: "/product/prod_skin_serum",
+        merchant_follow_up: null,
+      },
+      {
+        tool: "create_bundle",
+        status: "SUCCESS",
+        what_changed: "A new product bundle was created.",
+        started_at: "2026-09-02T05:21:52-04:00",
+        storefront_url: "/",
+        merchant_follow_up: null,
+      },
+    ],
+    outcome: null,
+    next_check: null,
+    supporting_metrics: [],
+  },
+];
 
 const apiState = vi.hoisted(() => ({
   ledger: {
@@ -22,6 +79,13 @@ const apiState = vi.hoisted(() => ({
         spend_at_activation: 18,
         spend_now: 60,
         spend_since_activation: 42,
+        channel: "meta_ads",
+        simulated: true,
+        target_id: "prod_skin_serum",
+        target_name: "Vitamin C Serum",
+        segment_id: "seg_vip",
+        segment_name: "VIP repeat buyers",
+        offer_pct: 0.1,
         decision: {
           kind: "kept_at_activation",
           action_id: null,
@@ -64,10 +128,22 @@ afterEach(() => {
 });
 
 describe("Marketing ledger", () => {
+  test("shows where paid media went separately from store discounts and bundles", () => {
+    render(<MarketingLedgerPanel goalId="goal_1" decisions={promotionDecisions} />);
+
+    assert.ok(screen.getByRole("heading", { name: "Paid advertising" }));
+    assert.ok(screen.getByText("Meta Ads · 10% off Vitamin C Serum · VIP repeat buyers"));
+    assert.ok(screen.getByText("Simulated"));
+    assert.ok(screen.getByRole("heading", { name: "Store promotions" }));
+    assert.ok(screen.getByText("Vitamin C Serum's discount changed from 0% to 10%."));
+    assert.ok(screen.getByText("A new product bundle was created."));
+    assert.ok(screen.getByText(/do not use the marketing budget/i));
+  });
+
   test("names the campaign that spent the goal's budget and the decision behind it", () => {
     render(<MarketingLedgerPanel goalId="goal_1" />);
 
-    assert.ok(screen.getByRole("heading", { name: "Where the budget went" }));
+    assert.ok(screen.getByRole("heading", { name: "Marketing and promotions" }));
     assert.ok(screen.getByText("Skin Ritual VIP Preview"));
     assert.ok(screen.getByText("Running when the goal started"));
     assert.ok(screen.getByText("Kept running by Margvia at activation"));
