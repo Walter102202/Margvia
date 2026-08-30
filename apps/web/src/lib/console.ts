@@ -12,6 +12,7 @@ import type {
   ContextProjection,
   DailySalesQuery,
   DecisionKind,
+  DecisionNotification,
   GoalContract,
   GoalContractDraft,
   GoalSummary,
@@ -538,6 +539,15 @@ export function priorityLabel(priority: number | null | undefined): string {
 // Business trace stages (PRD 22.3, exact sequence)
 // --------------------------------------------------------------------------
 
+/**
+ * Merchant wording for outbound notice kinds (`incidents.notifications[].kind`).
+ * Decision kinds keep their token: the trace row already says what the decision
+ * was. A stock notice is not a decision, so its token alone would not read.
+ */
+export const NOTIFICATION_KIND_LABELS: Partial<Record<DecisionNotification["kind"], string>> = {
+  STOCK_EXHAUSTED: "Owner told: product sold out",
+};
+
 export const TRACE_STAGE_META: Record<TraceStage, { label: string; blurb: string }> = {
   raw_event: { label: "Raw event detected", blurb: "Operational event entered the pipeline" },
   state_updated: { label: "Business state updated", blurb: "Deterministic aggregates recomputed" },
@@ -685,7 +695,11 @@ export function traceEntrySummary(entry: TraceEntry): string {
       return `${prefix}${metric} · window ${formatWindow(str(d, "window_type"), num(d, "window_value"))}`;
     }
     case "notification_sent": {
-      const kind = str(d, "kind") ?? "notification";
+      const rawKind = str(d, "kind");
+      const kind =
+        (rawKind && NOTIFICATION_KIND_LABELS[rawKind as DecisionNotification["kind"]]) ??
+        rawKind ??
+        "notification";
       const channel = str(d, "channel") ?? "—";
       const status = str(d, "status") ?? "—";
       const error = str(d, "error");

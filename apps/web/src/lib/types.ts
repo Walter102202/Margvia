@@ -673,11 +673,24 @@ export interface DecisionNarrative {
   fallback: string | null;
 }
 
+/** A decision the owner must close outside Margvia (e.g. place the restock order). */
+export interface MerchantFollowUp {
+  kind: "restock_confirmation";
+  sku: string;
+  product_name: string;
+  units: number;
+  lead_time_days: number | null;
+  /** Business-time ISO stamp of the confirmed inbound lot, when persisted. */
+  eta: string | null;
+}
+
 export interface BusinessActionNarrative {
   status: string | null;
   what_changed: string;
   started_at: string | null;
   storefront_url: string | null;
+  /** Present only when the executed action needs the owner's final call. */
+  merchant_follow_up?: MerchantFollowUp | null;
 }
 
 export interface SupportingMetric {
@@ -790,7 +803,7 @@ export interface DecisionNotification {
   channel: string | null;
   status: string;
   external_ref: string | null;
-  kind: "ACTION_EXECUTED" | "ROLLED_BACK" | "POLICY_BLOCKED";
+  kind: "ACTION_EXECUTED" | "ROLLED_BACK" | "POLICY_BLOCKED" | "STOCK_EXHAUSTED";
   at: string;
   error?: string;
 }

@@ -13,7 +13,9 @@ transaction that:
      ``daily_review_gate`` detector-run document; a ``daily_review`` trigger
      message only when the gate passes,
    - anything else               -> the seven detectors; every ``DetectorRun``
-     is persisted and every emitted signal opens/updates its incident,
+     is persisted and every emitted signal opens/updates its incident; a
+     storefront ``order.created`` that took the SKU to 0 available also
+     prepares a ``stock_exhausted`` trigger message (owner notice, no run),
 4. stamps the idempotency marker.
 
 ``business-signals`` messages are published only after the transaction commits
@@ -81,6 +83,9 @@ MARKER_FIELD = "signal_worker"
 GOAL_ACTIVATED = "goal.activated"
 DAILY_REVIEW_DUE = "goal.daily_review_due"
 GOALS = "goals"
+ORDER_CREATED = "order.created"
+#: Trigger type of the owner notice published when a purchase exhausts a SKU.
+STOCK_EXHAUSTED = "stock_exhausted"
 
 
 @dataclass
@@ -108,6 +113,26 @@ def _goal_id_from_event(event: RawEvent) -> str | None:
     if isinstance(goal_id, str) and goal_id:
         return goal_id
     return next((entity for entity in event.entity_ids if entity.startswith("goal_")), None)
+
+
+def _exhausted_sku(event: RawEvent) -> str | None:
+    """SKU a storefront purchase just took to 0 available, else ``None``.
+
+    Only storefront purchases carry ``inventory_available_after`` and the
+    typed ``items`` (``storefront_purchase_service``); scenario orders do not,
+    and stay silent — an accepted subset. The exhausting purchase is the only
+    one that reads 0: the next attempt fails ``INSUFFICIENT_STOCK`` upstream.
+    """
+    if event.event_type != ORDER_CREATED:
+        return None
+    payload = event.payload
+    if payload.get("inventory_available_after") != 0:
+        return None
+    items = payload.get("items")
+    if not isinstance(items, list) or not items or not isinstance(items[0], dict):
+        return None
+    sku = items[0].get("sku")
+    return sku if isinstance(sku, str) and sku else None
 
 
 async def handle(
@@ -316,6 +341,24 @@ async def handle(
                         goal_version=signal.goal_version,
                     )
                     publishes.append((payload, attributes, "signal"))
+            if _exhausted_sku(event) is not None:
+                # Business fact, not a detector signal: a storefront purchase
+                # took the SKU to 0 available. The agent runtime turns it into
+                # the STOCK_EXHAUSTED owner notice (no ADK run, no model call).
+                # Inside the marker guard, so a replayed event never re-tells it.
+                payload, attributes = business_signal_message(
+                    trigger_type=STOCK_EXHAUSTED,
+                    store_id=store_id,
+                    goal_id=goal.goal_id if goal is not None else None,
+                    signal_id=None,
+                    incident_id=None,
+                    correlation_id=event.correlation_id,
+                    root_trigger_id=event.event_id,
+                    occurred_at=now,
+                    event_type=event.event_type,
+                    goal_version=goal.version if goal is not None else None,
+                )
+                publishes.append((payload, attributes, STOCK_EXHAUSTED))
 
         # --- Idempotency marker (same transaction as every state change) ----------------
         marker = {"processed_at": now.isoformat(), "state_version": state_version}

@@ -6,6 +6,7 @@ import type { BusinessStory } from "@/lib/types";
 
 import DecisionStatus from "./DecisionStatus";
 import GoalContext from "./GoalContext";
+import RestockFollowUp from "./RestockFollowUp";
 import TechnicalDetails from "./TechnicalDetails";
 
 function StorySection({ title, children }: { title: string; children: ReactNode }) {
@@ -119,6 +120,9 @@ export default function BusinessStoryView({
                     >
                       View the change on the storefront
                     </Link>
+                  )}
+                  {action.merchant_follow_up && (
+                    <RestockFollowUp followUp={action.merchant_follow_up} />
                   )}
                 </li>
               ))}

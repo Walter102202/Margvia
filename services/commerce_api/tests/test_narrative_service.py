@@ -1398,3 +1398,104 @@ async def test_product_status_story_names_the_product_and_the_direction(
     assert story["decision"]["selected_action"] == selected_action
     assert story["actions"][0]["what_changed"] == what_changed
     assert "SKU-1" not in selected_action + what_changed
+
+
+async def test_restock_success_projects_the_merchant_follow_up(platform):
+    """``request_restock`` is the one tool the owner must finish by hand (the
+    real supplier order), so the story carries a structured hand-off the
+    Console can render as a card — every value a persisted field, no
+    economics recomputed."""
+    goal = await _seed_inventory_story(platform)
+    await platform.store.patch(
+        "actions",
+        "act_story",
+        {
+            "tool": "request_restock",
+            "parameters": {"sku": "SKU-1", "units": 10, "lead_time_days": 3},
+            "before_state": {"sku": "SKU-1", "on_hand": 2, "inbound": []},
+            "after_state": {
+                "sku": "SKU-1",
+                "on_hand": 2,
+                "inbound": [{"eta": "2026-09-02", "quantity": 10}],
+            },
+        },
+    )
+
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+
+    assert story is not None
+    assert story["actions"][0]["merchant_follow_up"] == {
+        "kind": "restock_confirmation",
+        "sku": "SKU-1",
+        "product_name": "Herbal Shampoo",
+        "units": 10,
+        "lead_time_days": 3,
+        "eta": "2026-09-02",
+    }
+
+
+async def test_restock_follow_up_picks_this_actions_lot_among_several(platform):
+    """Another actor's lot may sit in the same ``inbound`` list; the ETA comes
+    from the lot whose quantity matches this action, latest if tied, and is
+    absent when the lot was not persisted."""
+    goal = await _seed_inventory_story(platform)
+    await platform.store.patch(
+        "actions",
+        "act_story",
+        {
+            "tool": "request_restock",
+            "parameters": {"sku": "SKU-1", "units": 10},
+            "before_state": {"sku": "SKU-1"},
+            "after_state": {
+                "sku": "SKU-1",
+                "inbound": [
+                    {"eta": "2026-09-01", "quantity": 10},
+                    {"eta": "2026-09-04", "quantity": 25},
+                    {"eta": "2026-09-03", "quantity": 10},
+                ],
+            },
+        },
+    )
+
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+
+    assert story is not None
+    follow_up = story["actions"][0]["merchant_follow_up"]
+    assert follow_up["eta"] == "2026-09-03"
+    assert follow_up["lead_time_days"] is None
+
+    await platform.store.patch("actions", "act_story", {"after_state": {"sku": "SKU-1"}})
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+    assert story is not None
+    assert story["actions"][0]["merchant_follow_up"]["eta"] is None
+
+
+async def test_other_tools_carry_no_merchant_follow_up(platform):
+    """The key is always present so the shape is stable; only a successful
+    restock fills it."""
+    goal = await _seed_inventory_story(platform)  # act_story is update_product_price
+
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+
+    assert story is not None
+    assert "merchant_follow_up" in story["actions"][0]
+    assert story["actions"][0]["merchant_follow_up"] is None
+
+
+async def test_failed_restock_carries_no_merchant_follow_up(platform):
+    goal = await _seed_inventory_story(platform)
+    await platform.store.patch(
+        "actions",
+        "act_story",
+        {
+            "tool": "request_restock",
+            "status": "FAILED",
+            "parameters": {"sku": "SKU-1", "units": 10, "lead_time_days": 3},
+            "after_state": {"sku": "SKU-1", "inbound": [{"eta": "2026-09-02", "quantity": 10}]},
+        },
+    )
+
+    story = await _service().project_business_story(platform, INCIDENT_ID, goal)
+
+    assert story is not None
+    assert story["actions"][0]["merchant_follow_up"] is None

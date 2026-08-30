@@ -50,6 +50,7 @@ from .interventions import (
     InstructionStaleError,
 )
 from .llm.factory import get_model
+from .notices import announce_stock_exhausted
 from .runner import BoundedRunEngine, TriggerPayload
 from .verifier import VerificationEngine
 
@@ -58,6 +59,11 @@ logger = logging.getLogger(__name__)
 SERVICE_NAME = "agent_runtime"
 
 SIGNALS = "signals"
+
+#: ``business-signals`` trigger type the signal worker publishes when a
+#: storefront purchase takes a SKU to 0 available. Handled here as an owner
+#: notice (``notices.announce_stock_exhausted``), never as a bounded run.
+STOCK_EXHAUSTED_TRIGGER = "stock_exhausted"
 
 #: One document per DELIVERY IDENTITY claimed by this handler (PRD 26
 #: Reliability: "Cloud Tasks and Pub/Sub retries cannot duplicate business
@@ -312,6 +318,23 @@ def create_app(
             )
             if winner is not None:
                 return _suppressed_response(winner)
+
+        if trigger.trigger_type == STOCK_EXHAUSTED_TRIGGER:
+            # Owner notice, not a decision: no ADK run, no model call. The
+            # claim above still dedupes a redelivery of the same purchase.
+            entry = await announce_stock_exhausted(
+                platform, engine.channel, trigger, settings.console_url
+            )
+            status = "NOTICE_SENT" if entry is not None else "NOTICE_SKIPPED"
+            if claim_key:
+                await _close_delivery(
+                    claim_key,
+                    {"workflow_run_id": "", "run_status": status, "selected_plan_id": None},
+                )
+            return JSONResponse(
+                status_code=200,
+                content={"workflow_run_id": "", "status": status, "selected_plan_id": None},
+            )
 
         # Continue the delivery's trace (PRD 19.6); deferred work starts new traces.
         token = otel_context.attach(attrs_extract(dict(attributes)))

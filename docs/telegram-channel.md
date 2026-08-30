@@ -21,7 +21,7 @@ accounted for — no retries, no second message, no change to the run outcome.
 
 Real when enabled:
 
-- Exactly three trigger points, all in code that already existed:
+- Exactly four trigger points, three of them in code that already existed:
   1. `ACTION_EXECUTED` — after a successful ActionExecutor run, once the incident is
      `MONITORING` and its verification is booked (`runner._announce_action`).
   2. `ROLLED_BACK` — after the verifier's rollback (`HARMFUL` / `POLICY_BREACH`), once the
@@ -29,6 +29,14 @@ Real when enabled:
   3. `POLICY_BLOCKED` — through the existing `create_intervention_request(..., channel=)`,
      deep-linking to the incident's intervention thread. The thread already accepts
      directives, so the reply path is "open the link and answer in the Console".
+  4. `STOCK_EXHAUSTED` — a business fact, not a decision: when a storefront purchase takes a
+     SKU's available stock to 0 (`order.created` with `inventory_available_after == 0`), the
+     signal worker publishes a `stock_exhausted` trigger and the runtime's push handler sends
+     one "`<product> is sold out`" notice — no ADK run, no model call — naming the open
+     inventory incident for that SKU (`opened_at`, status) and, when the ledger holds a
+     `SUCCESS` `request_restock` row for it, the requested units and the lot's ETA
+     (`notices.announce_stock_exhausted`). One notice per incident: the persisted
+     `notifications[]` entry is the dedupe, so redeliveries and replays send nothing.
 - Message text is a deterministic projection over persisted artifacts (PRD 24.10): the
   executed plan's typed steps, the verification's metric / expected direction / due time,
   the verdict and the reverted actions' ledger rows, the policy reason codes and evaluated
@@ -47,6 +55,10 @@ Explicitly not implemented:
 - Retries, queues, or delivery guarantees beyond "one attempt, outcome persisted".
 - A notice for `RECOVERABLE_FAILURE` (schema-failed run) or for `NO_ACTION` decisions;
   daily-review runs without an incident send nothing.
+- A `STOCK_EXHAUSTED` notice when no open inventory incident names the SKU (the worker
+  still publishes the trigger; the runtime logs `stock_exhausted.no_incident` and sends
+  nothing — there is no store-level notification store to persist it on), and for scenario
+  orders, which carry no `inventory_available_after` field.
 - Per-merchant routing or multiple chats; one chat id per deployment.
 - The commerce API's five-part story is not sent (services are separate deployables,
   PRD 19.7); the runtime sends its own smaller projection.

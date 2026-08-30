@@ -548,6 +548,43 @@ def _storefront_url(action: dict, catalog: EntityCatalog) -> str | None:
     return "/"
 
 
+def _merchant_follow_up(
+    action: dict, fallback_product_name: str, catalog: EntityCatalog
+) -> dict | None:
+    """The hand-off a successful action leaves for the owner, or ``None``.
+
+    ``request_restock`` is the one tool whose effect the merchant must finish
+    outside Margvia — placing the real order with the supplier — so its story
+    carries a structured card the Console renders as "needs your confirmation".
+    Every value is a persisted field: the requested lot from ``parameters`` and
+    the ETA from the ``inbound`` lot the tool recorded on ``after_state`` (an
+    ETA is already a business-time date, so it is passed through unshifted).
+    The key is emitted for every action so the shape is stable.
+    """
+    if action.get("status") != "SUCCESS" or action.get("tool") != "request_restock":
+        return None
+    parameters = _mapping(action.get("parameters"))
+    units = _number(parameters.get("units"))
+    lead_time = _number(parameters.get("lead_time_days"))
+    sku = str(parameters.get("sku") or "")
+    product = _action_product(action, catalog)
+    inbound = _mapping(action.get("after_state")).get("inbound")
+    lots = [_mapping(lot) for lot in inbound] if isinstance(inbound, list) else []
+    etas = sorted(
+        str(lot["eta"])
+        for lot in lots
+        if lot.get("eta") is not None and _number(lot.get("quantity")) == units
+    )
+    return {
+        "kind": "restock_confirmation",
+        "sku": sku,
+        "product_name": str(product.get("name") or sku or fallback_product_name),
+        "units": int(units) if units is not None else None,
+        "lead_time_days": int(lead_time) if lead_time is not None else None,
+        "eta": etas[-1] if etas else None,
+    }
+
+
 def _action_narratives(
     trace: dict, product_name: str, catalog: EntityCatalog
 ) -> list[dict[str, Any]]:
@@ -568,6 +605,7 @@ def _action_narratives(
                 "what_changed": change,
                 "started_at": _business_moment(action, "started_at"),
                 "storefront_url": _storefront_url(action, catalog),
+                "merchant_follow_up": _merchant_follow_up(action, product_name, catalog),
             }
         )
     return narratives

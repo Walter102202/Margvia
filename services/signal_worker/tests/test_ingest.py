@@ -406,3 +406,72 @@ async def test_detector_config_loaded_from_store_doc(platform):
     )
     loaded = await load_detector_config(platform.store, STORE_ID)
     assert loaded.materiality.min_impact_usd == pytest.approx(7.5)
+
+
+# --- stock_exhausted owner notice (storefront purchase takes available stock to 0) -------------
+
+
+def _purchase_event(available_after: int):
+    return make_event(
+        "order.created",
+        entity_ids=("ord_storefront_1", "sku_a"),
+        payload={
+            "order_id": "ord_storefront_1",
+            "session_id": None,
+            "campaign_id": None,
+            "net_revenue": 50.0,
+            "inventory_available_after": available_after,
+            "items": [
+                {
+                    "sku": "sku_a",
+                    "quantity": 1,
+                    "unit_price": 50.0,
+                    "unit_cost": 30.0,
+                    "item_discount": 0.0,
+                }
+            ],
+        },
+    )
+
+
+def _stock_exhausted_publishes(platform) -> list[tuple[dict, dict]]:
+    return [
+        (payload, attributes)
+        for _topic, payload, attributes in platform.bus.published
+        if payload.get("trigger_type") == "stock_exhausted"
+    ]
+
+
+async def test_exhausting_purchase_publishes_a_stock_exhausted_trigger(platform):
+    await seed_low_margin(platform)
+    event = _purchase_event(0)
+    result = await handle(platform, event)
+    assert result.status == "PROCESSED"
+    assert "stock_exhausted" in result.published_trigger_types
+
+    published = _stock_exhausted_publishes(platform)
+    assert len(published) == 1
+    payload, attributes = published[0]
+    assert payload["root_trigger_id"] == event.event_id
+    assert payload["correlation_id"] == event.correlation_id
+    assert payload["signal_id"] is None
+    assert payload["incident_id"] is None
+    assert payload["goal_id"] == "goal_001"
+    assert payload["store_id"] == STORE_ID
+    assert attributes["trigger_type"] == "stock_exhausted"
+    assert attributes["event_type"] == "order.created"
+
+    # A replay of the same event never publishes a second owner notice.
+    replay = await handle(platform, event)
+    assert replay.status == "DUPLICATE"
+    assert len(_stock_exhausted_publishes(platform)) == 1
+
+
+async def test_purchase_leaving_stock_does_not_publish_stock_exhausted(platform):
+    await handle(platform, _purchase_event(3))
+    assert _stock_exhausted_publishes(platform) == []
+
+
+async def test_scenario_order_without_inventory_field_does_not_publish_stock_exhausted(platform):
+    await handle(platform, make_event("order.created", payload={"order_id": "ord_scn_1"}))
+    assert _stock_exhausted_publishes(platform) == []

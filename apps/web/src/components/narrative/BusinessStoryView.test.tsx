@@ -61,3 +61,27 @@ test("tells the complete business story before technical evidence", async () => 
     assert.ok(screen.getByRole("heading", { name: section }));
   }
 });
+
+test("asks for the owner's confirmation only when an action carries a follow-up", () => {
+  render(<BusinessStoryView story={inventoryStory} />);
+  assert.equal(screen.queryByText("Your call"), null);
+  cleanup();
+
+  const withFollowUp = structuredClone(inventoryStory);
+  withFollowUp.actions[0] = {
+    ...withFollowUp.actions[0],
+    merchant_follow_up: {
+      kind: "restock_confirmation",
+      sku: "SKU-HAIR-OIL",
+      product_name: "Silk Finish Hair Oil",
+      units: 120,
+      lead_time_days: null,
+      eta: null,
+    },
+  };
+  render(<BusinessStoryView story={withFollowUp} />);
+  assert.ok(screen.getByText("Your call"));
+  assert.ok(
+    screen.getByRole("heading", { name: "Restock requested — 120 units of Silk Finish Hair Oil" }),
+  );
+});

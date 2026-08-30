@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, expect, it, test } from "vitest";
 
 import {
+  NOTIFICATION_KIND_LABELS,
   TRACE_STAGE_META,
   attributionToneClass,
   formatBusinessStamp,
@@ -37,6 +38,23 @@ describe("business trace stage registry", () => {
       }),
       "ROLLED_BACK · telegram · FAILED (HTTP 502)",
     );
+  });
+
+  test("reads the sold-out notice in the owner's words, from the persisted kind alone", () => {
+    const entry: TraceEntry = {
+      stage: "notification_sent",
+      occurred_at: "2026-08-19T10:09:00+00:00",
+      artifact_type: "notification",
+      artifact_id: null,
+      data: { channel: "console", status: "AVAILABLE_IN_THREAD", kind: "STOCK_EXHAUSTED" },
+      trace_id: null,
+      span_id: null,
+    };
+    assert.equal(
+      traceEntrySummary(entry),
+      "Owner told: product sold out · console · AVAILABLE_IN_THREAD",
+    );
+    assert.equal(NOTIFICATION_KIND_LABELS.STOCK_EXHAUSTED, "Owner told: product sold out");
   });
 });
 
