@@ -1,6 +1,7 @@
 """Dashboard math per PRD 22.2: snapshot pointer + goal + incidents + cost aggregates."""
 
 import pytest
+from margvia_commerce.domain.dashboard_service import _stockout_risk
 
 from .conftest import STORE_ID, make_contract
 
@@ -261,9 +262,36 @@ async def test_dashboard_stockout_and_incidents(client, dashboard_fixture):
     assert "SKU-1" in at_risk_skus  # available 5 <= safety 10 and ~1.25 days of supply
     assert "SKU-2" not in at_risk_skus
     assert risk["at_risk_count"] == 1
+    assert risk["tracked_count"] == 2  # every SKU the store tracks, at risk or not
 
     assert body["active_incident_count"] == 1
     assert body["active_incidents"][0]["incident_id"] == "inc_open"
+
+
+def test_stockout_risk_counts_every_tracked_sku_as_the_denominator():
+    """"1 of N products at risk" needs N: tracked_count is the whole stock map, not the risky subset."""
+    snapshot = {
+        "stock": {
+            "SKU-A": {"available": 2, "safety_stock": 10},
+            "SKU-B": {"available": 80, "safety_stock": 5},
+            "SKU-C": {"available": 60, "safety_stock": 5},
+        },
+        "sku_velocity": {
+            "SKU-A": {"adjusted_daily_forecast": 3.0},
+            "SKU-B": {"adjusted_daily_forecast": 1.0},
+            "SKU-C": {"adjusted_daily_forecast": 0.5},
+        },
+    }
+
+    risk = _stockout_risk(snapshot)
+
+    assert risk["tracked_count"] == 3
+    assert risk["at_risk_count"] == 1
+    assert [row["sku"] for row in risk["skus"]] == ["SKU-A"]
+
+
+def test_stockout_risk_of_an_empty_snapshot_tracks_nothing():
+    assert _stockout_risk({}) == {"at_risk_count": 0, "tracked_count": 0, "skus": []}
 
 
 async def test_dashboard_projects_every_outbound_delivery_across_channels_and_outcomes(

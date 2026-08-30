@@ -133,6 +133,8 @@ vi.mock("@/lib/api", () => ({
   }),
   useScenarioRun: () => ({ data: null, error: undefined }),
   useGoalSummary: () => ({ data: goalSummary, error: undefined }),
+  useStorefront: () => ({ data: { products: [] }, error: undefined }),
+  useTodayPulse: () => ({ data: undefined, error: undefined }),
 }));
 
 vi.mock("@/lib/lab", () => ({

@@ -247,7 +247,11 @@ async def aggregate_goal_costs(store: DocumentStore, goal_id: str) -> dict[str, 
 
 
 def _stockout_risk(snapshot: dict) -> dict[str, Any]:
-    """Deterministic at-risk SKU summary from the snapshot's stock and velocity."""
+    """Deterministic at-risk SKU summary from the snapshot's stock and velocity.
+
+    ``tracked_count`` is the denominator the Console reads ("1 of 12 products at
+    risk"): every SKU in the snapshot's ``stock`` map, at risk or not.
+    """
     at_risk: list[dict[str, Any]] = []
     stock: dict[str, dict] = snapshot.get("stock") or {}
     velocity: dict[str, dict] = snapshot.get("sku_velocity") or {}
@@ -269,7 +273,7 @@ def _stockout_risk(snapshot: dict) -> dict[str, Any]:
                     "days_of_supply": round(dos, 2),
                 }
             )
-    return {"at_risk_count": len(at_risk), "skus": at_risk}
+    return {"at_risk_count": len(at_risk), "tracked_count": len(stock), "skus": at_risk}
 
 
 def _parse_utc(value: Any) -> datetime | None:
@@ -568,6 +572,121 @@ async def build_daily_sales(
         "end_date": end_date.isoformat(),
         "categories": categories,
         "days": rows,
+    }
+
+
+#: How many of today's best-selling SKUs the pulse names.
+TOP_SELLERS_LIMIT = 3
+
+
+def _pulse_bucket() -> dict[str, Any]:
+    return {"orders": 0, "units": 0, "revenue_cents": 0, "units_by_sku": {}}
+
+
+def _pulse_add(bucket: dict[str, Any], order: dict) -> None:
+    bucket["orders"] += 1
+    for item in order.get("items") or []:
+        quantity = int(item.get("quantity", 0))
+        revenue = _money(item.get("unit_price")) * quantity
+        revenue -= _money(item.get("item_discount"))
+        bucket["units"] += quantity
+        bucket["revenue_cents"] += _to_cents(revenue)
+        sku = str(item.get("sku"))
+        bucket["units_by_sku"][sku] = bucket["units_by_sku"].get(sku, 0) + quantity
+
+
+async def build_today_pulse(platform: Platform) -> dict[str, Any]:
+    """Today's trading so far, next to the same weekday one week earlier.
+
+    "Today" is the business day containing the dashboard's ``as_of`` — cut where
+    the run cuts it (``business_day_opening``), so an order at 01:30 belongs to
+    the day that opened at 08:00 — and the window runs from that opening up to
+    ``as_of`` inclusive. The comparison is the same window shifted back seven
+    days: the same elapsed time of day, never a full day against a half day. It
+    is ``None`` only when history does not reach back that far — no order in
+    the shifted window and none before it either; a store that simply sold
+    nothing last week at this hour reports zeros. Money follows the per-line
+    rule ``build_daily_sales`` applies.
+    """
+    store = platform.store
+    store_id = platform.settings.store_id
+    run = await latest_scenario_run(store, store_id)
+    snapshot = await store.get(SNAPSHOTS, f"current_{store_id}") or {}
+    as_of = business_as_of(snapshot, platform.clock.now())
+    business_date = date.fromisoformat(business_day_date(run, as_of))
+    window_start = business_day_opening(run, business_date)
+    last_week_start = window_start - timedelta(days=7)
+    last_week_end = as_of - timedelta(days=7)
+
+    # One range read over both windows (the same store_id + occurred_at
+    # composite index ``build_daily_sales`` uses), bucketed in memory.
+    orders = await store.query(
+        ORDERS,
+        [
+            ("store_id", "==", store_id),
+            ("occurred_at", ">=", last_week_start.isoformat()),
+            ("occurred_at", "<=", as_of.isoformat()),
+        ],
+        order_by="occurred_at",
+        descending=True,
+    )
+    today = _pulse_bucket()
+    last_week = _pulse_bucket()
+    for order in orders:
+        if order.get("store_id") != store_id or order.get("status") == "cancelled":
+            continue
+        occurred_at = _parse_utc(order.get("occurred_at"))
+        if occurred_at is None:
+            continue
+        if window_start <= occurred_at <= as_of:
+            _pulse_add(today, order)
+        elif last_week_start <= occurred_at <= last_week_end:
+            _pulse_add(last_week, order)
+
+    history_reaches_back = last_week["orders"] > 0
+    if not history_reaches_back:
+        earlier = await store.query(
+            ORDERS,
+            [
+                ("store_id", "==", store_id),
+                ("occurred_at", "<", last_week_start.isoformat()),
+            ],
+            order_by="occurred_at",
+            descending=True,
+            limit=1,
+        )
+        history_reaches_back = any(doc.get("store_id") == store_id for doc in earlier)
+
+    products = await store.query(PRODUCTS, [("store_id", "==", store_id)])
+    name_by_sku = {
+        str(product.get("sku")): str(product.get("name") or product.get("sku"))
+        for product in products
+        if product.get("sku")
+    }
+    ranked = sorted(today["units_by_sku"].items(), key=lambda pair: (-pair[1], pair[0]))
+    top_sellers = [
+        {"sku": sku, "name": name_by_sku.get(sku, sku), "units": units}
+        for sku, units in ranked[:TOP_SELLERS_LIMIT]
+    ]
+
+    return {
+        "business_date": business_date.isoformat(),
+        "window_start": window_start.isoformat(),
+        "as_of": as_of.isoformat(),
+        "orders": today["orders"],
+        "units": today["units"],
+        "revenue_cents": today["revenue_cents"],
+        "top_sellers": top_sellers,
+        "same_weekday_last_week": (
+            {
+                "business_date": (business_date - timedelta(days=7)).isoformat(),
+                "orders": last_week["orders"],
+                "units": last_week["units"],
+                "revenue_cents": last_week["revenue_cents"],
+            }
+            if history_reaches_back
+            else None
+        ),
     }
 
 

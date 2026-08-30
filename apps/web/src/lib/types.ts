@@ -587,7 +587,8 @@ export interface Dashboard {
   gross_margin_projected: number | null;
   marketing_spend: number;
   remaining_budget: number | null;
-  stockout_risk: { at_risk_count: number; skus: StockoutRiskSku[] };
+  /** `tracked_count` = every SKU the snapshot tracks: the "N of M" denominator. */
+  stockout_risk: { at_risk_count: number; tracked_count?: number; skus: StockoutRiskSku[] };
   autonomy: { mode: string; goal_status: GoalStatus } | null;
   next_daily_review: string | null;
   /**
@@ -764,6 +765,24 @@ export interface DailySalesDay {
   date: string;
   total_cents: number;
   by_category_cents: Record<string, number>;
+}
+
+/** `GET /v1/dashboard/today` — today's orders, cut at the business day the run defines. */
+export interface TodayPulse {
+  business_date: string;
+  window_start: string;
+  as_of: string;
+  orders: number;
+  units: number;
+  revenue_cents: number;
+  top_sellers: Array<{ sku: string; name: string; units: number }>;
+  /** Same weekday one week earlier over the same elapsed window; null without history. */
+  same_weekday_last_week: {
+    business_date: string;
+    orders: number;
+    units: number;
+    revenue_cents: number;
+  } | null;
 }
 
 export interface DailySales {

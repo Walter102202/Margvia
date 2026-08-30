@@ -56,6 +56,7 @@ import type {
   StorefrontPurchaseResult,
   ToolCallRequest,
   ToolCallResult,
+  TodayPulse,
 } from "./types";
 import { isCompileError } from "./types";
 // Type-only import (no runtime cycle): the persisted DetectorRun doc shape
@@ -186,6 +187,7 @@ export const api = {
 
   // -- Merchant: dashboard, incidents, actions (PRD 21) --------------------
   dashboard: () => get<Dashboard>("/v1/dashboard"),
+  todayPulse: () => get<TodayPulse>("/v1/dashboard/today"),
   operatingSummary: () => get<OperatingSummary>("/v1/operating-summary"),
   listDecisions: (options: { limit?: number } = {}) => {
     const params = new URLSearchParams();
@@ -456,6 +458,10 @@ export function useStorefront(): SWRResponse<StorefrontView, ApiError> {
 
 export function useDashboard(): SWRResponse<Dashboard, ApiError> {
   return useSWR<Dashboard, ApiError>("dashboard", () => api.dashboard(), live);
+}
+
+export function useTodayPulse(): SWRResponse<TodayPulse, ApiError> {
+  return useSWR<TodayPulse, ApiError>("dashboard/today", () => api.todayPulse(), live);
 }
 
 export function useOperatingSummary(): SWRResponse<OperatingSummary, ApiError> {

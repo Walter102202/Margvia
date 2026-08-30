@@ -138,6 +138,7 @@ GET  /v1/goals/current            GET  /v1/goals/{id}/costs
 GET  /v1/goals/{id}/summary       GET  /v1/goals/{id}/marketing-ledger
 GET  /v1/goals/{id}/briefs        GET  /v1/goals/{id}/briefs/{business_date}
 GET  /v1/dashboard                GET  /v1/dashboard/sales
+GET  /v1/dashboard/today          (today's orders/units/revenue/top sellers vs same weekday last week, same elapsed window)
 GET  /v1/incidents                GET  /v1/incidents/{id}
 GET  /v1/incidents/{id}/trace     GET  /v1/detector-runs
 POST /v1/incidents/{id}/messages  GET  /v1/incidents/{id}/thread

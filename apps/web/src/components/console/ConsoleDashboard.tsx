@@ -2,102 +2,56 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { ReactNode } from "react";
 
-import { useDashboard, useDecisions, useOperatingSummary } from "@/lib/api";
-import { MARKETING_LEDGER_LABELS, formatDateTime, formatPct, formatUsd, isStrategicDecision } from "@/lib/console";
+import {
+  useCurrentGoal,
+  useDailySales,
+  useDashboard,
+  useDecisions,
+  useDetectorRuns,
+  useGoalSummary,
+  useOperatingSummary,
+  useStorefront,
+  useTodayPulse,
+} from "@/lib/api";
+import { formatDateTime, isStrategicDecision } from "@/lib/console";
 import { dailyReviewOutcome } from "@/lib/daily-review";
 import { isStoryInFlight, storyNeedsReview } from "@/lib/narrative";
+import type { NeedsYouItem } from "./NeedsYouPanel";
 import BusinessClockStrip from "../BusinessClockStrip";
 import DecisionStatus from "../narrative/DecisionStatus";
+import { formatRestockEta } from "../narrative/RestockFollowUp";
 import { EmptyState, ErrorState, LiveBadge, LoadingState, Panel } from "./primitives";
+import GoalContractHero from "./GoalContractHero";
+import HowMargviaGotHere from "./HowMargviaGotHere";
 import MarketingLedgerPanel from "./MarketingLedgerPanel";
+import NeedsYouPanel from "./NeedsYouPanel";
+import StockPanel from "./StockPanel";
+import TodayPanel from "./TodayPanel";
+import WatchingPanel from "./WatchingPanel";
 import MorningBriefCard from "./MorningBriefCard";
 import OperatingSummary from "./OperatingSummary";
 import SalesByCategory from "./SalesByCategory";
-import TickerValue from "./TickerValue";
 import TelegramSentBubble from "./TelegramSentBubble";
-
-function GoalMetricBody({
-  label,
-  value,
-  format,
-  hint,
-  footer,
-}: {
-  label: string;
-  value: number | null;
-  format: (value: number) => string;
-  hint: string;
-  footer?: ReactNode;
-}) {
-  return (
-    <>
-      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-moss">{label}</p>
-      <p className="mt-1 font-display text-2xl font-medium text-ink">
-        <TickerValue value={value} format={format} />
-      </p>
-      <p className="mt-1 text-[11px] leading-relaxed text-moss">{hint}</p>
-      {footer}
-    </>
-  );
-}
-
-function GoalMetric(props: {
-  label: string;
-  value: number | null;
-  format: (value: number) => string;
-  hint: string;
-}) {
-  return (
-    <section className="rounded-md border border-line bg-paper px-4 py-4">
-      <GoalMetricBody {...props} />
-    </section>
-  );
-}
-
-/** The budget card is the entrance to the marketing ledger, so it is a button. */
-function GoalMetricButton({
-  expanded,
-  onClick,
-  controls,
-  action,
-  ...body
-}: {
-  label: string;
-  value: number | null;
-  format: (value: number) => string;
-  hint: string;
-  expanded: boolean;
-  onClick: () => void;
-  controls: string;
-  action: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-expanded={expanded}
-      aria-controls={controls}
-      className="rounded-md border border-line bg-paper px-4 py-4 text-left transition-colors hover:border-brass/50"
-    >
-      <GoalMetricBody
-        {...body}
-        footer={
-          <span className="mt-2 block font-mono text-[10px] uppercase tracking-[0.16em] text-brass">
-            {action} {expanded ? "↑" : "→"}
-          </span>
-        }
-      />
-    </button>
-  );
-}
 
 export default function ConsoleDashboard() {
   const dashboard = useDashboard();
   const operating = useOperatingSummary();
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const decisions = useDecisions();
+  // The contract's floor and cap live on the compiled goal, the counters on its
+  // summary and the product names on the storefront catalog: read models the
+  // Console already polls elsewhere, never a second computation.
+  const currentGoal = useCurrentGoal();
+  const goalSummary = useGoalSummary(dashboard.data?.goal?.goal_id);
+  const storefront = useStorefront();
+  // Today's pulse and the seven-day strip are the same reads the sales chart
+  // and the API already serve, cut at the run's business day.
+  const todayPulse = useTodayPulse();
+  // Every detector evaluation is persisted, suppressed ones included: the
+  // "Watching" panel shows what Margvia looked at and chose to leave alone.
+  const detectorRuns = useDetectorRuns();
+  const weekSales = useDailySales({ days: 7 });
 
   if (!dashboard.data || !operating.data) {
     const error = dashboard.error ?? operating.error;
@@ -125,6 +79,53 @@ export default function ConsoleDashboard() {
   const headlineByIncident = Object.fromEntries(
     situations.map((story) => [story.decision_id, story.headline]),
   );
+  const allDecisions = decisions.data?.decisions ?? [];
+  const productNames = Object.fromEntries(
+    (storefront.data?.products ?? []).map((product) => [product.sku, product.name]),
+  );
+  // A SKU is "restock requested" when a decision executed request_restock for it
+  // and left the owner the supplier order to place (merchant_follow_up).
+  const restockRequestedSkus = new Set(
+    allDecisions.flatMap((story) =>
+      story.actions.flatMap((action) =>
+        action.merchant_follow_up?.kind === "restock_confirmation"
+          ? [action.merchant_follow_up.sku]
+          : [],
+      ),
+    ),
+  );
+  const hardConstraints = currentGoal.data?.hard_constraints ?? null;
+  // "Needs you": every hand-off the owner must close — a supplier order Margvia
+  // requested, or a decision blocked/failed that waits on their review.
+  const needsYou: NeedsYouItem[] = [
+    ...allDecisions.flatMap((story) =>
+      story.actions.flatMap((action) => {
+        const followUp = action.merchant_follow_up;
+        if (followUp?.kind !== "restock_confirmation") return [];
+        const eta = formatRestockEta(followUp.eta);
+        const detail = [
+          followUp.lead_time_days !== null ? `${followUp.lead_time_days}-day lead time` : null,
+          eta ? `expected ${eta}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return [
+          {
+            decisionId: story.decision_id,
+            title: `Place the supplier order: ${followUp.units} units of ${followUp.product_name}`,
+            detail: detail || "Margvia is already counting these units in its forecast.",
+            when: action.started_at ?? story.opened_at,
+          },
+        ];
+      }),
+    ),
+    ...reviewStories.map((story) => ({
+      decisionId: story.decision_id,
+      title: story.headline,
+      detail: story.business_impact || story.status,
+      when: story.opened_at,
+    })),
+  ].sort((a, b) => new Date(b.when).getTime() - new Date(a.when).getTime());
   const clock = data.business_clock;
   const goalEndAt = data.goal?.horizon?.end_at;
   // The gate's evaluated_at IS the review's business-time instant: the signal
@@ -163,22 +164,58 @@ export default function ConsoleDashboard() {
         </div>
       )}
 
-      {data.morning_brief ? (
+      {data.morning_brief && (
         <MorningBriefCard brief={data.morning_brief} goalSource={data.goal?.source_text} />
+      )}
+
+      {data.goal && hardConstraints ? (
+        <GoalContractHero
+          goalText={data.goal.source_text}
+          dayIndex={clock?.day ?? null}
+          totalDays={clock?.total_days ?? null}
+          health={
+            goalWeekComplete
+              ? "week_complete"
+              : summary.goal_health === "at_risk"
+                ? "at_risk"
+                : "on_track"
+          }
+          revenue={{
+            realized: data.revenue_realized,
+            forecast: data.current_forecast,
+            baseline: data.baseline_forecast,
+          }}
+          margin={{
+            current: data.gross_margin_current,
+            projected: data.gross_margin_projected,
+            floor: hardConstraints.minimum_gross_margin_pct,
+          }}
+          marketing={{
+            spent: data.marketing_spend,
+            cap: hardConstraints.maximum_marketing_spend,
+            remaining: data.remaining_budget,
+            ledgerOpen,
+            onToggleLedger: () => setLedgerOpen((open) => !open),
+          }}
+          stockouts={{
+            atRisk: data.stockout_risk.skus,
+            trackedCount: data.stockout_risk.tracked_count ?? 0,
+            productNames,
+            restockRequestedSkus,
+          }}
+        />
       ) : (
-        <>
-          <OperatingSummary summary={summary} goalSource={data.goal?.source_text} />
-          {data.todays_brief_id && (
-            <p className="-mt-3 text-[11px] text-moss">
-              <Link
-                href="/console/goal"
-                className="text-brass underline underline-offset-4 hover:text-ink"
-              >
-                Read today&rsquo;s morning brief
-              </Link>
-            </p>
-          )}
-        </>
+        <OperatingSummary summary={summary} goalSource={data.goal?.source_text} />
+      )}
+      {!data.morning_brief && data.todays_brief_id && (
+        <p className="-mt-3 text-[11px] text-moss">
+          <Link
+            href="/console/goal"
+            className="text-brass underline underline-offset-4 hover:text-ink"
+          >
+            Read today&rsquo;s morning brief
+          </Link>
+        </p>
       )}
 
       {data.lab?.status === "running" && !data.goal && (
@@ -195,40 +232,43 @@ export default function ConsoleDashboard() {
         </div>
       )}
 
-      <div className="grid gap-3 md:grid-cols-3">
-        <GoalMetric
-          label="Revenue vs no-action baseline"
-          value={data.revenue_lift}
-          format={(value) => `${value >= 0 ? "+" : ""}${formatUsd(value)}`}
-          hint={`${formatUsd(data.current_forecast)} projected versus ${formatUsd(data.baseline_forecast)} without changes`}
-        />
-        <GoalMetric
-          label="Projected gross margin"
-          value={data.gross_margin_projected}
-          format={formatPct}
-          hint={
-            data.gross_margin_current === null
-              ? "Current margin is not available"
-              : `${formatPct(data.gross_margin_current)} currently`
-          }
-        />
-        <GoalMetricButton
-          label="Remaining marketing budget"
-          value={data.remaining_budget}
-          format={formatUsd}
-          hint={`${formatUsd(data.marketing_spend)} used so far`}
-          action={MARKETING_LEDGER_LABELS.toggle}
-          expanded={ledgerOpen}
-          onClick={() => setLedgerOpen((open) => !open)}
-          controls="marketing-ledger"
-        />
-      </div>
-
       <div id="marketing-ledger" hidden={!ledgerOpen}>
         {ledgerOpen && <MarketingLedgerPanel goalId={data.goal?.goal_id} />}
       </div>
 
+      {data.goal && (
+        <div className="grid items-stretch gap-4 md:grid-cols-3">
+          <TodayPanel
+            pulse={todayPulse.data ?? null}
+            days={
+              weekSales.data
+                ? weekSales.data.days.map((day) => ({
+                    date: day.date,
+                    total_cents: day.total_cents,
+                  }))
+                : null
+            }
+          />
+          <StockPanel
+            atRisk={data.stockout_risk.skus}
+            trackedCount={data.stockout_risk.tracked_count ?? 0}
+            productNames={productNames}
+            restockRequestedSkus={restockRequestedSkus}
+          />
+          <NeedsYouPanel items={needsYou} />
+        </div>
+      )}
+
+      {data.goal && (
+        <HowMargviaGotHere
+          decisions={allDecisions}
+          suppressedCount={goalSummary.data?.counts.detector_runs.suppressed ?? null}
+        />
+      )}
+
+      <div className="grid items-stretch gap-4 md:grid-cols-2">
       <Panel
+        className="h-full"
         title="What Margvia is handling"
         aside={
           <Link
@@ -330,6 +370,12 @@ export default function ConsoleDashboard() {
           </div>
         )}
       </Panel>
+        <WatchingPanel
+          runs={detectorRuns.data?.detector_runs ?? null}
+          productNames={productNames}
+          now={clock?.now ?? data.as_of}
+        />
+      </div>
 
       <Panel
         title="Goal health"

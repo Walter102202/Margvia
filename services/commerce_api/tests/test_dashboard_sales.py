@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from margvia_commerce.domain.dashboard_service import build_daily_sales
+from margvia_commerce.domain.dashboard_service import build_daily_sales, build_today_pulse
 
 from .conftest import FixedClock
 
@@ -386,3 +386,219 @@ async def test_sales_days_are_cut_where_the_run_cuts_them(platform):
 
     totals = {row["date"]: row["total_cents"] for row in sales["days"]}
     assert totals == {"2026-08-19": 2000, "2026-08-20": 1000}
+
+
+# --- Today's pulse ---------------------------------------------------------------------------
+
+
+async def _put_order(platform, order_id: str, occurred_at: str, items, *, status="created"):
+    await platform.store.put(
+        "orders",
+        order_id,
+        {
+            "order_id": order_id,
+            "store_id": platform.settings.store_id,
+            "status": status,
+            "occurred_at": occurred_at,
+            "items": [
+                {"sku": sku, "quantity": qty, "unit_price": price, "item_discount": discount}
+                for sku, qty, price, discount in items
+            ],
+        },
+    )
+
+
+async def _put_named_products(platform) -> None:
+    for product_id, sku, name in (
+        ("prod_hair", "HAIR-1", "Herbal Shampoo"),
+        ("prod_skin", "SKIN-1", "Glow Serum"),
+        ("prod_body", "BODY-1", "Charcoal Soap"),
+    ):
+        await platform.store.put(
+            "products",
+            product_id,
+            {
+                "product_id": product_id,
+                "store_id": platform.settings.store_id,
+                "sku": sku,
+                "name": name,
+                "category": "other",
+            },
+        )
+
+
+async def test_today_pulse_counts_the_business_window_and_ranks_top_sellers(platform):
+    """Catches orders after "now", cancelled orders, yesterday's orders and unranked sellers."""
+    platform.clock = FixedClock()  # 2026-08-22T12:00Z, no run: the day opens at 00:00 UTC
+    await _put_named_products(platform)
+    await _put_order(
+        platform,
+        "ord_morning",
+        "2026-08-22T09:00:00+00:00",
+        [("HAIR-1", 2, 18.0, 2.0), ("SKIN-1", 1, 42.0, 0.0)],
+    )
+    await _put_order(
+        platform,
+        "ord_late_morning",
+        "2026-08-22T11:30:00+00:00",
+        [("SKIN-1", 3, 42.0, 0.0), ("BODY-1", 1, 11.0, 0.0), ("MYSTERY-9", 1, 5.0, 0.0)],
+    )
+    await _put_order(
+        platform,
+        "ord_cancelled",
+        "2026-08-22T10:00:00+00:00",
+        [("HAIR-1", 50, 18.0, 0.0)],
+        status="cancelled",
+    )
+    await _put_order(
+        platform, "ord_future", "2026-08-22T13:00:00+00:00", [("HAIR-1", 9, 18.0, 0.0)]
+    )
+    await _put_order(
+        platform, "ord_yesterday", "2026-08-21T23:59:00+00:00", [("HAIR-1", 9, 18.0, 0.0)]
+    )
+
+    pulse = await build_today_pulse(platform)
+
+    assert pulse["business_date"] == "2026-08-22"
+    assert pulse["window_start"] == "2026-08-22T00:00:00+00:00"
+    assert pulse["as_of"] == "2026-08-22T12:00:00+00:00"
+    assert pulse["orders"] == 2
+    assert pulse["units"] == 8
+    assert pulse["revenue_cents"] == 3400 + 4200 + 12600 + 1100 + 500
+    assert pulse["top_sellers"] == [
+        {"sku": "SKIN-1", "name": "Glow Serum", "units": 4},
+        {"sku": "HAIR-1", "name": "Herbal Shampoo", "units": 2},
+        {"sku": "BODY-1", "name": "Charcoal Soap", "units": 1},
+    ]
+
+
+async def test_today_pulse_top_sellers_break_ties_by_sku_and_fall_back_to_the_sku_name(
+    platform,
+):
+    """Catches nondeterministic ordering between equal sellers and a crash on unknown SKUs."""
+    platform.clock = FixedClock()
+    await _put_order(
+        platform,
+        "ord_ties",
+        "2026-08-22T09:00:00+00:00",
+        [("ZED-1", 1, 1.0, 0.0), ("ALPHA-1", 1, 1.0, 0.0)],
+    )
+
+    pulse = await build_today_pulse(platform)
+
+    assert pulse["top_sellers"] == [
+        {"sku": "ALPHA-1", "name": "ALPHA-1", "units": 1},
+        {"sku": "ZED-1", "name": "ZED-1", "units": 1},
+    ]
+
+
+async def test_today_pulse_keeps_an_after_midnight_order_on_the_run_day(platform):
+    """A run day opens at 08:00: 01:30 next calendar day is still today, 07:30 today is not."""
+    store_id = platform.settings.store_id
+    platform.clock = FixedClock()
+    await platform.store.put(
+        "scenario_runs",
+        "scn_open",
+        {
+            "scenario_run_id": "scn_open",
+            "store_id": store_id,
+            "status": "running",
+            "virtual_start": "2026-08-19T08:00:00+00:00",
+        },
+    )
+    await platform.store.put(
+        "business_snapshots",
+        f"current_{store_id}",
+        {"store_id": store_id, "as_of": "2026-08-20T01:45:00+00:00"},
+    )
+    await _put_order(
+        platform, "ord_before_open", "2026-08-19T07:30:00+00:00", [("X", 1, 10.0, 0.0)]
+    )
+    await _put_order(platform, "ord_open", "2026-08-19T08:00:00+00:00", [("X", 1, 10.0, 0.0)])
+    await _put_order(
+        platform, "ord_after_midnight", "2026-08-20T01:30:00+00:00", [("X", 2, 10.0, 0.0)]
+    )
+    await _put_order(
+        platform, "ord_not_yet", "2026-08-20T01:50:00+00:00", [("X", 5, 10.0, 0.0)]
+    )
+
+    pulse = await build_today_pulse(platform)
+
+    assert pulse["business_date"] == "2026-08-19"
+    assert pulse["window_start"] == "2026-08-19T08:00:00+00:00"
+    assert pulse["as_of"] == "2026-08-20T01:45:00+00:00"
+    assert pulse["orders"] == 2
+    assert pulse["units"] == 3
+    assert pulse["revenue_cents"] == 3000
+
+
+async def test_today_pulse_compares_the_same_elapsed_window_one_week_earlier(platform):
+    """Catches comparing a half day of today against a full day last week."""
+    platform.clock = FixedClock()  # Saturday 2026-08-22 12:00
+    await _put_order(platform, "ord_today", "2026-08-22T10:00:00+00:00", [("X", 1, 10.0, 0.0)])
+    await _put_order(
+        platform, "ord_last_sat_am", "2026-08-15T09:00:00+00:00", [("X", 3, 10.0, 0.0)]
+    )
+    await _put_order(
+        platform, "ord_last_sat_noon", "2026-08-15T12:00:00+00:00", [("X", 1, 10.0, 0.0)]
+    )
+    await _put_order(
+        platform, "ord_last_sat_pm", "2026-08-15T13:00:00+00:00", [("X", 7, 10.0, 0.0)]
+    )
+
+    pulse = await build_today_pulse(platform)
+
+    assert pulse["same_weekday_last_week"] == {
+        "business_date": "2026-08-15",
+        "orders": 2,
+        "units": 4,
+        "revenue_cents": 4000,
+    }
+
+
+async def test_today_pulse_last_week_is_null_only_when_history_does_not_reach_back(platform):
+    """Catches showing "0 orders last week" for a store whose history starts this week."""
+    platform.clock = FixedClock()
+    await _put_order(platform, "ord_today", "2026-08-22T10:00:00+00:00", [("X", 1, 10.0, 0.0)])
+
+    assert (await build_today_pulse(platform))["same_weekday_last_week"] is None
+
+    await _put_order(platform, "ord_old", "2026-08-01T10:00:00+00:00", [("X", 1, 10.0, 0.0)])
+
+    assert (await build_today_pulse(platform))["same_weekday_last_week"] == {
+        "business_date": "2026-08-15",
+        "orders": 0,
+        "units": 0,
+        "revenue_cents": 0,
+    }
+
+
+async def test_today_route_returns_the_pulse_shape(platform, client):
+    """Catches the route not being mounted or drifting from the service's shape."""
+    platform.clock = FixedClock()
+    await _put_named_products(platform)
+    await _put_order(
+        platform, "ord_today", "2026-08-22T10:00:00+00:00", [("HAIR-1", 2, 18.0, 0.0)]
+    )
+    await _put_order(
+        platform, "ord_last_week", "2026-08-15T10:00:00+00:00", [("HAIR-1", 1, 18.0, 0.0)]
+    )
+
+    response = await client.get("/v1/dashboard/today")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "business_date": "2026-08-22",
+        "window_start": "2026-08-22T00:00:00+00:00",
+        "as_of": "2026-08-22T12:00:00+00:00",
+        "orders": 1,
+        "units": 2,
+        "revenue_cents": 3600,
+        "top_sellers": [{"sku": "HAIR-1", "name": "Herbal Shampoo", "units": 2}],
+        "same_weekday_last_week": {
+            "business_date": "2026-08-15",
+            "orders": 1,
+            "units": 1,
+            "revenue_cents": 1800,
+        },
+    }

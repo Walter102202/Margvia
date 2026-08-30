@@ -13,6 +13,7 @@ from ..domain.dashboard_service import (
     SNAPSHOTS,
     build_daily_sales,
     build_dashboard,
+    build_today_pulse,
     business_as_of,
 )
 from ..domain.goal_service import GoalService
@@ -27,6 +28,14 @@ async def dashboard(
 ) -> dict:
     goal = await goals.current()
     return await build_dashboard(platform, goal)
+
+
+@router.get("/dashboard/today")
+async def dashboard_today(
+    platform: Annotated[Platform, Depends(get_platform)],
+) -> dict:
+    """Today's trading so far next to the same weekday last week (Overview pulse)."""
+    return await build_today_pulse(platform)
 
 
 @router.get("/dashboard/sales")

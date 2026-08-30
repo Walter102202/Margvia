@@ -41,6 +41,23 @@ const apiState = vi.hoisted(() => ({
   morningBrief: null as Record<string, unknown> | null,
   todaysBriefId: null as string | null,
   outboundNotifications: [] as Array<Record<string, unknown>> | undefined,
+  todayPulse: {
+    business_date: "2026-08-22",
+    window_start: "2026-08-22T00:00:00+00:00",
+    as_of: "2026-08-22T00:30:00+00:00",
+    orders: 4,
+    units: 6,
+    revenue_cents: 12800,
+    top_sellers: [{ sku: "HAIR-OIL", name: "Hair Oil", units: 3 }],
+    same_weekday_last_week: null,
+  } as Record<string, unknown> | undefined,
+  currentGoal: {
+    goal_id: "goal_1",
+    hard_constraints: { minimum_gross_margin_pct: 0.3, maximum_marketing_spend: 300 },
+  } as Record<string, unknown> | null,
+  goalSummary: {
+    counts: { detector_runs: { suppressed: 41 } },
+  } as Record<string, unknown> | undefined,
 }));
 
 vi.mock("@/lib/api", () => {
@@ -59,7 +76,7 @@ vi.mock("@/lib/api", () => {
     gross_margin_projected: 0.43,
     marketing_spend: 120,
     remaining_budget: 180,
-    stockout_risk: { at_risk_count: 0, skus: [] },
+    stockout_risk: { at_risk_count: 0, tracked_count: 2, skus: [] },
     autonomy: { mode: "autonomous_within_policy", goal_status: "active" },
     next_daily_review: "2026-08-23T00:00:00+00:00",
     get last_daily_review() {
@@ -125,6 +142,46 @@ vi.mock("@/lib/api", () => {
   };
 
   return {
+    useDetectorRuns: () => ({
+      data: { detector_runs: [], count: 0 },
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    }),
+    useTodayPulse: () => ({
+      data: apiState.todayPulse,
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    }),
+    useCurrentGoal: () => ({
+      data: apiState.currentGoal,
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    }),
+    useGoalSummary: () => ({
+      data: apiState.goalSummary,
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    }),
+    useStorefront: () => ({
+      data: {
+        products: [
+          { sku: "HAIR-OIL", name: "Hair Oil" },
+          { sku: "BODY-BUTTER", name: "Cocoa Body Butter" },
+        ],
+      },
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    }),
     useDashboard: () => ({
       data: dashboard,
       error: apiState.dashboardError,
@@ -153,7 +210,11 @@ vi.mock("@/lib/api", () => {
       mutate: vi.fn(),
     }),
     useDecisions: () => ({
-      data: { decisions: apiState.decisions, count: apiState.decisions.length },
+      data: {
+        // Inbox fixtures predate the action list; the API always sends one.
+        decisions: apiState.decisions.map((story) => ({ actions: [], ...story })),
+        count: apiState.decisions.length,
+      },
       error: undefined,
       isLoading: false,
       isValidating: false,
@@ -244,6 +305,10 @@ afterEach(() => {
       opened_at: "2026-08-22T00:15:00+00:00",
     },
   ];
+  apiState.currentGoal = {
+    goal_id: "goal_1",
+    hard_constraints: { minimum_gross_margin_pct: 0.3, maximum_marketing_spend: 300 },
+  };
   apiState.lastDailyReview = null;
   apiState.changesSentence = null;
   apiState.morningBrief = null;
@@ -373,7 +438,37 @@ describe("Merchant overview", () => {
     assert.match(screen.getByRole("status").textContent ?? "", /Telegram is not connected/i);
   });
 
-  test("leads with the operating sentence and goal-relative metrics", () => {
+  test("leads with the goal as a contract: four clauses under the goal sentence", () => {
+    render(<ConsoleDashboard />);
+
+    const headings = screen.getAllByRole("heading", { level: 2 });
+    assert.equal(headings[0].textContent, "Maximize net revenue within policy.");
+    // The contract's badge and the Goal health panel both report the health.
+    assert.equal(screen.getAllByText("On track").length, 2);
+
+    const summary = headings[0];
+    for (const label of ["Revenue", "Gross margin ≥ 30.0%", "Marketing ≤ $300.00", "Stockouts: none"]) {
+      // "Revenue" is also a stat label in the Today panel below the contract.
+      const clause = screen.getAllByText(label)[0];
+      assert.ok(summary.compareDocumentPosition(clause) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+    assert.ok(screen.getByText("0 of 2"));
+
+    const decision = screen.getByRole("link", {
+      name: /Hair Oil may sell out before the goal ends/i,
+    });
+    assert.equal(decision.getAttribute("href"), "/console/decisions/inc_inventory_1");
+  });
+  test("shows the store's day, its stock and what needs the owner right under the contract", () => {
+    render(<ConsoleDashboard />);
+
+    assert.match(screen.getByTestId("today-stat-orders").textContent ?? "", /Orders\s*4$/);
+    assert.ok(document.querySelector("section#stock"));
+    assert.ok(screen.getByText("All 2 products"));
+    assert.ok(screen.getByText("Nothing waits on you."));
+  });
+  test("falls back to the operating brief while the goal contract has not loaded", () => {
+    apiState.currentGoal = null;
     render(<ConsoleDashboard />);
 
     const headings = screen.getAllByRole("heading", { level: 2 });
@@ -381,21 +476,6 @@ describe("Merchant overview", () => {
       headings[0].textContent,
       "Your revenue goal is on track; Margvia is handling one situation: Hair Oil may sell out before the goal ends.",
     );
-
-    const summary = headings[0];
-    for (const label of [
-      "Revenue vs no-action baseline",
-      "Projected gross margin",
-      "Remaining marketing budget",
-    ]) {
-      const metric = screen.getByText(label);
-      assert.ok(summary.compareDocumentPosition(metric) & Node.DOCUMENT_POSITION_FOLLOWING);
-    }
-
-    const decision = screen.getByRole("link", {
-      name: /Hair Oil may sell out before the goal ends/i,
-    });
-    assert.equal(decision.getAttribute("href"), "/console/decisions/inc_inventory_1");
   });
 
   test("hands the brief slot to the morning brief while its window is open", () => {
@@ -429,7 +509,7 @@ describe("Merchant overview", () => {
     render(<ConsoleDashboard />);
 
     const headings = screen.getAllByRole("heading", { level: 2 });
-    assert.match(headings[0].textContent ?? "", /Your revenue goal is on track;/);
+    assert.equal(headings[0].textContent, "Maximize net revenue within policy.");
     const link = screen.getByRole("link", { name: /Read today.s morning brief/i });
     assert.equal(link.getAttribute("href"), "/console/goal");
   });
@@ -494,11 +574,16 @@ describe("Merchant overview", () => {
     ];
     render(<ConsoleDashboard />);
 
-    assert.ok(screen.getByRole("link", { name: /Hair Oil may sell out/ }));
-    assert.ok(screen.getByRole("link", { name: /Gross margin is slipping/ }));
-    assert.ok(screen.getByRole("link", { name: /campaign is losing money/ }));
-    assert.equal(screen.queryByRole("link", { name: /Checkout abandonment/ }), null);
-    assert.equal(screen.queryByText(/resolved situation stays out/), null);
+    // Settled and blocked stories also appear in "How Margvia got here", so
+    // every expectation here is scoped to the handling panel.
+    const handling = within(
+      screen.getByRole("heading", { name: "What Margvia is handling" }).closest("section")!,
+    );
+    assert.ok(handling.getByText(/Hair Oil may sell out/));
+    assert.ok(handling.getByText(/Gross margin is slipping/));
+    assert.ok(handling.getByText(/campaign is losing money/));
+    assert.equal(handling.queryByText(/Checkout abandonment/), null);
+    assert.equal(handling.queryByText(/resolved situation stays out/), null);
 
     // Terminal blocked/failed work is never counted or listed as "handled" —
     // it moves to the explicit review block instead.
@@ -552,7 +637,7 @@ describe("Merchant overview", () => {
     };
     render(<ConsoleDashboard />);
 
-    assert.ok(screen.getByText("Week complete"));
+    assert.equal(screen.getAllByText("Week complete").length, 2);
     assert.ok(screen.getByText("The simulated week is complete."));
   });
 
@@ -614,20 +699,49 @@ describe("Merchant overview", () => {
     ];
     render(<ConsoleDashboard />);
 
-    assert.equal(screen.queryByRole("link", { name: /Vitamin C Serum/ }), null);
-    assert.equal(screen.queryByText(/Vitamin C Serum/), null);
+    // The activation is history ("How Margvia got here"), never a situation.
+    const handling = within(
+      screen.getByRole("heading", { name: "What Margvia is handling" }).closest("section")!,
+    );
+    assert.equal(handling.queryByText(/Vitamin C Serum/), null);
+    const history = within(
+      screen.getByRole("heading", { name: "How Margvia got here" }).closest("section")!,
+    );
+    assert.ok(history.getByText(/Vitamin C Serum/));
   });
 
-  test("the brief says how many changes Margvia has made", () => {
-    apiState.changesSentence =
-      "Since activation Margvia made one change; latest: Vitamin C Serum's discount changed from 0% to 8%.";
+  test("lists how Margvia got here: executed changes with why and result, plus the evaluated-but-left-alone count", () => {
+    apiState.decisions = [
+      ...apiState.decisions,
+      {
+        decision_id: "inc_price_1",
+        story_id: "inc_price_1",
+        kind: "incident",
+        day_index: null,
+        status: "Resolved",
+        headline: "Vitamin C Serum checkout friction",
+        business_impact: "31 carts were abandoned at checkout.",
+        opened_at: "2026-08-21T10:00:00+00:00",
+        actions: [
+          {
+            status: "SUCCESS",
+            what_changed: "Vitamin C Serum's discount changed from 0% to 8%.",
+            started_at: "2026-08-21T10:15:00+00:00",
+            storefront_url: "/",
+            merchant_follow_up: null,
+          },
+        ],
+      },
+    ];
     render(<ConsoleDashboard />);
 
-    assert.ok(
-      screen.getByText(
-        "Since activation Margvia made one change; latest: Vitamin C Serum's discount changed from 0% to 8%.",
-      ),
-    );
+    assert.ok(screen.getByRole("heading", { name: "How Margvia got here" }));
+    const change = screen.getByRole("link", {
+      name: /Vitamin C Serum's discount changed from 0% to 8%\./,
+    });
+    assert.equal(change.getAttribute("href"), "/console/decisions/inc_price_1");
+    assert.ok(screen.getByText("31 carts were abandoned at checkout."));
+    assert.ok(screen.getByText("41 other store changes were evaluated and left alone."));
   });
 
   test("goal health stays quiet before the first daily review", () => {
@@ -639,7 +753,7 @@ describe("Merchant overview", () => {
   test("keeps the marketing ledger closed until the merchant asks where the budget went", () => {
     render(<ConsoleDashboard />);
 
-    const card = screen.getByRole("button", { name: /Remaining marketing budget/ });
+    const card = screen.getByRole("button", { name: /Marketing ≤ \$300\.00/ });
     assert.equal(card.getAttribute("aria-expanded"), "false");
     assert.equal(screen.queryByText("Skin Ritual VIP Preview"), null);
   });
@@ -647,7 +761,7 @@ describe("Merchant overview", () => {
   test("opens the marketing ledger from the budget card and closes it again", async () => {
     const user = userEvent.setup();
     render(<ConsoleDashboard />);
-    const card = screen.getByRole("button", { name: /Remaining marketing budget/ });
+    const card = screen.getByRole("button", { name: /Marketing ≤ \$300\.00/ });
 
     await user.click(card);
 
@@ -793,9 +907,12 @@ describe("Merchant overview — what is at stake", () => {
     expect(
       screen.getByText("Stockout risk is 98%, putting an estimated $1,335.45 in revenue at risk."),
     ).toBeTruthy();
-    expect(
-      screen.getByText("The conversion decline puts an estimated $749.93 in revenue at risk."),
-    ).toBeTruthy();
+    // A blocked decision is also history ("How Margvia got here") and a hand-off
+    // ("Needs you"); the situation list is what this test is about.
+    const impacts = screen.getAllByTestId("situation-impact").map((node) => node.textContent);
+    expect(impacts).toContain(
+      "The conversion decline puts an estimated $749.93 in revenue at risk.",
+    );
   });
 
   test("shows nothing extra when a decision carries no business impact", () => {
