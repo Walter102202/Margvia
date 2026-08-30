@@ -464,6 +464,15 @@ export interface IncidentSummary {
   opened_at: string;
 }
 
+export interface OutboundNotification {
+  delivery_id: string;
+  incident_id: string;
+  kind: "ACTION_EXECUTED" | "ROLLED_BACK" | "POLICY_BLOCKED";
+  channel: "telegram" | "console";
+  status: "SENT" | "FAILED" | "AVAILABLE_IN_THREAD";
+  sent_at: string;
+}
+
 /**
  * The single virtual "now" shared by every service (margvia_domain.business_clock).
  * During a Scenario Lab run time is compressed by `speed`; without a run the
@@ -598,6 +607,7 @@ export interface Dashboard {
   todays_brief_id: string | null;
   active_incidents: IncidentSummary[];
   active_incident_count: number;
+  outbound_notifications?: OutboundNotification[];
   goal: {
     goal_id: string;
     source_text: string;

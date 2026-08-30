@@ -16,6 +16,7 @@ import MorningBriefCard from "./MorningBriefCard";
 import OperatingSummary from "./OperatingSummary";
 import SalesByCategory from "./SalesByCategory";
 import TickerValue from "./TickerValue";
+import TelegramSentBubble from "./TelegramSentBubble";
 
 function GoalMetricBody({
   label,
@@ -121,6 +122,9 @@ export default function ConsoleDashboard() {
   const activeStories = situations.filter((story) => isStoryInFlight(story.status));
   const handledStories = activeStories.slice(0, 3);
   const reviewStories = situations.filter((story) => storyNeedsReview(story.status));
+  const headlineByIncident = Object.fromEntries(
+    situations.map((story) => [story.decision_id, story.headline]),
+  );
   const clock = data.business_clock;
   const goalEndAt = data.goal?.horizon?.end_at;
   // The gate's evaluated_at IS the review's business-time instant: the signal
@@ -137,6 +141,10 @@ export default function ConsoleDashboard() {
 
   return (
     <div className="flex flex-col gap-5 pb-4">
+      <TelegramSentBubble
+        notifications={data.outbound_notifications}
+        headlineByIncident={headlineByIncident}
+      />
       <BusinessClockStrip
         clock={clock}
         onChanged={() => {

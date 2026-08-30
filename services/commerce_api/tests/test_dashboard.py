@@ -266,6 +266,97 @@ async def test_dashboard_stockout_and_incidents(client, dashboard_fixture):
     assert body["active_incidents"][0]["incident_id"] == "inc_open"
 
 
+async def test_dashboard_projects_every_outbound_delivery_across_channels_and_outcomes(
+    client, platform, dashboard_fixture
+):
+    incident = await platform.store.get("incidents", "inc_open")
+    assert incident is not None
+    await platform.store.patch(
+        "incidents",
+        "inc_open",
+        {
+            "notifications": [
+                {
+                    "channel": "telegram",
+                    "status": "SENT",
+                    "external_ref": "message-101",
+                    "kind": "ACTION_EXECUTED",
+                    "at": "2026-08-19T11:05:00+00:00",
+                },
+                {
+                    "channel": "telegram",
+                    "status": "FAILED",
+                    "external_ref": None,
+                    "kind": "ROLLED_BACK",
+                    "at": "2026-08-19T11:06:00+00:00",
+                },
+                {
+                    "channel": "telegram",
+                    "status": "SENT",
+                    "external_ref": "message-102",
+                    "kind": "ROLLED_BACK",
+                    "at": "2026-08-19T11:07:00+00:00",
+                },
+            ]
+        },
+        expected_version=int(incident["_version"]),
+    )
+    await platform.store.put(
+        "intervention_requests",
+        "ireq_telegram",
+        {
+            "intervention_request_id": "ireq_telegram",
+            "store_id": dashboard_fixture["store_id"],
+            "incident_id": "inc_open",
+            "created_at": "2026-08-19T11:08:00+00:00",
+            "channel_delivery": {
+                "channel": "console",
+                "status": "AVAILABLE_IN_THREAD",
+                "external_ref": None,
+            },
+        },
+    )
+
+    body = (await client.get("/v1/dashboard")).json()
+
+    assert body["outbound_notifications"] == [
+        {
+            "delivery_id": (
+                "inc_open:POLICY_BLOCKED:2026-08-19T11:08:00+00:00"
+            ),
+            "incident_id": "inc_open",
+            "kind": "POLICY_BLOCKED",
+            "channel": "console",
+            "status": "AVAILABLE_IN_THREAD",
+            "sent_at": "2026-08-19T11:08:00+00:00",
+        },
+        {
+            "delivery_id": "inc_open:ROLLED_BACK:message-102",
+            "incident_id": "inc_open",
+            "kind": "ROLLED_BACK",
+            "channel": "telegram",
+            "status": "SENT",
+            "sent_at": "2026-08-19T11:07:00+00:00",
+        },
+        {
+            "delivery_id": "inc_open:ROLLED_BACK:2026-08-19T11:06:00+00:00",
+            "incident_id": "inc_open",
+            "kind": "ROLLED_BACK",
+            "channel": "telegram",
+            "status": "FAILED",
+            "sent_at": "2026-08-19T11:06:00+00:00",
+        },
+        {
+            "delivery_id": "inc_open:ACTION_EXECUTED:message-101",
+            "incident_id": "inc_open",
+            "kind": "ACTION_EXECUTED",
+            "channel": "telegram",
+            "status": "SENT",
+            "sent_at": "2026-08-19T11:05:00+00:00",
+        },
+    ]
+
+
 async def test_dashboard_goal_autonomy_and_costs(client, dashboard_fixture):
     body = (await client.get("/v1/dashboard")).json()
     assert body["goal"]["goal_id"] == dashboard_fixture["goal_id"]

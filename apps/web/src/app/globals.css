@@ -132,6 +132,35 @@ body {
   }
 }
 
+.telegram-sent-bubble {
+  animation: telegram-dispatch-in 180ms ease-out both;
+}
+
+.telegram-sent-progress {
+  animation: telegram-dispatch-timer 5s linear forwards;
+  transform-origin: left;
+}
+
+@keyframes telegram-dispatch-in {
+  from {
+    opacity: 0;
+    transform: translateX(1.125rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes telegram-dispatch-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 /* --------------------------------------------------------------------------
  * Brand mark: the M traces itself once on first paint, the nodes land in the
  * order it drew them, the hub closes last. Pure CSS so the mark stays a server
@@ -208,6 +237,10 @@ body {
     animation: none;
   }
   .sales-live-bar {
+    animation: none;
+  }
+  .telegram-sent-bubble,
+  .telegram-sent-progress {
     animation: none;
   }
   /* Render the mark's finished state; skip the drawing entirely. */

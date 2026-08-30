@@ -60,6 +60,8 @@ class ChannelDelivery(DomainModel):
 
 
 class MerchantInterventionChannel(Protocol):
+    channel_name: str
+
     async def notify(self, request: InterventionRequest) -> ChannelDelivery: ...
 
     async def announce(self, notice: DecisionNotice) -> ChannelDelivery: ...
@@ -67,6 +69,8 @@ class MerchantInterventionChannel(Protocol):
 
 class ConsoleThreadChannel:
     """Default adapter: the Console incident thread is the merchant's inbox."""
+
+    channel_name = "console"
 
     async def notify(self, request: InterventionRequest) -> ChannelDelivery:
         return ChannelDelivery(
@@ -81,6 +85,8 @@ class ConsoleThreadChannel:
 
 class TelegramChannel:
     """Telegram Bot API adapter: one plain-text ``sendMessage`` per message."""
+
+    channel_name = "telegram"
 
     def __init__(
         self,

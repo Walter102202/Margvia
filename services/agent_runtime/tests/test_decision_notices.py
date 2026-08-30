@@ -35,6 +35,8 @@ from .test_verifier import (
 
 
 class RecordingChannel:
+    channel_name = "telegram"
+
     def __init__(self, *, fail: bool = False) -> None:
         self.notices: list[DecisionNotice] = []
         self.requests: list[InterventionRequest] = []
@@ -109,6 +111,7 @@ async def test_raising_channel_never_changes_the_run_outcome(
     assert len(incident["notifications"]) == 1
     failed = incident["notifications"][0]
     assert failed["status"] == "FAILED"
+    assert failed["channel"] == "telegram"
     assert failed["kind"] == "ACTION_EXECUTED"
     assert "telegram down" in failed["error"]
 

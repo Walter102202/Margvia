@@ -277,7 +277,7 @@ async def announce_decision(
         )
         logger.info("notification.sent", extra={"kind": notice.kind, "channel": delivery.channel})
     except Exception as exc:
-        entry["channel"] = type(channel).__name__
+        entry["channel"] = getattr(channel, "channel_name", type(channel).__name__)
         entry["error"] = f"{type(exc).__name__}: {exc}"[:300]
         logger.warning("notification.failed", extra={"kind": notice.kind, "error": entry["error"]})
     await _append_notification(platform, notice.incident_id, entry)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -40,6 +40,7 @@ const apiState = vi.hoisted(() => ({
   changesSentence: null as string | null,
   morningBrief: null as Record<string, unknown> | null,
   todaysBriefId: null as string | null,
+  outboundNotifications: [] as Array<Record<string, unknown>> | undefined,
 }));
 
 vi.mock("@/lib/api", () => {
@@ -81,6 +82,9 @@ vi.mock("@/lib/api", () => {
       },
     ],
     active_incident_count: 1,
+    get outbound_notifications() {
+      return apiState.outboundNotifications;
+    },
     goal: {
       goal_id: "goal_1",
       source_text: "Maximize net revenue within policy.",
@@ -244,6 +248,8 @@ afterEach(() => {
   apiState.changesSentence = null;
   apiState.morningBrief = null;
   apiState.todaysBriefId = null;
+  apiState.outboundNotifications = [];
+  vi.useRealTimers();
   cleanup();
 });
 
@@ -264,6 +270,107 @@ describe("Merchant overview", () => {
       /Live updates are interrupted — showing the last good view/i,
     );
     assert.equal(screen.queryByText(/temporarily unavailable/i), null);
+  });
+
+  test("queues every outbound outcome temporarily without leaving a replay control", () => {
+    vi.useFakeTimers();
+    const view = render(<ConsoleDashboard />);
+    assert.equal(screen.queryByText(/Telegram · Sent/i), null);
+
+    apiState.decisions = [
+      ...apiState.decisions,
+      {
+        decision_id: "inc_campaign_2",
+        story_id: "inc_campaign_2",
+        kind: "incident",
+        day_index: null,
+        status: "Measuring results",
+        headline: "Skin Ritual VIP Preview is losing money",
+        opened_at: "2026-08-22T00:20:00+00:00",
+      },
+    ];
+    apiState.outboundNotifications = [
+      {
+        delivery_id: "inc_inventory_1:POLICY_BLOCKED:console-103",
+        incident_id: "inc_inventory_1",
+        kind: "POLICY_BLOCKED",
+        channel: "console",
+        status: "AVAILABLE_IN_THREAD",
+        sent_at: "2026-08-22T00:23:00+00:00",
+      },
+      {
+        delivery_id: "inc_campaign_2:ROLLED_BACK:message-102",
+        incident_id: "inc_campaign_2",
+        kind: "ROLLED_BACK",
+        channel: "telegram",
+        status: "FAILED",
+        sent_at: "2026-08-22T00:22:00+00:00",
+      },
+      {
+        delivery_id: "inc_inventory_1:ACTION_EXECUTED:message-101",
+        incident_id: "inc_inventory_1",
+        kind: "ACTION_EXECUTED",
+        channel: "telegram",
+        status: "SENT",
+        sent_at: "2026-08-22T00:21:00+00:00",
+      },
+    ];
+    view.rerender(<ConsoleDashboard />);
+
+    assert.match(
+      screen.getByRole("status").textContent ?? "",
+      /Message sent to Telegram about Hair Oil may sell out before the goal ends/i,
+    );
+    assert.equal(screen.queryByRole("button", { name: /replay/i }), null);
+
+    act(() => vi.advanceTimersByTime(5000));
+    assert.match(
+      screen.getByRole("status").textContent ?? "",
+      /Telegram could not send the message about Skin Ritual VIP Preview is losing money/i,
+    );
+
+    act(() => vi.advanceTimersByTime(5000));
+    assert.match(
+      screen.getByRole("status").textContent ?? "",
+      /Telegram is not connected.*Hair Oil may sell out before the goal ends.*decision thread/i,
+    );
+
+    act(() => vi.advanceTimersByTime(5000));
+    assert.equal(screen.queryByText(/Telegram · Sent/i), null);
+  });
+
+  test("waits for the first fresh notification snapshot before baselining history", () => {
+    vi.useFakeTimers();
+    apiState.outboundNotifications = undefined;
+    const view = render(<ConsoleDashboard />);
+
+    apiState.outboundNotifications = [
+      {
+        delivery_id: "inc_inventory_1:ACTION_EXECUTED:historical",
+        incident_id: "inc_inventory_1",
+        kind: "ACTION_EXECUTED",
+        channel: "telegram",
+        status: "SENT",
+        sent_at: "2026-08-22T00:20:00+00:00",
+      },
+    ];
+    view.rerender(<ConsoleDashboard />);
+    assert.equal(screen.queryByText(/Telegram · Sent/i), null);
+
+    apiState.outboundNotifications = [
+      {
+        delivery_id: "inc_inventory_1:POLICY_BLOCKED:new",
+        incident_id: "inc_inventory_1",
+        kind: "POLICY_BLOCKED",
+        channel: "console",
+        status: "AVAILABLE_IN_THREAD",
+        sent_at: "2026-08-22T00:21:00+00:00",
+      },
+      ...apiState.outboundNotifications,
+    ];
+    view.rerender(<ConsoleDashboard />);
+
+    assert.match(screen.getByRole("status").textContent ?? "", /Telegram is not connected/i);
   });
 
   test("leads with the operating sentence and goal-relative metrics", () => {

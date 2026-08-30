@@ -35,6 +35,7 @@ from .morning_brief_service import list_goal_briefs
 MODEL_CALLS = "model_calls"
 AGENT_RUNS = "agent_runs"
 INCIDENTS = "incidents"
+INTERVENTION_REQUESTS = "intervention_requests"
 DETECTOR_RUNS = "detector_runs"
 SNAPSHOTS = "business_snapshots"
 SCENARIO_RUNS = "scenario_runs"
@@ -73,6 +74,57 @@ ACTIVE_INCIDENT_STATUSES = frozenset(
 
 #: SKUs whose deterministic days-of-supply falls below this are flagged at risk.
 STOCKOUT_RISK_DAYS = 7.0
+OUTBOUND_NOTIFICATION_LIMIT = 20
+
+
+def _outbound_notifications(incidents: list[dict], requests: list[dict]) -> list[dict]:
+    deliveries: dict[str, dict[str, str]] = {}
+
+    def add(*, incident_id: object, kind: object, sent_at: object, delivery: dict) -> None:
+        raw_channel = delivery.get("channel")
+        # Older failed announcement rows used the adapter class name. Keep
+        # those durable outcomes visible while all new writers persist the
+        # canonical channel name.
+        channel = "telegram" if raw_channel == "TelegramChannel" else raw_channel
+        status = delivery.get("status")
+        if channel not in {"telegram", "console"}:
+            return
+        if status not in {"SENT", "FAILED", "AVAILABLE_IN_THREAD"}:
+            return
+        if not incident_id or not kind or not sent_at:
+            return
+        external_ref = delivery.get("external_ref")
+        delivery_id = f"{incident_id}:{kind}:{external_ref or sent_at}"
+        deliveries[delivery_id] = {
+            "delivery_id": delivery_id,
+            "incident_id": str(incident_id),
+            "kind": str(kind),
+            "channel": str(channel),
+            "status": str(status),
+            "sent_at": str(sent_at),
+        }
+
+    for incident in incidents:
+        for notification in incident.get("notifications") or []:
+            add(
+                incident_id=incident.get("incident_id"),
+                kind=notification.get("kind"),
+                sent_at=notification.get("at"),
+                delivery=notification,
+            )
+
+    for request in requests:
+        delivery = request.get("channel_delivery") or {}
+        add(
+            incident_id=request.get("incident_id"),
+            kind="POLICY_BLOCKED",
+            sent_at=request.get("created_at"),
+            delivery=delivery,
+        )
+
+    return sorted(
+        deliveries.values(), key=lambda item: item["sent_at"], reverse=True
+    )[:OUTBOUND_NOTIFICATION_LIMIT]
 
 
 def business_as_of(snapshot: dict, fallback: datetime) -> datetime:
@@ -563,6 +615,21 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
 
         last_daily_review = await _last_daily_review(store, store_id)
         incidents = await store.query(INCIDENTS, [("store_id", "==", store_id)])
+        # The Overview polls this read model every two seconds. Bound the
+        # global recent-delivery read using Firestore's automatic single-field
+        # index, then retain this deployment's store rows in memory.
+        recent_intervention_requests = await store.query(
+            INTERVENTION_REQUESTS,
+            [],
+            order_by="created_at",
+            descending=True,
+            limit=OUTBOUND_NOTIFICATION_LIMIT,
+        )
+        intervention_requests = [
+            request
+            for request in recent_intervention_requests
+            if request.get("store_id") == store_id
+        ]
         active_incidents = [
             {
                 "incident_id": doc.get("incident_id"),
@@ -638,6 +705,9 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
             "todays_brief_id": todays_brief_id,
             "active_incidents": active_incidents,
             "active_incident_count": len(active_incidents),
+            "outbound_notifications": _outbound_notifications(
+                incidents, intervention_requests
+            ),
             "goal": (
                 {
                     "goal_id": goal.get("goal_id"),

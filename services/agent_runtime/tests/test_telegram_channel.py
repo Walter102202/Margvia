@@ -202,6 +202,7 @@ async def test_failed_send_is_persisted_on_the_intervention_request(
         "intervention_requests", stored["intervention_request_id"]
     )
     assert persisted["channel_delivery"]["status"] == "FAILED"
+    assert persisted["channel_delivery"]["channel"] == "telegram"
     assert "500" in persisted["channel_delivery"]["error"]
     assert BOT_TOKEN not in json.dumps(persisted)
 

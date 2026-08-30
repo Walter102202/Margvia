@@ -118,7 +118,13 @@ async def create_intervention_request(
             await platform.store.patch(
                 INTERVENTION_REQUESTS,
                 request.intervention_request_id,
-                {"channel_delivery": {"status": "FAILED", "error": str(exc)}},
+                {
+                    "channel_delivery": {
+                        "channel": getattr(channel, "channel_name", type(channel).__name__),
+                        "status": "FAILED",
+                        "error": str(exc),
+                    }
+                },
                 expected_version=int(stored["_version"]),
             )
     return stored
