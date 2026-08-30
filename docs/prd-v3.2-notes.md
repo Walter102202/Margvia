@@ -1,3 +1,9 @@
+> **Superseded (2026-08-30).** Adopted by `Margvia_PRD_v4.0.md`: the compile rules are
+> specified in §34.4 and §34.5; the thread requirements that are not built (missing facts in
+> merchant language, the link to the replan the guidance caused) are a `Pending (v4)` callout in
+> §22.3.1 with a row in Appendix A.5. Kept as the historical note; do not extend it — new deltas
+> go to the "PRD notes (next revision)" list in `docs/reference.md`.
+
 # PRD v3.2 — Candidate deltas
 
 This file records product-contract changes discovered after PRD v3.1. It is not an

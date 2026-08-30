@@ -3,7 +3,7 @@
 ## Product Authority and Repository Layout
 
 Margvia is a Python 3.13 `uv` workspace with a Next.js 16 frontend. Treat
-`Margvia_PRD_v3.1.md` as the product authority. Resolve PRD citations through
+`Margvia_PRD_v4.0.md` as the product authority. Resolve PRD citations through
 `docs/prd-index.md` before opening the full document. Use `docs/reference.md` as the compact
 lookup for registries, policy rules, detectors, HTTP routes, and name mappings.
 

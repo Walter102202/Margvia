@@ -4,7 +4,7 @@ The charter for how work is done in this repository. Read it before your first c
 
 It complements, and does not repeat:
 
-- **`Margvia_PRD_v3.1.md`** — what the product must do (the authority).
+- **`Margvia_PRD_v4.0.md`** — what the product must do (the authority).
 - **`README.md`** — what Margvia is and how to run it.
 - **`docs/architecture.md`** — how it is built.
 - **`CLAUDE.md`** — instructions for AI agents working in this repo.
@@ -25,7 +25,7 @@ Every change to this repo must leave that invariant intact. If a change makes th
 
 ## 2. Non-negotiables
 
-1. **The PRD is the authority.** `Margvia_PRD_v3.1.md` at the repo root. Cite it as "PRD section N" in code, docs, tests and commit messages — the dominant form in the repo (an older minority writes "PRD §N" or bare "PRD N"; all are findable by grepping for `PRD`). `docs/prd-index.md` maps every section number to what it covers.
+1. **The PRD is the authority.** `Margvia_PRD_v4.0.md` at the repo root. Cite it as "PRD section N" in code, docs, tests and commit messages — the dominant form in the repo (an older minority writes "PRD §N" or bare "PRD N"; all are findable by grepping for `PRD`). `docs/prd-index.md` maps every section number to what it covers.
 2. **Deviations from the PRD are documented, never silent.** If the implementation knowingly departs from the spec, the deviation and its reasoning are written down next to the thing that deviates (see the ranking deviation from PRD §16.4, documented in `docs/architecture.md` §3).
 3. **The LLM proposes; code controls.** Do not move a deterministic decision — forecast, detector, policy rule, tool execution, idempotency, rollback, ranking — behind a model call.
 4. **No raw event invokes the model.** Ever.

@@ -192,10 +192,12 @@ realized revenue, and Shopify inventory snapshots—not order deltas—own real-
 **Outbound merchant channel** (`margvia_agents.channels`, design extension;
 docs/telegram-channel.md): `ConsoleThreadChannel` (default) or `TelegramChannel`
 (`MARGVIA_TELEGRAM_ENABLED=true`), selected in `agent_runtime` `app.py`. Fired by
-code at exactly three points — `ACTION_EXECUTED` after a successful plan
+code at exactly four points — `ACTION_EXECUTED` after a successful plan
 execution, `ROLLED_BACK` after the verifier's rollback, `POLICY_BLOCKED` through
-the existing intervention request — never a tool the model can pick, outbound
-only, best-effort; the delivery outcome is persisted (`incidents.notifications`
+the existing intervention request, and `STOCK_EXHAUSTED` when a storefront purchase
+drains a SKU to zero (a business fact sent by the push handler with no ADK run,
+`margvia_agents.notices.announce_stock_exhausted`) — never a tool the model can pick,
+outbound only, best-effort; the delivery outcome is persisted (`incidents.notifications`
 / `intervention_requests.channel_delivery`) and shown as the `notification_sent`
 trace stage. A bounded run's `workflow_run_id` is derived from the trigger
 identity (`margvia_agents.runner.derive_workflow_run_id`), so a redelivery maps
@@ -584,40 +586,11 @@ mid-object (`margvia_agents.graph.output_token_limit`). The planner's bound is m
 at least the general one — raising `MARGVIA_MODEL_MAX_OUTPUT_TOKENS` above the planner's
 makes the stage with the most to say the smaller one — and nothing enforces it.
 
-## PRD v3.2 notes
+## PRD notes (next revision)
 
-Changes made after `Margvia_PRD_v3.1.md` was consolidated (PR #58). The PRD is the
-authority; this list is what the next revision has to absorb, in section order.
+What the next PRD revision has to absorb, in section order. The PRD is the authority;
+nothing here is a specification until a revision adopts it. Every entry recorded up to
+2026-08-30 was adopted by `Margvia_PRD_v4.0.md` — Appendix A.7 of that document says where
+each landed — so the list starts empty again.
 
-- **§9.3 (daily review)** — the gate decides whether the agent *plans*, never whether the
-  merchant is told how the store is doing. `ingest.py` publishes the `daily_review` trigger
-  for **both** gate outcomes; a `SUPPRESSED` review runs LoadContext → `MorningBriefWriter`
-  only and ends `NO_ACTION`. One extra short model call per business day.
-- **§9.2 point 5 / §22.3 (decisions)** — `GET /v1/decisions` lists incident-less strategic
-  runs (`goal_activation`, `daily_review`) beside incidents. A strategic run has **no**
-  `IncidentStatus`: its merchant status is derived from its verification and every value it
-  can take is settled wording, because a run without an incident never replans.
-- **§10.2 / §13 (marketing budget)** — the goal's `maximum_marketing_spend` is checked
-  against spend incurred **since activation, per campaign**, not against
-  `BusinessSnapshot.marketing_spend_total`. The snapshot aggregate keeps its meaning (store
-  lifetime); the goal freezes `marketing_spend_baseline` at `goal.activated`.
-- **§15.3 (stages)** — a seventh `StageSpec`, `MorningBriefWriter`, prose only: its schema
-  failure never touches the run's decision, status or executed tools. `StageSpec.post_validate`
-  is new: a deterministic contract that needs the run's context (`mentions ⊆ context`) sharing
-  the single repair retry.
-- **§18 (statuses)** — unchanged. This work deliberately added **no** `IncidentStatus`.
-- **§21 (API)** — new: `GET /v1/goals/{id}/marketing-ledger`, `GET /v1/goals/{id}/briefs`,
-  `GET /v1/goals/{id}/briefs/{business_date}`; `GET /v1/dashboard` gains `last_daily_review`,
-  `morning_brief` and `todays_brief_id`; `GET /v1/decisions/{id}` gains `kind`, `day_index`
-  and (daily reviews only) `morning_brief`; `GET /v1/operating-summary` gains
-  `changes_sentence` / `changes_count`.
-- **New first-class collection** — `daily_briefs`, one document per `(goal_id,
-  business_date)`, id derived from that pair so a redelivered review is never written or
-  billed twice. Like every mutable document it carries `store_id`, `_version`, `_updated_at`.
-- **§17 (tools)** — unchanged; no tool was added.
-- **§23 (business clock) / §34 (Scenario Lab)** — a run day opens at 08:00 UTC
-  (`business_clock.OPEN_HOUR`, `business_day_open`): `reset` anchors `virtual_start` there,
-  timeline `at_offset_s` counts from opening, the daily review and the morning brief fall on
-  the 08:00 boundary, and Console daily sales bucket by `business_day_date` — one day boundary
-  for Lab, Console and brief. The seed history still shifts to UTC midnight (`utc_day_start`).
-
+- (nothing pending)
