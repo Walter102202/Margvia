@@ -13,6 +13,7 @@ from . import (  # noqa: F401
     action_planner,
     commerce_director,
     incident_directive_compiler,
+    morning_brief,
     objective_compiler,
     risk_auditor,
     verifier_summary,

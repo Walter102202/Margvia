@@ -21,13 +21,18 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 RUNNER = REPO_ROOT / "evals" / "runner.py"
 REPORT = REPO_ROOT / "evals" / "out" / "report.json"
 
-SUITES = (
-    "diagnosis",
-    "planning",
-    "policy_compliance",
-    "tool_trajectories",
-    "incident_directives",
-)
+#: Minimum curated coverage per suite. Six for the decision suites; the
+#: morning brief is one short prose stage whose whole contract is three
+#: situations — on pace, behind pace, budget nearly exhausted.
+MINIMUM_CASES = {
+    "diagnosis": 6,
+    "planning": 6,
+    "policy_compliance": 6,
+    "tool_trajectories": 6,
+    "incident_directives": 6,
+    "morning_brief": 3,
+}
+SUITES = tuple(MINIMUM_CASES)
 
 
 @pytest.fixture(scope="module")
@@ -181,7 +186,7 @@ def test_eval_runner_exits_zero_on_fake_backend():
     assert report["backend"] == "fake"
     assert report["total"] > 0
     assert report["passed"] == report["total"]
-    # Every suite ran with its minimum curated coverage (>= 6 cases each).
-    for suite in SUITES:
-        assert report["suites"][suite]["total"] >= 6, suite
+    # Every suite ran with its minimum curated coverage.
+    for suite, minimum in MINIMUM_CASES.items():
+        assert report["suites"][suite]["total"] >= minimum, suite
         assert report["suites"][suite]["passed"] == report["suites"][suite]["total"]

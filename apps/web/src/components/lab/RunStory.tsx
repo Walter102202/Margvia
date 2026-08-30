@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { isStrategicDecision } from "@/lib/console";
 import { aggregateBusinessActivity, storyStage } from "@/lib/lab";
 import type { BusinessStage, LabAggregate } from "@/lib/lab";
 import { isStoryInFlight } from "@/lib/narrative";
@@ -78,13 +79,25 @@ export default function RunStory({
   goalSummary?: GoalSummary | null;
 }) {
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
-  const visibleStories = decisions.slice(0, 3);
+  // Only an incident is a "situation". A strategic decision (goal activation,
+  // daily review) is Margvia acting on the goal itself: it has no incident id,
+  // so every artifact join in `storyStage` misses it and a change that is
+  // already live and verified would render at "Situation found" and count as a
+  // situation in flight. Strategic decisions are first-class in the Console
+  // decisions workspace; this panel — and its stage rail, its counts and the
+  // day cards below — stays about situations.
+  const situations = decisions.filter(
+    (decision) => !isStrategicDecision(decision.kind),
+  );
+  const visibleStories = situations.slice(0, 3);
   const story =
     visibleStories.find((candidate) => candidate.decision_id === selectedStoryId) ??
     visibleStories[0] ??
     null;
   const stage = story ? storyStage(story, aggregate) : null;
-  const inFlightCount = decisions.filter((decision) => isStoryInFlight(decision.status)).length;
+  const inFlightCount = situations.filter((decision) =>
+    isStoryInFlight(decision.status),
+  ).length;
   const events = run.injected_events
     .map((eventId) => aggregate.eventsById[eventId])
     .filter((event) => event !== undefined);
@@ -105,7 +118,7 @@ export default function RunStory({
           {statusSentence(
             run,
             inFlightCount,
-            decisions.length,
+            situations.length,
             story && stage ? { headline: story.headline, stage } : null,
           )}
         </h2>
@@ -147,9 +160,14 @@ export default function RunStory({
             })}
           </div>
         )}
-        {decisions.length > 3 && (
+        {decisions.length > visibleStories.length && (
           <p className="mb-4 text-[12px] text-moss">
-            Showing the {visibleStories.length} highest-priority situations.{" "}
+            {visibleStories.length > 0 && (
+              <>
+                Showing the {visibleStories.length} highest-priority{" "}
+                {visibleStories.length === 1 ? "situation" : "situations"}.{" "}
+              </>
+            )}
             <Link
               href="/console/decisions"
               className="text-brass underline underline-offset-4 hover:text-ink"
@@ -187,7 +205,7 @@ export default function RunStory({
           items={activity}
           weekly={run.scenario_id === "weekly_autopilot"}
           virtualStart={run.virtual_start}
-          stories={decisions}
+          stories={situations}
           totalDays={7}
         />
       </section>

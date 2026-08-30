@@ -181,6 +181,18 @@ def _group_by(documents: list[dict], field: str) -> dict[str, list[dict]]:
     return grouped
 
 
+def _group_by_plan_owner(
+    documents: list[dict], run_by_plan_id: dict[str, str]
+) -> dict[str, list[dict]]:
+    """Group plan-linked artifacts under the run that executed their plan."""
+    grouped: dict[str, list[dict]] = {}
+    for document in documents:
+        run_id = run_by_plan_id.get(str(document.get("plan_id") or ""))
+        if run_id:
+            grouped.setdefault(run_id, []).append(document)
+    return grouped
+
+
 def _documents_for_stores(documents: list[dict], store_ids: set[str]) -> list[dict]:
     """Keep only artifacts explicitly owned by the store; every production
     writer stamps ``store_id``, so an unscoped document is dropped rather than
@@ -574,9 +586,223 @@ async def assemble_incident_traces(
     return traces
 
 
+def _executed_plan_ids(runs: list[dict], plans: list[dict]) -> list[str]:
+    """The plans these runs actually executed — the only ones with later artifacts.
+
+    Every candidate plan's id would multiply the Firestore ``in`` chunks by the
+    number of plans per run for nothing: only the selected plan ever grows an
+    action ledger row or a verification.
+    """
+    plan_ids = [
+        str(run["selected_plan_id"]) for run in runs if run.get("selected_plan_id")
+    ]
+    plan_ids.extend(
+        str(plan["plan_id"])
+        for plan in plans
+        if plan.get("plan_id")
+        and (plan.get("selected") is True or str(plan.get("status") or "") == "EXECUTED")
+    )
+    return list(dict.fromkeys(plan_ids))
+
+
+async def assemble_run_traces(
+    store: DocumentStore,
+    runs: list[dict],
+) -> dict[str, dict[str, Any]]:
+    """Assemble the timeline of strategic runs that never opened an incident.
+
+    A ``goal_activated`` / ``daily_review`` run (PRD 9.2 point 5, 9.3) executes a
+    real plan without a detector signal or an incident, so every artifact it
+    produced is reachable only by ``workflow_run_id`` — the incident-keyed
+    assembly above finds nothing. Same stage vocabulary, same artifact envelope;
+    the ``incident`` slot is an empty mapping and ``status`` is ``None`` because
+    a strategic run has no incident state machine to report.
+
+    What a run produced is keyed on the run; what happened to its decision
+    AFTERWARDS is keyed on the plan — see ``_executed_plan_ids``.
+    """
+    run_ids = [
+        str(run["workflow_run_id"]) for run in runs if run.get("workflow_run_id")
+    ]
+    if not run_ids:
+        return {}
+    owned_store_ids = {str(run.get("store_id") or "") for run in runs}
+    correlations = [str(run.get("correlation_id") or "") for run in runs]
+    goal_ids = [str(run.get("goal_id") or "") for run in runs]
+
+    model_calls, plans, detector_rows, goal_revisions = await asyncio.gather(
+        _query_by_values(store, MODEL_CALLS, "workflow_run_id", run_ids),
+        _query_by_values(store, PLANS, "workflow_run_id", run_ids),
+        _query_by_values(store, DETECTOR_RUNS, "correlation_id", correlations),
+        _query_by_values(store, GOAL_REVISIONS, "goal_id", goal_ids),
+    )
+    model_calls = _documents_for_stores(model_calls, owned_store_ids)
+    plans = _documents_for_stores(plans, owned_store_ids)
+    detector_runs = _deduplicate_documents(
+        _documents_for_stores(detector_rows, owned_store_ids)
+    )
+    goal_revisions = _documents_for_stores(goal_revisions, owned_store_ids)
+
+    # An incident trace reaches an executed plan's LATER artifacts through
+    # ``incident_id``. A strategic run has no incident, and its own
+    # ``workflow_run_id`` cannot answer for them: a verification is evaluated by
+    # its own bounded run (PRD 24.3), which rewrites the verification
+    # document's ``workflow_run_id`` to that run's id, and the rollback it may
+    # order is filed in the action ledger under that same verification run.
+    # Keyed on the planning run, an evaluated verdict and the reversal it
+    # triggered would both vanish — the merchant would read "Measuring results"
+    # forever beside a change that had already been undone in the store. The
+    # stable link is the plan the decision executed, which no later run rewrites.
+    run_by_plan_id = {
+        str(run["selected_plan_id"]): str(run.get("workflow_run_id") or "")
+        for run in runs
+        if run.get("selected_plan_id")
+    }
+    run_by_plan_id.update(
+        {
+            str(plan["plan_id"]): str(plan.get("workflow_run_id") or "")
+            for plan in plans
+            if plan.get("plan_id")
+        }
+    )
+    executed_plan_ids = _executed_plan_ids(runs, plans)
+    actions, verifications = await asyncio.gather(
+        _query_by_values(store, ACTIONS, "plan_id", executed_plan_ids),
+        _query_by_values(store, VERIFICATIONS, "plan_id", executed_plan_ids),
+    )
+    actions = _documents_for_stores(actions, owned_store_ids)
+    verifications = _documents_for_stores(verifications, owned_store_ids)
+
+    event_ids = [str(run.get("root_trigger_id") or "") for run in runs]
+    for detector_run in detector_runs:
+        event_ids.extend(str(value) for value in detector_run.get("input_event_ids", []))
+    generated_event_ids = [
+        str(event_id)
+        for action in actions
+        for event_id in action.get("generated_event_ids", [])
+    ]
+    events = _documents_for_stores(
+        await _query_by_values(store, EVENTS, "event_id", event_ids + generated_event_ids),
+        owned_store_ids,
+    )
+    events_by_id = {
+        str(event["event_id"]): event for event in events if event.get("event_id")
+    }
+
+    calls_by_run = _group_by(model_calls, "workflow_run_id")
+    plans_by_run = _group_by(plans, "workflow_run_id")
+    actions_by_run = _group_by_plan_owner(actions, run_by_plan_id)
+    verifications_by_run = _group_by_plan_owner(verifications, run_by_plan_id)
+    detector_runs_by_correlation = _group_by(detector_runs, "correlation_id")
+    revisions_by_goal = _group_by(goal_revisions, "goal_id")
+
+    traces: dict[str, dict[str, Any]] = {}
+    for run in runs:
+        run_id = str(run.get("workflow_run_id") or "")
+        if not run_id:
+            continue
+        correlation_id = str(run.get("correlation_id") or "")
+        trace_detector_runs = list(detector_runs_by_correlation.get(correlation_id, []))
+        trace_input_event_ids: list[str] = []
+        if run.get("root_trigger_id"):
+            trace_input_event_ids.append(str(run["root_trigger_id"]))
+        for detector_run in trace_detector_runs:
+            trace_input_event_ids.extend(
+                str(event_id) for event_id in detector_run.get("input_event_ids", [])
+            )
+        input_events = [
+            events_by_id[event_id]
+            for event_id in dict.fromkeys(trace_input_event_ids)
+            if event_id in events_by_id
+        ]
+        trace_model_calls = sorted(
+            calls_by_run.get(run_id, []),
+            key=lambda row: str(row.get("started_at") or ""),
+        )
+        trace_plans = sorted(
+            plans_by_run.get(run_id, []),
+            key=lambda row: str(row.get("created_at") or row.get("_updated_at") or ""),
+        )
+        trace_actions = sorted(
+            actions_by_run.get(run_id, []),
+            key=lambda row: str(row.get("started_at") or ""),
+        )
+        trace_generated_events = [
+            events_by_id[str(event_id)]
+            for action in trace_actions
+            for event_id in action.get("generated_event_ids", [])
+            if str(event_id) in events_by_id
+        ]
+        trace_verifications = sorted(
+            verifications_by_run.get(run_id, []),
+            key=lambda row: str(row.get("evaluated_at") or row.get("scheduled_for") or ""),
+        )
+        timeline = _build_timeline(
+            incident=None,
+            input_events=input_events,
+            detector_runs=trace_detector_runs,
+            signals=[],
+            agent_runs=[run],
+            model_calls=trace_model_calls,
+            plans=trace_plans,
+            actions=trace_actions,
+            generated_events=trace_generated_events,
+            verifications=trace_verifications,
+        )
+        traces[run_id] = {
+            "incident_id": "",
+            "workflow_run_id": run_id,
+            "trigger_type": run.get("trigger_type"),
+            "correlation_id": correlation_id,
+            "root_trigger_id": run.get("root_trigger_id"),
+            "goal_id": run.get("goal_id"),
+            "status": None,
+            "timeline": timeline,
+            "artifacts": {
+                "incident": {},
+                "events": input_events,
+                "detector_runs": trace_detector_runs,
+                "signals": [],
+                "agent_runs": [run],
+                "model_calls": trace_model_calls,
+                "plans": trace_plans,
+                "actions": trace_actions,
+                "generated_events": trace_generated_events,
+                "verifications": trace_verifications,
+                "intervention_requests": [],
+                "merchant_instructions": [],
+                "goal_amendments": [],
+                "goal_revisions": sorted(
+                    revisions_by_goal.get(str(run.get("goal_id") or ""), []),
+                    key=lambda item: int(item.get("version", 0)),
+                ),
+            },
+            "trace_refs": _collect_trace_refs(
+                input_events + trace_generated_events,
+                [run],
+                trace_model_calls,
+                trace_actions,
+                trace_verifications,
+            ),
+        }
+    return traces
+
+
+async def assemble_run_trace(
+    store: DocumentStore, workflow_run_id: str
+) -> dict[str, Any] | None:
+    """Return the timeline of one incident-less strategic run (None if absent)."""
+    run = await store.get(AGENT_RUNS, workflow_run_id)
+    if run is None:
+        return None
+    with business_span("agent_run.trace", {"workflow_run_id": workflow_run_id}):
+        traces = await assemble_run_traces(store, [run])
+    return traces.get(workflow_run_id)
+
+
 def _build_timeline(
     *,
-    incident: dict,
+    incident: dict | None,
     input_events: list[dict],
     detector_runs: list[dict],
     signals: list[dict],
@@ -636,15 +862,16 @@ def _build_timeline(
             )
         )
 
-    entries.append(
-        _entry(
-            "incident_opened",
-            incident.get("opened_at"),
-            "incident",
-            incident.get("incident_id"),
-            incident,
+    if incident is not None:
+        entries.append(
+            _entry(
+                "incident_opened",
+                incident.get("opened_at"),
+                "incident",
+                incident.get("incident_id"),
+                incident,
+            )
         )
-    )
 
     for request in intervention_requests:
         entries.append(
@@ -856,7 +1083,7 @@ def _build_timeline(
     # by what caused them (see ``_timeline_rank``): an ACTION_EXECUTED notice
     # after the verification was scheduled, a ROLLED_BACK notice after the
     # verification result that triggered the rollback.
-    for notification in incident.get("notifications") or []:
+    for notification in (incident or {}).get("notifications") or []:
         if not isinstance(notification, dict):
             continue
         entries.append(
@@ -868,6 +1095,12 @@ def _build_timeline(
                 notification,
             )
         )
+
+    # A strategic run has no incident, so it has no terminal incident decision:
+    # its timeline closes on the verification result like any other read.
+    if incident is None:
+        entries.sort(key=lambda e: (_timeline_rank(e), e["occurred_at"]))
+        return entries
 
     status = str(incident.get("status", ""))
     if status == "CLOSED_BY_MERCHANT":

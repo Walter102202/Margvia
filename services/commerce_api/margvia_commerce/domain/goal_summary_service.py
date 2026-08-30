@@ -39,6 +39,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from margvia_domain.business_clock import business_now_from_run, latest_scenario_run
+from margvia_domain.marketing_ledger import goal_marketing_spend
 from margvia_forecasting import days_of_supply
 from margvia_obs import business_span
 from margvia_platform.ports import DocumentStore, Platform
@@ -62,6 +63,7 @@ INTERVENTION_REQUESTS = "intervention_requests"
 MERCHANT_INSTRUCTIONS = "merchant_instructions"
 GOAL_AMENDMENTS = "goal_amendments"
 EVENTS = "events"
+CAMPAIGNS = "campaigns"
 
 SCHEMA_VERSION = 1
 
@@ -150,7 +152,7 @@ def _inventory_coverage_days_min(snapshot: dict) -> float | None:
     return round(min(coverage), 2) if coverage else None
 
 
-def _financials(goal: dict, snapshot: dict | None) -> dict[str, Any]:
+def _financials(goal: dict, snapshot: dict | None, campaigns: list[dict]) -> dict[str, Any]:
     hard = goal.get("hard_constraints") or {}
     minimum_margin = hard.get("minimum_gross_margin_pct")
     max_spend = hard.get("maximum_marketing_spend")
@@ -181,7 +183,9 @@ def _financials(goal: dict, snapshot: dict | None) -> dict[str, Any]:
         if goal_baseline is not None
         else float(extras.get("baseline_weekly_revenue", current_forecast))
     )
-    spend = float(snapshot.get("marketing_spend_total", 0.0))
+    # Goal-scoped, not the store's lifetime campaign spend: the summary
+    # reports the constraint the merchant set (margvia_domain.marketing_ledger).
+    spend = goal_marketing_spend(goal, campaigns)
     stock: dict[str, dict] = snapshot.get("stock") or {}
     stocked_out = sorted(
         sku for sku, position in stock.items() if int(position.get("available", 0)) <= 0
@@ -250,6 +254,7 @@ async def build_goal_summary(platform: Platform, goal_id: str) -> dict[str, Any]
         ]
         amendments = await store.query(GOAL_AMENDMENTS, by_goal)
         agent_runs = await store.query(AGENT_RUNS, by_goal)
+        campaigns = await store.query(CAMPAIGNS, [("store_id", "==", store_id)])
         events = await store.query(
             EVENTS,
             [
@@ -342,7 +347,7 @@ async def build_goal_summary(platform: Platform, goal_id: str) -> dict[str, Any]
                 },
                 "rollbacks": {"total": len(rollbacks), "by_actor": _count_by(rollbacks, "actor")},
             },
-            "financials": _financials(goal, snapshot),
+            "financials": _financials(goal, snapshot, campaigns),
             "autonomy": {
                 "approvals_required": 0,
                 "review_requests_opened": {

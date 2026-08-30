@@ -104,6 +104,25 @@ async def test_daily_due_route_feeds_the_signal_worker_gate():
     assert gate["decision"] == "SUPPRESSED"
     assert gate["reason_code"] == "BELOW_THRESHOLD"
 
+    # ... and the suppressed gate still produced the merchant's morning brief:
+    # PRD 9.3 decides whether Margvia PLANS, not whether the merchant is told
+    # how the store is doing (design extension, docs/reference.md).
+    runs = await platform.store.query("agent_runs", [("trigger_type", "==", "daily_review")])
+    assert len(runs) == 1
+    assert runs[0]["status"] == "NO_ACTION"
+    assert runs[0]["agents_visited"] == ["LoadContext", "MorningBriefWriter"]
+    briefs = await platform.store.query("daily_briefs", [("goal_id", "==", goal_id)])
+    assert len(briefs) == 1
+    assert briefs[0]["status"] == "SUCCESS"
+    assert briefs[0]["gate_decision"] == "SUPPRESSED"
+    assert briefs[0]["headline"]
+    assert briefs[0]["workflow_run_id"] == runs[0]["workflow_run_id"]
+    # The brief is dated by the REVIEW's instant, carried on the trigger all
+    # the way from the emitted root event — not by whatever the clock reads
+    # once the run is over.
+    assert briefs[0]["business_date"] == ANCHOR.date().isoformat()
+    assert briefs[0]["generated_business_at"] == ANCHOR.isoformat()
+
 
 async def test_daily_due_route_without_goal_reaches_no_gate():
     settings, transport, platform = _build_stack()

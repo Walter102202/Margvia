@@ -10,6 +10,9 @@ same instant from the shared store.
 from datetime import UTC, datetime, timedelta
 
 from margvia_domain.business_clock import (
+    business_day_date,
+    business_day_index,
+    business_day_start,
     business_now_from_run,
     compute_business_clock,
 )
@@ -176,3 +179,42 @@ def test_business_now_from_run_returns_the_same_instant_as_datetime():
     now = business_now_from_run(run, REAL_NOW)
     assert now == VIRTUAL_START + timedelta(seconds=1000)
     assert business_now_from_run(None, REAL_NOW) == REAL_NOW
+
+
+# --- business days (not UTC calendar days) ----------------------------------------------------
+
+
+def test_business_day_starts_at_the_run_time_of_day_not_utc_midnight():
+    """A lab reset at 13:00 makes 13:00 the boundary of every business day."""
+    run = _run()
+    inside = VIRTUAL_START + timedelta(hours=20)  # 09:00 the NEXT calendar day
+    assert business_day_start(run, inside) == VIRTUAL_START
+    assert business_day_date(run, inside) == "2026-08-22"
+    # ...and the boundary itself opens the next business day.
+    boundary = VIRTUAL_START + timedelta(days=1)
+    assert business_day_start(run, boundary) == boundary
+    assert business_day_date(run, boundary) == "2026-08-23"
+
+
+def test_business_day_without_a_run_is_the_utc_calendar_day():
+    assert business_day_start(None, REAL_NOW) == datetime(2026, 8, 22, tzinfo=UTC)
+    assert business_day_date(None, REAL_NOW) == "2026-08-22"
+    # A run that has not started yet is still real time.
+    assert business_day_date(_run(status="ready"), REAL_NOW) == "2026-08-22"
+
+
+def test_business_day_index_counts_whole_days_since_the_run_started():
+    run = _run()
+    assert business_day_index(run, VIRTUAL_START) == 0
+    assert business_day_index(run, VIRTUAL_START + timedelta(hours=23)) == 0
+    # Review N fires exactly at virtual_start + N days and reviews day N.
+    assert business_day_index(run, VIRTUAL_START + timedelta(days=3)) == 3
+    assert business_day_index(None, REAL_NOW) is None
+
+
+def test_business_day_survives_a_frozen_or_finished_run():
+    """Pause/complete freeze the clock; the day boundary is still virtual_start."""
+    for status in ("paused", "completed", "extended", "failed"):
+        run = _run(status=status)
+        at = VIRTUAL_START + timedelta(days=2, hours=15)
+        assert business_day_date(run, at) == "2026-08-24"

@@ -11,10 +11,14 @@ import type {
   ContextDropReason,
   ContextProjection,
   DailySalesQuery,
+  DecisionKind,
   GoalContract,
   GoalContractDraft,
   GoalSummary,
   IncidentStatus,
+  MarketingLedgerDecision,
+  MarketingLedgerDecisionKind,
+  MarketingLedgerOrigin,
   RollbackAttribution,
   Severity,
   ToolName,
@@ -168,6 +172,39 @@ export const GOAL_SUMMARY_LABELS = {
   perThousandEvents: "per 1,000 events",
 } as const;
 
+// --------------------------------------------------------------------------
+// Marketing ledger: where the goal's budget went (margvia_domain.marketing_ledger)
+// --------------------------------------------------------------------------
+
+export const MARKETING_LEDGER_LABELS = {
+  title: "Where the budget went",
+  toggle: "Where the budget went",
+  empty: "No marketing spend since the goal started.",
+  /** Every ledger line on screen spent money AFTER activation, so a line
+   *  without a decision is unattributed spend — never older spend. */
+  noDecision: "Charged to this goal; no Margvia decision recorded.",
+  legacy:
+    "This goal was activated before Margvia started scoping marketing spend, so these figures are the store's lifetime campaign spend.",
+} as const;
+
+/** Origin badge: was the campaign inherited, or opened by Margvia? */
+export const MARKETING_ORIGIN_LABELS: Record<MarketingLedgerOrigin, string> = {
+  inherited: "Running when the goal started",
+  created_by_margvia: "Created by Margvia",
+};
+
+/** The decision Margvia made about the campaign, in the merchant's words. */
+export const MARKETING_DECISION_LABELS: Record<MarketingLedgerDecisionKind, string> = {
+  kept_at_activation: "Kept running by Margvia at activation",
+  paused: "Paused by Margvia",
+  created: "Created by Margvia",
+};
+
+/** The one place the null case is worded, so the panel cannot drift from it. */
+export function marketingDecisionLabel(decision: MarketingLedgerDecision | null): string {
+  return decision ? MARKETING_DECISION_LABELS[decision.kind] : MARKETING_LEDGER_LABELS.noDecision;
+}
+
 /** Signed percent label from a fraction: 0.0961 -> "+9.6%". */
 export function formatSignedPct(value: number | string | null | undefined, digits = 1): string {
   const parsed = toNumber(value);
@@ -299,6 +336,36 @@ export const INCIDENT_STATUSES: IncidentStatus[] = [
 ];
 
 export const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
+
+// --------------------------------------------------------------------------
+// Decision kinds (incident vs strategic run)
+// --------------------------------------------------------------------------
+
+export const DECISION_KIND_LABELS: Record<DecisionKind, string> = {
+  incident: "Situation",
+  goal_activation: "Goal activation",
+  daily_review: "Daily review",
+};
+
+/**
+ * Chip copy for a decision. A daily review names the goal day it covered, so
+ * seven of them in the inbox read as a sequence instead of seven identical rows.
+ */
+export function decisionKindLabel(
+  kind: DecisionKind | undefined,
+  dayIndex?: number | null,
+): string {
+  const label = DECISION_KIND_LABELS[kind ?? "incident"] ?? DECISION_KIND_LABELS.incident;
+  if (kind === "daily_review" && typeof dayIndex === "number") {
+    return `${label} · Day ${dayIndex}`;
+  }
+  return label;
+}
+
+/** Strategic decisions are the agent acting on the goal, not on a situation. */
+export function isStrategicDecision(kind: DecisionKind | undefined): boolean {
+  return kind === "goal_activation" || kind === "daily_review";
+}
 
 /** Attention color used for failure/critical states (palette has no red token). */
 export const ALERT = "#8a3b2e";

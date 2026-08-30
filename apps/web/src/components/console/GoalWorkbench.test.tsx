@@ -16,6 +16,7 @@ const apiMocks = vi.hoisted(() => ({
   currentGoal: null as Record<string, unknown> | null,
   goalCosts: null as Record<string, unknown> | null,
   goalSummary: null as Record<string, unknown> | null,
+  morningBriefs: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -29,6 +30,11 @@ vi.mock("@/lib/api", () => ({
   }),
   useGoalCosts: () => ({ data: apiMocks.goalCosts }),
   useGoalSummary: () => ({ data: apiMocks.goalSummary }),
+  useMorningBriefs: () => ({
+    data: { briefs: apiMocks.morningBriefs, count: apiMocks.morningBriefs.length },
+    error: undefined,
+    isLoading: false,
+  }),
 }));
 
 const provisionalDraft = {
@@ -116,6 +122,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  apiMocks.morningBriefs = [];
 });
 
 test("guides a short request while keeping its provisional contract visible", async () => {
@@ -227,4 +234,50 @@ test("presents an active goal as an outcome with technical evidence collapsed", 
   assert.ok(details);
   assert.equal(details.open, false);
   assert.equal(screen.getByText("Model usage").closest("details"), details);
+});
+
+
+test("lists every morning brief of the goal as the daily-review audit trail", () => {
+  apiMocks.currentGoal = { ...editedDraft, goal_id: "goal_active", status: "active" };
+  apiMocks.morningBriefs = [
+    {
+      brief_id: "brief_day2",
+      business_date: "2026-08-23",
+      day_index: 2,
+      generated_business_at: "2026-08-23T05:14:00+00:00",
+      workflow_run_id: "run_day2000000",
+      headline: "Day 2: revenue is behind pace.",
+      paragraphs: ["Yesterday was slow.", "Margvia discounted the serum."],
+      status: "SUCCESS",
+    },
+    {
+      brief_id: "brief_day1",
+      business_date: "2026-08-22",
+      day_index: 1,
+      generated_business_at: "2026-08-22T05:14:00+00:00",
+      workflow_run_id: "run_day1000000",
+      headline: "Day 1: revenue is on pace.",
+      paragraphs: ["A quiet start.", "Nothing needed changing."],
+      status: "SUCCESS",
+    },
+  ];
+
+  render(<GoalWorkbench />);
+
+  assert.ok(screen.getByRole("heading", { name: "Morning briefs" }));
+  assert.ok(screen.getByText("Day 2: revenue is behind pace."));
+  assert.ok(screen.getByText("Day 1: revenue is on pace."));
+  assert.ok(screen.getByText("Margvia discounted the serum."));
+});
+
+test("says so plainly when the goal has no morning brief yet", () => {
+  apiMocks.currentGoal = { ...editedDraft, goal_id: "goal_active", status: "active" };
+
+  render(<GoalWorkbench />);
+
+  assert.ok(
+    screen.getByText(
+      "No morning brief yet — Margvia writes one at the end of each daily review.",
+    ),
+  );
 });

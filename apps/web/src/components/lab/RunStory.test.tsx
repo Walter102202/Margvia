@@ -401,6 +401,8 @@ function story(id: string, headline: string): BusinessStory {
   return {
     decision_id: id,
     story_id: id,
+    kind: "incident",
+    day_index: null,
     opened_at: "2026-08-22T10:00:00Z",
     status: "Evaluating options",
     headline,
@@ -469,6 +471,38 @@ test("shows up to three selectable stories and links to the rest", async () => {
   assert.ok(
     screen.getByText("Gross margin is slipping below the goal's minimum — what happened."),
   );
+});
+
+test("a strategic decision is never counted or staged as a situation", () => {
+  render(
+    <RunStory
+      run={{ ...run, injected_events: [], virtual_start: "2026-08-22T00:00:00Z" }}
+      aggregate={aggregate()}
+      decisions={[
+        {
+          ...story("run_activation01", "Vitamin C Serum's discount changed from 0% to 8%"),
+          kind: "goal_activation",
+          status: "Measuring results",
+        },
+        story("inc_1", "Hair Oil may sell out before the goal ends"),
+      ]}
+      goalSource="Increase revenue while protecting margin."
+      productNamesBySku={{}}
+    />,
+  );
+
+  // A strategic decision carries no incident id, so every artifact join in
+  // `storyStage` misses it: staged here, a change that is already live would
+  // read "Situation found" and inflate the in-flight situation count.
+  assert.equal(screen.queryByText(/discount changed from 0% to 8%/), null);
+  assert.ok(
+    screen.getByText(
+      "The scenario is running. Margvia is watching your business — 1 situation in flight; " +
+        "“Hair Oil may sell out before the goal ends” has reached “Situation found”.",
+    ),
+  );
+  // The decisions link still counts every decision the Console lists.
+  assert.ok(screen.getByRole("link", { name: /all 2 decisions/i }));
 });
 
 test("the stage rail is scoped and labeled to the selected story", async () => {

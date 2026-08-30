@@ -18,13 +18,22 @@ from typing import Any
 from urllib.parse import quote
 
 from margvia_domain.business_clock import business_now
+from margvia_domain.latest_change import ExecutedChange, changes_made, count_word
 from margvia_platform.ports import DocumentStore, Platform
 
-from .trace_service import assemble_incident_trace, assemble_incident_traces
+from .causal_feed_service import DAILY_REVIEW_EVENT_TYPE, GATE_DETECTOR_NAME
+from .morning_brief_service import get_run_brief
+from .trace_service import (
+    assemble_incident_trace,
+    assemble_incident_traces,
+    assemble_run_trace,
+    assemble_run_traces,
+)
 
 PRODUCTS = "products"
 CAMPAIGNS = "campaigns"
 BUNDLES = "bundles"
+AGENT_RUNS = "agent_runs"
 
 _MERCHANT_STATUS = {
     "OPEN": "Evaluating options",
@@ -77,7 +86,58 @@ _NEEDS_REVIEW_STORY_STATUSES = frozenset(
     }
 )
 
-_COUNT_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}
+#: Decision kinds served by /v1/decisions. ``incident`` is a detected business
+#: situation; the other two are STRATEGIC runs — the agent acting on the goal
+#: itself, with no signal and no incident behind it (PRD 9.2 point 5, 9.3).
+#: They were executing real plans while the Console listed incidents only, so
+#: the merchant saw the numbers move with no decision to read.
+DECISION_KINDS: tuple[str, ...] = ("incident", "goal_activation", "daily_review")
+
+#: agent_run ``trigger_type`` -> decision kind.
+STRATEGIC_KIND_BY_TRIGGER: dict[str, str] = {
+    "goal_activated": "goal_activation",
+    "daily_review": "daily_review",
+}
+
+#: Run outcomes that ARE a decision worth reading. ``SUCCESS`` executed a plan;
+#: ``NO_ACTION`` is the deliberate "permitted options existed and none scored
+#: above zero" verdict (PRD 16.4) — the one most daily reviews reach, and the
+#: reason the review had nothing to link to. Every other status is a failure of
+#: the run, not a decision about the business, and stays out of the inbox.
+STRATEGIC_RUN_STATUSES = frozenset({"SUCCESS", "NO_ACTION"})
+
+#: Verification verdict -> the incident status whose merchant wording says the
+#: same thing. A strategic run has no incident state machine, so it borrows the
+#: vocabulary from ``_MERCHANT_STATUS`` instead of inventing an IncidentStatus.
+#:
+#: The borrowed wording must describe what the verifier ACTUALLY does for a run
+#: with no incident, which is not what it does for one with an incident:
+#:
+#: * ``UNDERPERFORMING`` replans an incident; ``verifier._replan`` refuses to
+#:   replan without one (the replan budget is defined per incident, so an
+#:   incident-less replan would be unbounded) and records
+#:   ``ReplanSkippedNoIncident``. Nothing further ever happens to the decision,
+#:   so "Adjusting strategy" would be in-flight work that never comes — and its
+#:   status rank would pin it near the top of the inbox forever.
+#: * ``INCONCLUSIVE`` earns exactly one window extension (PRD 9.5). While that
+#:   extension is pending the run is genuinely still being measured; once the
+#:   second read lands the verifier treats it as a terminal failure.
+#:   ``_measurement_continues`` tells the two apart from the document.
+#: * ``HARMFUL`` / ``POLICY_BREACH`` roll back with or without an incident, but
+#:   only "Change reversed" if the reversal landed — an incident records a
+#:   failed rollback by transitioning to FAILED, and a strategic run has no
+#:   state to record it in, so ``_reversal_failed`` reads the ledger instead.
+#:
+#: Every entry here is therefore a TERMINAL verdict; the two ongoing cases
+#: (pending verification, pending extension) are decided before this lookup.
+_STRATEGIC_STATUS_BY_OUTCOME = {
+    "SUCCESS": "RESOLVED",
+    "UNDERPERFORMING": "FAILED",
+    "HARMFUL": "ROLLED_BACK",
+    "POLICY_BREACH": "ROLLED_BACK",
+    "INCONCLUSIVE": "FAILED",
+}
+
 _SNAPSHOT_TTL_SECONDS = 3.0
 #: Every status except RESOLVED. These load into the inbox ahead of the
 #: bounded recent-history capacity (PRD 22.3), so a story the agent closed
@@ -168,6 +228,15 @@ def _business_moment(doc: dict, field: str) -> Any:
     so the real stamp remains the fallback.
     """
     return doc.get(f"business_{field}") or doc.get(field)
+
+
+def _instant(value: Any) -> datetime | None:
+    """Parse a persisted ISO stamp into an aware datetime (None when unusable)."""
+    try:
+        stamp = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)
 
 
 def _format_moment(value: Any) -> str | None:
@@ -644,7 +713,57 @@ def _post_rollback_sentence(verification: dict, docs: list[dict], subject: str) 
     )
 
 
-def _verification_outcome(trace: dict) -> tuple[str | None, str | None]:
+#: The compensating tool call, not a decision of its own: it undoes a step the
+#: run already took, so it never names what the run decided.
+_ROLLBACK_TOOL = "rollback_action"
+
+
+def _reversal_failed(trace: dict) -> bool:
+    """True when a compensating call was filed and did not complete.
+
+    "The harmful change was reversed" is a claim about the connected store, so
+    the action ledger has to back it: the gateway files the ``rollback_action``
+    row with its real status, and a multi-step plan is only reversed when every
+    step is.
+    """
+    return any(
+        str(action.get("tool") or "") == _ROLLBACK_TOOL
+        and str(action.get("status") or "") not in {"SUCCESS", "SKIPPED_IDEMPOTENT"}
+        for action in trace["artifacts"].get("actions") or []
+    )
+
+
+def _measurement_continues(verification: dict) -> bool:
+    """True while the verifier is still scheduled to read this verification again.
+
+    The only re-read it ever schedules is the single window extension an
+    ``INCONCLUSIVE`` verdict earns (PRD 9.5), recorded on the document as
+    ``extension_count`` plus the business instant the extended verdict is due.
+    Before that instant the run is genuinely still being measured; at or after
+    it the second read has landed and the verdict is final — for an incident
+    the verifier fails it, and for an incident-less strategic run nothing
+    further happens at all. Without the extension bookkeeping the extension is
+    still to come, so the run is measuring either way.
+    """
+    if int(_number(verification.get("extension_count")) or 0) < 1:
+        return True
+    due = _instant(_business_moment(verification, "due_at"))
+    evaluated = _instant(_business_moment(verification, "evaluated_at"))
+    if due is None or evaluated is None:
+        return True
+    return evaluated < due
+
+
+def _verification_outcome(
+    trace: dict, *, strategic: bool = False
+) -> tuple[str | None, str | None]:
+    """The verdict sentence, and (before a verdict) when one is due.
+
+    ``strategic`` marks an incident-less run: the verifier's next decision after
+    an UNDERPERFORMING read is a replan, and the replan budget is defined per
+    incident, so a run without one gets no replan at all. Claiming Margvia
+    "adjusted its strategy" there would narrate work that never happens.
+    """
     docs = list(trace["artifacts"].get("verifications") or [])
     # Only outcome verifications carry a PRD 9.5 verdict; a post-rollback read
     # is folded into the sentence of the verdict it explains.
@@ -661,14 +780,21 @@ def _verification_outcome(trace: dict) -> tuple[str | None, str | None]:
     observed = _number(verification.get("observed_value"))
     metric = str(verification.get("primary_metric") or "")
     outcome = str(verification.get("outcome") or "")
+    # A rollback the ledger records as failed leaves the change live: the
+    # merchant must not read that it was reversed (PRD 24.4 — the audit trail
+    # is what the narrative reports, never the intent).
+    reversal_failed = _reversal_failed(trace)
     if metric == "stockout_probability" and baseline is not None and observed is not None:
         direction = "decreased" if observed < baseline else "increased"
         result = f"Stockout risk {direction} from {_percent(baseline)} to {_percent(observed)}."
         if outcome == "SUCCESS":
             result += " The change met its target."
         elif outcome in {"HARMFUL", "POLICY_BREACH"}:
-            result += " The harmful change was reversed."
-            result += _post_rollback_sentence(verification, docs, "stockout risk")
+            if reversal_failed:
+                result += " Margvia could not undo the change; it is still in place."
+            else:
+                result += " The harmful change was reversed."
+                result += _post_rollback_sentence(verification, docs, "stockout risk")
         return result, None
     if outcome:
         metric_labels = {
@@ -702,14 +828,26 @@ def _verification_outcome(trace: dict) -> tuple[str | None, str | None]:
         if outcome == "SUCCESS":
             result += " The change met its target."
         elif outcome == "UNDERPERFORMING":
-            result += " The result was below target, so Margvia adjusted its strategy."
-        elif outcome in {"HARMFUL", "POLICY_BREACH"}:
-            result += " The harmful change was reversed."
-            result += _post_rollback_sentence(
-                verification, docs, (label or "the selected metric").lower()
+            result += (
+                " The result was below target. The change was left in place and no"
+                " further step is scheduled."
+                if strategic
+                else " The result was below target, so Margvia adjusted its strategy."
             )
+        elif outcome in {"HARMFUL", "POLICY_BREACH"}:
+            if reversal_failed:
+                result += " Margvia could not undo the change; it is still in place."
+            else:
+                result += " The harmful change was reversed."
+                result += _post_rollback_sentence(
+                    verification, docs, (label or "the selected metric").lower()
+                )
         elif outcome == "INCONCLUSIVE":
-            result += " Margvia extended the observation window for more evidence."
+            result += (
+                " Margvia extended the observation window for more evidence."
+                if _measurement_continues(verification)
+                else " The extended observation window closed without a clear answer."
+            )
         return result, None
     # ``due_at`` is when the verdict lands; ``scheduled_for`` is when the
     # verification was CREATED, so it can never answer "when will you know?"
@@ -1062,6 +1200,261 @@ def _project_checkout_story(trace: dict) -> dict[str, Any]:
     )
 
 
+def _executed_changes(trace: dict) -> list[dict]:
+    """The store changes this decision itself made (a reversal is an outcome)."""
+    return [
+        action
+        for action in trace["artifacts"].get("actions") or []
+        if str(action.get("status") or "") == "SUCCESS"
+        and str(action.get("tool") or "") != _ROLLBACK_TOOL
+    ]
+
+
+def _join_changes(changes: list[str]) -> str:
+    """Join headline clauses with plain "and" (a headline is not a list)."""
+    if len(changes) == 1:
+        return changes[0]
+    return ", ".join(changes[:-1]) + f" and {changes[-1]}"
+
+
+def _strategic_headline(trace: dict, catalog: EntityCatalog) -> str:
+    """What the run actually changed, read off the executed steps."""
+    changes = [
+        _action_change(action, "the affected product", catalog).rstrip(".")
+        for action in _executed_changes(trace)
+    ]
+    if not changes:
+        return "Reviewed the store; no changes needed"
+    return _join_changes(changes)
+
+
+def _measurement_continues(verification: dict) -> bool:
+    """True while the verifier is still scheduled to read this verification again.
+
+    The only re-read it ever schedules is the single window extension an
+    ``INCONCLUSIVE`` verdict earns (PRD 9.5), recorded on the document as
+    ``extension_count`` plus the business instant the extended verdict is due.
+    Before that instant the run is genuinely still being measured; at or after
+    it the second read has landed and the verdict is final. Without the
+    extension bookkeeping the extension is still to come, so the run is
+    measuring either way.
+    """
+    if int(_number(verification.get("extension_count")) or 0) < 1:
+        return True
+    due = _instant(_business_moment(verification, "due_at"))
+    evaluated = _instant(_business_moment(verification, "evaluated_at"))
+    if due is None or evaluated is None:
+        return True
+    return evaluated < due
+
+
+def _strategic_merchant_status(trace: dict) -> str:
+    """Merchant wording for a strategic run, read off its verification.
+
+    Nothing executed is a deliberate no-action; executed but not yet verified —
+    or still inside its one allowed window extension — is being measured;
+    otherwise the verdict is terminal and maps through
+    ``_STRATEGIC_STATUS_BY_OUTCOME`` onto the vocabulary incidents already use.
+    Nothing here may promise work the incident-less verifier will not do.
+    """
+    if not _executed_changes(trace):
+        return merchant_status("NO_ACTION")
+    verifications = [
+        doc
+        for doc in trace["artifacts"].get("verifications") or []
+        if doc.get("kind") != _POST_ROLLBACK_KIND
+    ]
+    if not verifications:
+        return merchant_status("MONITORING")
+    latest = max(
+        verifications,
+        key=lambda item: str(
+            _business_moment(item, "evaluated_at")
+            or _business_moment(item, "scheduled_for")
+            or ""
+        ),
+    )
+    outcome = str(latest.get("outcome") or "")
+    if not outcome or (outcome == "INCONCLUSIVE" and _measurement_continues(latest)):
+        return merchant_status("MONITORING")
+    status = _STRATEGIC_STATUS_BY_OUTCOME.get(outcome, "MONITORING")
+    if status == "ROLLED_BACK" and _reversal_failed(trace):
+        return merchant_status("FAILED")
+    return merchant_status(status)
+
+
+def _gate_facts(trace: dict) -> dict[str, Any]:
+    """The PRD 9.3 gate mapping persisted on the run's ``daily_review_gate`` row."""
+    for run in trace["artifacts"].get("detector_runs") or []:
+        if str(run.get("detector_name") or "") == GATE_DETECTOR_NAME:
+            return _mapping(run.get("gate"))
+    return {}
+
+
+def _strategic_day_index(trace: dict) -> int | None:
+    """Which goal day this review covered (the reviewed day, not the next one)."""
+    for event in trace["artifacts"].get("events") or []:
+        if str(event.get("event_type") or "") != DAILY_REVIEW_EVENT_TYPE:
+            continue
+        day = _mapping(event.get("payload")).get("virtual_day")
+        if isinstance(day, bool):
+            continue
+        if isinstance(day, int):
+            return day
+    elapsed = _number(_gate_facts(trace).get("elapsed_days"))
+    if elapsed is None:
+        return None
+    return max(1, int(elapsed))
+
+
+def _activation_narrative(trace: dict) -> tuple[str, str]:
+    selected_plan = _selected_plan(trace)
+    revenue = _number(
+        _mapping(selected_plan.get("simulation")).get("expected_incremental_revenue")
+    )
+    what_happened = (
+        "Your goal became active, so Margvia reviewed the whole store before the "
+        "week started."
+    )
+    if not _executed_changes(trace):
+        return what_happened, "Margvia found nothing worth changing at activation."
+    if revenue is None:
+        return what_happened, "Margvia opened the week by acting on the goal directly."
+    return (
+        what_happened,
+        f"The change Margvia made at activation projects {_money(revenue)} in "
+        "incremental revenue.",
+    )
+
+
+def _daily_review_narrative(trace: dict, day_index: int | None) -> tuple[str, str]:
+    gate = _gate_facts(trace)
+    realized = _number(gate.get("realized_revenue"))
+    target = _number(gate.get("target_pace"))
+    day_label = f"Day {day_index}" if day_index is not None else "The daily"
+    if realized is not None and target is not None:
+        what_happened = (
+            f"{day_label} review compared {_money(realized)} realized against a "
+            f"{_money(target)} pace."
+        )
+    else:
+        what_happened = f"{day_label} review checked the store against your goal."
+
+    if gate.get("underperforming") and realized is not None and target is not None:
+        impact = f"Revenue is {_money(target - realized)} behind the goal's pace."
+    elif gate.get("opportunities"):
+        count = len(gate["opportunities"])
+        noun = "opportunity was" if count == 1 else "opportunities were"
+        impact = f"{_count_word(count).capitalize()} {noun} open to act on."
+    elif gate.get("revision_incident_ids"):
+        impact = "A previous plan still needed strategic revision."
+    else:
+        impact = "The goal was on pace and no constraint was at risk."
+    return what_happened, impact
+
+
+def _project_strategic_story(
+    trace: dict[str, Any],
+    goal: dict | None,
+    catalog: EntityCatalog,
+) -> dict[str, Any]:
+    """Project one incident-less strategic run into the decision contract.
+
+    Same envelope as an incident story: the Console renders both with the same
+    component. What differs is ``kind`` (and ``day_index`` for a daily review),
+    which the inbox shows as a chip.
+    """
+    run_id = str(trace.get("workflow_run_id") or "")
+    run = next(
+        (
+            doc
+            for doc in trace["artifacts"].get("agent_runs") or []
+            if str(doc.get("workflow_run_id") or "") == run_id
+        ),
+        {},
+    )
+    kind = STRATEGIC_KIND_BY_TRIGGER.get(str(run.get("trigger_type") or ""), "daily_review")
+    day_index = _strategic_day_index(trace) if kind == "daily_review" else None
+    if kind == "goal_activation":
+        what_happened, business_impact = _activation_narrative(trace)
+        explanation = (
+            "Margvia reviewed the whole store the moment your goal became active."
+        )
+    else:
+        what_happened, business_impact = _daily_review_narrative(trace, day_index)
+        explanation = "Margvia reviews the store against your goal once a business day."
+
+    gate = _gate_facts(trace)
+    realized = _number(gate.get("realized_revenue"))
+    target = _number(gate.get("target_pace"))
+    supporting_metrics: list[dict[str, Any]] = []
+    if realized is not None:
+        supporting_metrics.append({"label": "Realized revenue", "value": _money(realized)})
+    if target is not None:
+        supporting_metrics.append({"label": "Target pace", "value": _money(target)})
+    if not supporting_metrics:
+        revenue = _number(
+            _mapping(_selected_plan(trace).get("simulation")).get(
+                "expected_incremental_revenue"
+            )
+        )
+        if revenue is not None:
+            supporting_metrics.append(
+                {"label": "Expected incremental revenue", "value": _money(revenue)}
+            )
+
+    outcome, next_check = _verification_outcome(trace, strategic=True)
+    story = {
+        "story_id": run_id,
+        "decision_id": run_id,
+        "kind": kind,
+        "day_index": day_index,
+        # Filled in on the detail read (:func:`project_strategic_story`): the
+        # listing projects dozens of stories from already-batched traces and
+        # the inbox row shows a headline, not prose.
+        "morning_brief": None,
+        "headline": _strategic_headline(trace, catalog),
+        "status": _strategic_merchant_status(trace),
+        "category": "Strategy",
+        "opened_at": run.get("business_started_at") or run.get("started_at"),
+        "goal_relevance": {
+            "relationship": "direct",
+            "objective_or_constraint": "objective",
+            "explanation": explanation,
+            "estimated_goal_impact": _number(gate.get("realized_revenue")),
+            "impact_calculation": gate,
+            "action_authorized": True,
+        },
+        "what_happened": what_happened,
+        "business_impact": business_impact,
+        "decision": {},
+        "actions": [],
+        "outcome": outcome,
+        "next_check": next_check,
+        "supporting_metrics": supporting_metrics,
+        "technical_evidence": trace,
+    }
+    story = _enrich_decision_story(story, trace, catalog, goal)
+    if not _mapping(story.get("decision")).get("selected_action"):
+        # A completed no-action review must not read as "still evaluating".
+        # Every candidate the run generated is still persisted, so the reasons
+        # it turned each one down are the honest content of this panel.
+        alternatives = _alternatives(trace, _selected_plan(trace), catalog)
+        story["decision"] = {
+            "selected_action": "Margvia decided no change was worth making.",
+            "affected_entity": None,
+            "before_value": None,
+            "after_value": None,
+            "duration": None,
+            "expected_effect": None,
+            "why_selected": None,
+            "goal_constraints_protected": [],
+            "alternatives_considered": alternatives,
+            "fallback": None,
+        }
+    return story
+
+
 def _project_business_story_from_trace(
     trace: dict[str, Any],
     goal: dict | None,
@@ -1111,6 +1504,8 @@ def _project_business_story_from_trace(
     story["supporting_metrics"] = [
         metric for metric in story["supporting_metrics"] if metric is not None
     ]
+    story["kind"] = "incident"
+    story["day_index"] = None
     return story
 
 
@@ -1128,6 +1523,68 @@ async def project_business_story(
         return None
     catalog = await load_entity_catalog(platform.store, platform.settings.store_id)
     return _project_business_story_from_trace(trace, goal, catalog)
+
+
+def is_strategic_run(run: dict) -> bool:
+    """A completed strategic run the merchant is entitled to read as a decision."""
+    return (
+        str(run.get("trigger_type") or "") in STRATEGIC_KIND_BY_TRIGGER
+        and str(run.get("status") or "") in STRATEGIC_RUN_STATUSES
+    )
+
+
+async def project_strategic_story(
+    platform: Platform,
+    workflow_run_id: str,
+    goal: dict | None,
+) -> dict[str, Any] | None:
+    """Project one store-owned strategic run into the merchant-facing contract."""
+    run = await platform.store.get(AGENT_RUNS, workflow_run_id)
+    if run is None or run.get("store_id") != platform.settings.store_id:
+        return None
+    if not is_strategic_run(run):
+        return None
+    trace = await assemble_run_trace(platform.store, workflow_run_id)
+    if trace is None:
+        return None
+    catalog = await load_entity_catalog(platform.store, platform.settings.store_id)
+    story = _project_strategic_story(trace, goal, catalog)
+    if story["kind"] == "daily_review":
+        # The day's morning brief is what Margvia SAID about the day whose
+        # decision this is. It lived only in the dashboard's half-hour window
+        # and on the Goal tab, so the page a merchant opens to ask "what
+        # happened on day 3" showed the numbers and not the sentence.
+        story["morning_brief"] = await get_run_brief(platform.store, workflow_run_id)
+    return story
+
+
+async def project_decision(
+    platform: Platform,
+    decision_id: str,
+    goal: dict | None,
+) -> dict[str, Any] | None:
+    """Resolve one decision id — an incident id or a strategic ``workflow_run_id``."""
+    story = await project_business_story(platform, decision_id, goal)
+    if story is not None:
+        return story
+    return await project_strategic_story(platform, decision_id, goal)
+
+
+async def _strategic_runs(platform: Platform, *, limit: int) -> list[dict]:
+    """The most recent completed strategic runs, newest first."""
+    runs = await platform.store.query(
+        AGENT_RUNS,
+        [
+            ("store_id", "==", platform.settings.store_id),
+            ("trigger_type", "in", sorted(STRATEGIC_KIND_BY_TRIGGER)),
+        ],
+    )
+    eligible = [run for run in runs if is_strategic_run(run)]
+    eligible.sort(
+        key=lambda run: str(run.get("started_at") or ""),
+        reverse=True,
+    )
+    return eligible[:limit]
 
 
 def _story_rank(story: dict[str, Any]) -> tuple[int, str]:
@@ -1155,9 +1612,8 @@ def _join_clauses(clauses: list[str]) -> str:
 
 
 def _count_word(count: int) -> str:
-    if count == 1:
-        return "one"
-    return _COUNT_WORDS.get(count, str(count))
+    """Spelled-out count, from the table the morning brief also counts with."""
+    return count_word(count)
 
 
 def _needs_review_sentence(stories: list[dict[str, Any]], *, week_over: bool) -> str:
@@ -1189,6 +1645,41 @@ def _horizon_passed(goal: dict | None, business_now: datetime | None) -> bool:
     return now >= end
 
 
+def _executed_at(story: dict[str, Any]) -> str:
+    """When this decision last changed the store (empty when it never did)."""
+    return max(
+        (
+            str(action.get("started_at") or "")
+            for action in story.get("actions") or []
+            if str(action.get("status") or "") == "SUCCESS"
+        ),
+        default="",
+    )
+
+
+def _changes_made(stories: list[dict[str, Any]]) -> tuple[str | None, int]:
+    """One deterministic sentence counting every plan Margvia actually executed.
+
+    Counts across kinds: an incident decision and a strategic run are both
+    "changes Margvia made", and before this the merchant could see the store
+    move with only the incident half of the ledger visible.
+
+    The count and the "latest" are decided by
+    :func:`margvia_domain.latest_change.changes_made` — the same helper the
+    morning brief's context uses over the action ledger, so the sentence on the
+    dashboard and the prose the model writes about the same week cannot report
+    two different numbers.
+    """
+    return changes_made(
+        ExecutedChange(
+            decision_id=str(story.get("decision_id") or story.get("story_id") or ""),
+            at=_executed_at(story),
+            label=str(story.get("headline") or ""),
+        )
+        for story in stories
+    )
+
+
 def compose_operating_summary(
     goal: dict | None,
     stories: list[dict[str, Any]],
@@ -1202,8 +1693,17 @@ def compose_operating_summary(
     closed stories are done, review stories wait on the merchant, and once
     business time passes the goal horizon's end the sentence switches to
     week-complete wording.
+
+    Only incident decisions are *situations*. A strategic run (goal activation,
+    daily review) is Margvia acting on the goal itself, so one whose
+    verification is still pending is "measuring", never an open situation the
+    merchant is told is being handled. Strategic work reaches the brief through
+    ``changes_sentence`` instead.
     """
-    ranked = sorted(stories, key=_story_rank)
+    ranked = sorted(
+        (story for story in stories if story.get("kind", "incident") == "incident"),
+        key=_story_rank,
+    )
     settled = _CLOSED_STORY_STATUSES | _NEEDS_REVIEW_STORY_STATUSES
     in_flight = [story for story in ranked if str(story.get("status")) not in settled]
     needs_review = [
@@ -1287,11 +1787,14 @@ def compose_operating_summary(
             work_clause = handling if review_sentence is None else f"{handling} {review_sentence}"
             if review_sentence is not None:
                 sentence = f"{sentence} {review_sentence}"
+    changes_sentence, changes_count = _changes_made(stories)
     return {
         "goal_health": goal_health,
         "goal_clause": goal_clause,
         "active_work_clause": work_clause,
         "sentence": sentence,
+        "changes_sentence": changes_sentence,
+        "changes_count": changes_count,
         "primary_story_id": primary.get("story_id") if primary else None,
         "primary_headline": primary.get("headline") if primary else None,
         "active_story_count": len(in_flight),
@@ -1312,9 +1815,11 @@ def _snapshot_lock(platform: Platform) -> asyncio.Lock:
     return lock
 
 
-def _snapshot_key(goal: dict | None, incidents: list[dict], limit: int) -> str:
+def _snapshot_key(
+    goal: dict | None, incidents: list[dict], runs: list[dict], limit: int
+) -> str:
     return json.dumps(
-        {"goal": goal, "incidents": incidents, "limit": limit},
+        {"goal": goal, "incidents": incidents, "runs": runs, "limit": limit},
         sort_keys=True,
         default=str,
         separators=(",", ":"),
@@ -1328,7 +1833,7 @@ async def _full_story_snapshot(
     limit: int,
 ) -> list[dict[str, Any]]:
     async with _snapshot_lock(platform):
-        unresolved, recent = await asyncio.gather(
+        unresolved, recent, strategic = await asyncio.gather(
             platform.store.query(
                 "incidents",
                 [
@@ -1343,6 +1848,7 @@ async def _full_story_snapshot(
                 descending=True,
                 limit=limit,
             ),
+            _strategic_runs(platform, limit=limit),
         )
         unresolved.sort(
             key=lambda incident: str(incident.get("opened_at") or ""),
@@ -1360,7 +1866,7 @@ async def _full_story_snapshot(
         # Active work is never hidden by the recent-history limit. If there are
         # more active situations than the requested limit, return all of them.
         incidents = unresolved + resolved_recent
-        key = _snapshot_key(goal, incidents, limit)
+        key = _snapshot_key(goal, incidents, strategic, limit)
         cached = getattr(platform, "_merchant_narrative_snapshot", None)
         if (
             isinstance(cached, NarrativeSnapshot)
@@ -1369,15 +1875,21 @@ async def _full_story_snapshot(
         ):
             return copy.deepcopy(cached.stories)
 
-        catalog, traces = await asyncio.gather(
+        catalog, traces, run_traces = await asyncio.gather(
             load_entity_catalog(platform.store, platform.settings.store_id),
             assemble_incident_traces(platform.store, incidents),
+            assemble_run_traces(platform.store, strategic),
         )
         stories = [
             _project_business_story_from_trace(traces[incident_id], goal, catalog)
             for incident in incidents
             if (incident_id := str(incident.get("incident_id") or "")) in traces
         ]
+        stories.extend(
+            _project_strategic_story(run_traces[run_id], goal, catalog)
+            for run in strategic
+            if (run_id := str(run.get("workflow_run_id") or "")) in run_traces
+        )
         stories.sort(key=_story_rank)
         snapshot = NarrativeSnapshot(
             key=key,

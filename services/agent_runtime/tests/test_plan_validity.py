@@ -26,9 +26,9 @@ from .conftest import AUTH, signal_trigger_payload
 # --- prompt: the minimum-2 / always-NO_ACTION requirement is explicit ------------------------
 
 
-def test_planner_prompt_v6_requires_two_plans_and_executable_tool_shapes() -> None:
+def test_planner_prompt_v7_requires_two_plans_and_executable_tool_shapes() -> None:
     instruction = action_planner.INSTRUCTION
-    assert action_planner.PROMPT_TEMPLATE_VERSION == "v6"
+    assert action_planner.PROMPT_TEMPLATE_VERSION == "v7"
     # v3: the entity-scoped outcome memory (PRD 15.4) is an explicit rule.
     assert "prior_outcomes" in instruction
     assert "opposite" in instruction
@@ -52,6 +52,12 @@ def test_planner_prompt_v6_requires_two_plans_and_executable_tool_shapes() -> No
     # v6: the tool that stops the store taking orders it cannot fill.
     assert "update_product_status -> [sku, active]" in instruction
     assert "never with\n  the value the catalog already shows" in instruction
+    # v7: inherited campaigns are an activation decision, and a pause is verified
+    # on the margin floor — a paused campaign has no readable profit of its own.
+    assert "goal_activated run" in instruction
+    assert "incremental_profit" in instruction
+    assert "pauses a campaign" in instruction
+    assert "never on\n  campaign_incremental_profit" in instruction
 
 
 # --- schema: step parameters validate against the gateway's typed models ---------------------

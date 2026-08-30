@@ -13,6 +13,7 @@ lives in the signal worker:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
@@ -31,6 +32,7 @@ from margvia_domain import (
     Severity,
     new_id,
 )
+from margvia_domain.marketing_ledger import goal_marketing_spend
 from margvia_events import RawEvent
 from margvia_forecasting import confidence, days_of_supply, lift, support
 from margvia_obs import attrs_inject
@@ -311,6 +313,7 @@ def evaluate_daily_review_gate(
     source: SourceDocs,
     affinity_pairs: list[AffinityPair],
     now: datetime,
+    goal_doc: Mapping[str, Any] | None = None,
 ) -> GateDecision:
     """Deterministic PRD section 9.3 gate for a ``goal.daily_review_due`` event.
 
@@ -344,8 +347,14 @@ def evaluate_daily_review_gate(
         underperforming = (
             elapsed_days >= 1.0 and realized_revenue < target_pace * (1.0 - PACE_TOLERANCE)
         )
+        # Goal-scoped marketing spend, never the store's lifetime figure: the
+        # cap the merchant set is "this week" (margvia_domain.marketing_ledger).
+        # Without the raw goal document there is no frozen baseline to subtract,
+        # and the helper falls back to the lifetime total.
         remaining_budget = round(
-            goal.hard_constraints.maximum_marketing_spend - snapshot.marketing_spend_total, 2
+            goal.hard_constraints.maximum_marketing_spend
+            - goal_marketing_spend(goal_doc, source.campaigns),
+            2,
         )
         revision_incident_ids = sorted(
             str(doc.get("incident_id"))

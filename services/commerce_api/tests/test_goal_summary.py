@@ -166,7 +166,28 @@ async def summary_fixture(platform):
     )
     goal["goal_id"] = GOAL_ID
     goal["baseline_weekly_revenue"] = 1000.0
+    # Marketing spend is projected from the campaign documents against the
+    # baseline frozen at activation, never the snapshot's lifetime aggregate
+    # (margvia_domain.marketing_ledger): $90 of the $120 predates the goal.
+    goal["marketing_spend_baseline"] = {"cmp_hist": 90.0, "cmp_running": 0.0}
     await store.put("goals", GOAL_ID, goal)
+    for campaign_id, status, spend in (
+        ("cmp_hist", "ended", 90.0),
+        ("cmp_running", "active", 30.0),
+    ):
+        await store.put(
+            "campaigns",
+            campaign_id,
+            {
+                "campaign_id": campaign_id,
+                "store_id": STORE_ID,
+                "name": f"Campaign {campaign_id}",
+                "segment_id": "seg_all",
+                "status": status,
+                "budget": 200.0,
+                "spend": spend,
+            },
+        )
 
     # Business clock: the weekly run is paused on day 4 of 7.
     await store.put(
@@ -408,9 +429,9 @@ async def test_financials_come_from_the_closing_snapshot(platform, summary_fixtu
     assert financials["revenue_vs_baseline_pct"] == pytest.approx(0.2)
     assert financials["gross_margin_pct"] == 0.35
     assert financials["minimum_gross_margin_pct"] == 0.30
-    assert financials["marketing_spend"] == 120.0
+    assert financials["marketing_spend"] == 30.0
     assert financials["maximum_marketing_spend"] == 300.0
-    assert financials["remaining_budget"] == 180.0
+    assert financials["remaining_budget"] == 270.0
     stockout = financials["stockout"]
     assert stockout["stocked_out_skus"] == ["SKU-3"]
     assert stockout["stocked_out_count"] == 1
@@ -563,3 +584,17 @@ async def test_summary_route(client, platform, summary_fixture):
 
     missing = await client.get("/v1/goals/goal_missing/summary")
     assert missing.status_code == 404
+
+
+async def test_marketing_spend_falls_back_to_lifetime_without_a_frozen_baseline(
+    platform, summary_fixture
+):
+    """A goal activated before the freeze existed keeps the previous figure."""
+    goal = await platform.store.get("goals", GOAL_ID)
+    del goal["marketing_spend_baseline"]
+    await platform.store.put("goals", GOAL_ID, goal)
+
+    financials = (await build_goal_summary(platform, GOAL_ID))["financials"]
+
+    assert financials["marketing_spend"] == 120.0
+    assert financials["remaining_budget"] == 180.0

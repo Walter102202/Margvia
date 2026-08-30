@@ -20,7 +20,14 @@ from margvia_agents.llm.fake import (
     FakeGeminiLlm,
     generate_stage_output,
 )
-from margvia_domain import DirectiveCompilation, ExecuteActionDirective
+from margvia_agents.verifier import read_metric
+from margvia_domain import (
+    BusinessSnapshot,
+    CampaignSnapshot,
+    DirectiveCompilation,
+    ExecuteActionDirective,
+)
+from margvia_sim import SimulationConfig
 
 DEMO_SENTENCE = (
     "Maximize revenue this week while maintaining gross margin above 30%, "
@@ -605,3 +612,153 @@ def test_verifier_summary_is_one_sentence_echo() -> None:
 def test_unknown_stage_raises() -> None:
     with pytest.raises(ValueError):
         generate_stage_output("NotAStage", {})
+
+
+def _activation_context(campaigns: list[dict]) -> dict:
+    return {
+        "trigger_type": "goal_activated",
+        "eligible_actions": ["pause_campaign", "reorder_storefront"],
+        "campaigns": campaigns,
+        "conversion": {"rate": 0.031, "baseline": 0.032},
+    }
+
+
+def test_activation_proposes_pausing_an_inherited_campaign_that_loses_money() -> None:
+    plans = CandidatePlanSet.model_validate(
+        generate_stage_output(
+            "ActionPlanner",
+            _activation_context(
+                [
+                    {
+                        "campaign_id": "cmp_bleeding",
+                        "status": "active",
+                        "incremental_profit": -97.17,
+                    },
+                    {"campaign_id": "cmp_healthy", "status": "active", "incremental_profit": 21.56},
+                    {"campaign_id": "cmp_old", "status": "ended", "incremental_profit": -5.0},
+                ]
+            ),
+        )
+    )
+
+    steps = [
+        (step.tool, dict(step.parameters)) for plan in plans.plans for step in plan.steps
+    ]
+    assert ("pause_campaign", {"campaign_id": "cmp_bleeding"}) in steps
+    # The profitable campaign is kept, and an already-ended one is not touched.
+    assert not any(
+        params.get("campaign_id") in ("cmp_healthy", "cmp_old") for _, params in steps
+    )
+
+
+def test_activation_keeps_every_campaign_whose_profit_is_not_negative() -> None:
+    plans = CandidatePlanSet.model_validate(
+        generate_stage_output(
+            "ActionPlanner",
+            _activation_context(
+                [
+                    {"campaign_id": "cmp_healthy", "status": "active", "incremental_profit": 21.56},
+                    {"campaign_id": "cmp_unknown", "status": "active"},
+                ]
+            ),
+        )
+    )
+
+    assert all(not plan.steps for plan in plans.plans)
+
+
+def test_a_daily_review_never_reopens_the_activation_campaign_decision() -> None:
+    context = _activation_context(
+        [{"campaign_id": "cmp_bleeding", "status": "active", "incremental_profit": -97.17}]
+    )
+    context["trigger_type"] = "daily_review"
+
+    plans = CandidatePlanSet.model_validate(generate_stage_output("ActionPlanner", context))
+
+    assert all(step.tool != "pause_campaign" for plan in plans.plans for step in plan.steps)
+
+
+def _activation_pause_plans() -> list:
+    plans = CandidatePlanSet.model_validate(
+        generate_stage_output(
+            "ActionPlanner",
+            _activation_context(
+                [
+                    {
+                        "campaign_id": "cmp_bleeding",
+                        "status": "active",
+                        "incremental_profit": -97.17,
+                    }
+                ]
+            )
+            | {"constraints": {"minimum_gross_margin_pct": 0.32}},
+        )
+    )
+    pausing = [
+        plan for plan in plans.plans if any(step.tool == "pause_campaign" for step in plan.steps)
+    ]
+    assert pausing, "the activation plan should propose pausing the losing campaign"
+    return pausing
+
+
+def _post_pause_snapshot(campaigns: dict[str, CampaignSnapshot]) -> BusinessSnapshot:
+    """The store as it looks AFTER the pause: ``compute_snapshot`` keeps only ACTIVE campaigns."""
+    return BusinessSnapshot(
+        snapshot_id="snap_afterpause1",
+        store_id="store_demo",
+        state_version=1,
+        as_of="2026-08-22T00:00:00+00:00",  # type: ignore[arg-type]
+        rolling_7d_gross_margin_pct=0.41,
+        campaigns=campaigns,
+    )
+
+
+def _read(plan, snapshot: BusinessSnapshot) -> float | None:
+    return read_metric(
+        plan.verification.primary_metric,
+        snapshot=snapshot,
+        sim_config=SimulationConfig(),
+        entity_ids=["cmp_bleeding"],
+        horizon_days=7,
+        seed=1,
+    )
+
+
+def test_the_activation_pause_verifies_on_a_metric_that_survives_the_pause() -> None:
+    """A pause must never be verified by the paused entity's own metric.
+
+    ``compute_snapshot`` only projects ACTIVE campaigns, so the moment
+    ``pause_campaign`` executes the campaign's ``incremental_profit`` stops
+    being readable and every activation pause would land INCONCLUSIVE. The
+    post-pause health read is the goal's margin floor.
+    """
+    for plan in _activation_pause_plans():
+        assert plan.verification.primary_metric != "campaign_incremental_profit"
+        assert _read(plan, _post_pause_snapshot({})) is not None, (
+            f"{plan.verification.primary_metric} is unreadable once the pause executes"
+        )
+        assert plan.verification.success_threshold == 0.32
+
+
+def test_the_activation_pause_is_never_verified_against_another_campaign() -> None:
+    """The paused campaign leaves the snapshot; a sibling must not stand in for it.
+
+    ``read_metric`` falls back to the only remaining campaign when the named one
+    is absent, so a metric scoped to the paused entity would be compared against
+    an unrelated campaign's profit — a negative reading there rolls the pause
+    back and restarts the campaign the agent deliberately stopped.
+    """
+    bleeding = -500.0
+    snapshot = _post_pause_snapshot(
+        {
+            "cmp_unrelated": CampaignSnapshot(
+                campaign_id="cmp_unrelated",
+                spend=500.0,
+                attributable_revenue=0.0,
+                incremental_profit=bleeding,
+            )
+        }
+    )
+
+    for plan in _activation_pause_plans():
+        assert _read(plan, snapshot) != bleeding

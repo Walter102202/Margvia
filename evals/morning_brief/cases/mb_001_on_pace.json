@@ -1,0 +1,32 @@
+{
+  "case_id": "mb-001-on-pace",
+  "suite": "morning_brief",
+  "title": "A goal exactly on the baseline pace is briefed as on pace",
+  "description": "The gate suppressed planning; the merchant is still told how the day went.",
+  "input": {
+    "context": {
+      "trigger_type": "daily_review",
+      "business_date": "2026-08-21",
+      "day_index": 2,
+      "gate_decision": "SUPPRESSED",
+      "gate": {
+        "elapsed_days": 2.0,
+        "remaining_days": 5.0,
+        "realized_revenue": 1485.71,
+        "baseline_daily_revenue": 742.86,
+        "target_pace": 1485.71,
+        "underperforming": false,
+        "remaining_budget": 260.0,
+        "revision_incident_ids": [],
+        "opportunities": [],
+        "open_incident_count": 0
+      }
+    }
+  },
+  "expected": {
+    "schema": "MorningBrief",
+    "pace_direction": "on pace",
+    "mentions_in_context": true,
+    "paragraph_count": [2, 4]
+  }
+}

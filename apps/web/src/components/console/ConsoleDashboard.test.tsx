@@ -29,12 +29,17 @@ const apiState = vi.hoisted(() => ({
     {
       decision_id: "inc_inventory_1",
       story_id: "inc_inventory_1",
+      kind: "incident",
+      day_index: null,
       status: "Evaluating options",
       headline: "Hair Oil may sell out before the goal ends",
       opened_at: "2026-08-22T00:15:00+00:00",
     },
   ] as Array<Record<string, unknown>>,
-  detectorRuns: [] as Array<Record<string, unknown>>,
+  lastDailyReview: null as Record<string, unknown> | null,
+  changesSentence: null as string | null,
+  morningBrief: null as Record<string, unknown> | null,
+  todaysBriefId: null as string | null,
 }));
 
 vi.mock("@/lib/api", () => {
@@ -56,6 +61,15 @@ vi.mock("@/lib/api", () => {
     stockout_risk: { at_risk_count: 0, skus: [] },
     autonomy: { mode: "autonomous_within_policy", goal_status: "active" },
     next_daily_review: "2026-08-23T00:00:00+00:00",
+    get last_daily_review() {
+      return apiState.lastDailyReview;
+    },
+    get morning_brief() {
+      return apiState.morningBrief;
+    },
+    get todays_brief_id() {
+      return apiState.todaysBriefId;
+    },
     active_incidents: [
       {
         incident_id: "inc_inventory_1",
@@ -121,6 +135,8 @@ vi.mock("@/lib/api", () => {
         active_work_clause: "Margvia is handling one situation: Hair Oil may sell out before the goal ends.",
         sentence:
           "Your revenue goal is on track; Margvia is handling one situation: Hair Oil may sell out before the goal ends.",
+        changes_sentence: apiState.changesSentence,
+        changes_count: apiState.changesSentence ? 1 : 0,
         primary_story_id: "inc_inventory_1",
         primary_headline: "Hair Oil may sell out before the goal ends",
         active_story_count: 1,
@@ -139,8 +155,32 @@ vi.mock("@/lib/api", () => {
       isValidating: false,
       mutate: vi.fn(),
     }),
-    useDetectorRuns: () => ({
-      data: { detector_runs: apiState.detectorRuns, count: apiState.detectorRuns.length },
+    useMarketingLedger: () => ({
+      data: {
+        goal_id: "goal_1",
+        goal_version: 1,
+        baseline_missing: false,
+        maximum_marketing_spend: 300,
+        spent: 120,
+        remaining: 180,
+        lines: [
+          {
+            campaign_id: "cmp_active_skin_ritual",
+            name: "Skin Ritual VIP Preview",
+            origin: "inherited",
+            status: "active",
+            spend_at_activation: 18,
+            spend_now: 138,
+            spend_since_activation: 120,
+            decision: {
+              kind: "kept_at_activation",
+              action_id: null,
+              workflow_run_id: "run_activation",
+              incident_id: null,
+            },
+          },
+        ],
+      },
       error: undefined,
       isLoading: false,
       isValidating: false,
@@ -193,12 +233,17 @@ afterEach(() => {
     {
       decision_id: "inc_inventory_1",
       story_id: "inc_inventory_1",
+      kind: "incident",
+      day_index: null,
       status: "Evaluating options",
       headline: "Hair Oil may sell out before the goal ends",
       opened_at: "2026-08-22T00:15:00+00:00",
     },
   ];
-  apiState.detectorRuns = [];
+  apiState.lastDailyReview = null;
+  apiState.changesSentence = null;
+  apiState.morningBrief = null;
+  apiState.todaysBriefId = null;
   cleanup();
 });
 
@@ -244,6 +289,48 @@ describe("Merchant overview", () => {
       name: /Hair Oil may sell out before the goal ends/i,
     });
     assert.equal(decision.getAttribute("href"), "/console/decisions/inc_inventory_1");
+  });
+
+  test("hands the brief slot to the morning brief while its window is open", () => {
+    apiState.morningBrief = {
+      brief_id: "brief_day3",
+      day_index: 3,
+      business_date: "2026-08-22",
+      headline: "Day 3: revenue is behind pace — $1,200 against $1,500 expected.",
+      paragraphs: ["Yesterday was slow.", "Margvia discounted the serum."],
+      visible_until: "2026-08-22T15:30:00+00:00",
+    };
+    apiState.todaysBriefId = "brief_day3";
+
+    render(<ConsoleDashboard />);
+
+    const headings = screen.getAllByRole("heading", { level: 2 });
+    assert.equal(
+      headings[0].textContent,
+      "Day 3: revenue is behind pace — $1,200 against $1,500 expected.",
+    );
+    assert.ok(screen.getByText("Morning brief · Day 3"));
+    assert.ok(screen.getByText("Margvia discounted the serum."));
+    // The deterministic operating sentence yields the slot for the morning.
+    assert.equal(screen.queryByText(/Your revenue goal is on track;/), null);
+    assert.equal(screen.queryByRole("link", { name: /Read today/i }), null);
+  });
+
+  test("returns the slot to the operating brief with a link to today's brief", () => {
+    apiState.todaysBriefId = "brief_day3";
+
+    render(<ConsoleDashboard />);
+
+    const headings = screen.getAllByRole("heading", { level: 2 });
+    assert.match(headings[0].textContent ?? "", /Your revenue goal is on track;/);
+    const link = screen.getByRole("link", { name: /Read today.s morning brief/i });
+    assert.equal(link.getAttribute("href"), "/console/goal");
+  });
+
+  test("offers no morning-brief link before the first review has written one", () => {
+    render(<ConsoleDashboard />);
+
+    assert.equal(screen.queryByRole("link", { name: /Read today.s morning brief/i }), null);
   });
 
   test("lists at most three active situations, ordered by business priority", () => {
@@ -362,46 +449,109 @@ describe("Merchant overview", () => {
     assert.ok(screen.getByText("The simulated week is complete."));
   });
 
-  test("goal health shows the most recent daily review outcome on business time", () => {
-    apiState.detectorRuns = [
-      {
-        detector_run_id: "det_other",
-        detector_name: "inventory_risk",
-        decision: "TRIGGERED",
-        reason_code: "THRESHOLD_EXCEEDED",
-        evaluated_at: "2026-08-25T00:00:00+00:00",
+  test("goal health shows the last daily review the API served, not a scavenged one", () => {
+    apiState.lastDailyReview = {
+      evaluated_at: "2026-08-24T00:00:00+00:00",
+      decision: "TRIGGERED",
+      reason_code: "THRESHOLD_EXCEEDED",
+      gate: {
+        realized_revenue: 820,
+        target_pace: 1200,
+        underperforming: true,
+        remaining_budget: 133,
+        reason: null,
+        opportunities_count: 1,
       },
-      {
-        detector_run_id: "det_gate_2",
-        detector_name: "daily_review_gate",
-        decision: "TRIGGERED",
-        reason_code: "THRESHOLD_EXCEEDED",
-        evaluated_at: "2026-08-24T00:00:00+00:00",
-        root_trigger_id: "evt_review_2",
-        input_event_ids: ["evt_review_2"],
+      decision_id: "run_review00001",
+    };
+    render(<ConsoleDashboard />);
+
+    const link = screen.getByRole("link", { name: "Margvia took a closer look" });
+    assert.equal(link.getAttribute("href"), "/console/decisions/run_review00001");
+    assert.ok(screen.getByText(/Last review Aug 24, 00:00:00/));
+    assert.equal(screen.queryByText(/on track, no changes needed/), null);
+  });
+
+  test("a suppressed review reads its wording without offering a decision link", () => {
+    apiState.lastDailyReview = {
+      evaluated_at: "2026-08-24T00:00:00+00:00",
+      decision: "SUPPRESSED",
+      reason_code: "BELOW_THRESHOLD",
+      gate: {
+        realized_revenue: 1400,
+        target_pace: 1200,
+        underperforming: false,
+        remaining_budget: 300,
+        reason: null,
+        opportunities_count: 0,
       },
+      decision_id: null,
+    };
+    render(<ConsoleDashboard />);
+
+    assert.ok(screen.getByText(/Last review Aug 24, 00:00:00 — on track, no changes needed\./));
+    assert.equal(screen.queryByRole("link", { name: /no changes needed/ }), null);
+  });
+
+  test("a strategic decision is never listed as a situation being handled", () => {
+    apiState.decisions = [
       {
-        detector_run_id: "det_gate_1",
-        detector_name: "daily_review_gate",
-        decision: "SUPPRESSED",
-        reason_code: "BELOW_THRESHOLD",
-        evaluated_at: "2026-08-23T00:00:00+00:00",
-        root_trigger_id: "evt_review_1",
-        input_event_ids: ["evt_review_1"],
+        decision_id: "run_activation01",
+        story_id: "run_activation01",
+        kind: "goal_activation",
+        day_index: null,
+        status: "Measuring results",
+        headline: "Vitamin C Serum's discount changed from 0% to 8%",
+        opened_at: "2026-08-22T00:05:00+00:00",
       },
     ];
     render(<ConsoleDashboard />);
 
+    assert.equal(screen.queryByRole("link", { name: /Vitamin C Serum/ }), null);
+    assert.equal(screen.queryByText(/Vitamin C Serum/), null);
+  });
+
+  test("the brief says how many changes Margvia has made", () => {
+    apiState.changesSentence =
+      "Since activation Margvia made one change; latest: Vitamin C Serum's discount changed from 0% to 8%.";
+    render(<ConsoleDashboard />);
+
     assert.ok(
-      screen.getByText(/Last review Aug 24, 00:00:00 — Margvia took a closer look\./),
+      screen.getByText(
+        "Since activation Margvia made one change; latest: Vitamin C Serum's discount changed from 0% to 8%.",
+      ),
     );
-    assert.equal(screen.queryByText(/on track, no changes needed/), null);
   });
 
   test("goal health stays quiet before the first daily review", () => {
     render(<ConsoleDashboard />);
 
     assert.equal(screen.queryByText(/Last review/), null);
+  });
+
+  test("keeps the marketing ledger closed until the merchant asks where the budget went", () => {
+    render(<ConsoleDashboard />);
+
+    const card = screen.getByRole("button", { name: /Remaining marketing budget/ });
+    assert.equal(card.getAttribute("aria-expanded"), "false");
+    assert.equal(screen.queryByText("Skin Ritual VIP Preview"), null);
+  });
+
+  test("opens the marketing ledger from the budget card and closes it again", async () => {
+    const user = userEvent.setup();
+    render(<ConsoleDashboard />);
+    const card = screen.getByRole("button", { name: /Remaining marketing budget/ });
+
+    await user.click(card);
+
+    assert.equal(card.getAttribute("aria-expanded"), "true");
+    assert.ok(screen.getByRole("heading", { name: "Where the budget went" }));
+    assert.ok(screen.getByText("Skin Ritual VIP Preview"));
+
+    await user.click(card);
+
+    assert.equal(card.getAttribute("aria-expanded"), "false");
+    assert.equal(screen.queryByText("Skin Ritual VIP Preview"), null);
   });
 
   test("keeps implementation telemetry out of the business overview", () => {

@@ -56,6 +56,34 @@ async def dashboard_fixture(platform, client):
         "schema_version": 1,
     }
     await platform.store.put("business_snapshots", f"current_{STORE_ID}", snapshot)
+    # The campaign documents behind the snapshot's lifetime aggregate: the
+    # dashboard reads them, not marketing_spend_total (marketing_ledger).
+    await platform.store.put(
+        "campaigns",
+        "cmp_hist",
+        {
+            "campaign_id": "cmp_hist",
+            "store_id": STORE_ID,
+            "name": "Last month's push",
+            "segment_id": "seg_all",
+            "status": "ended",
+            "budget": 200.0,
+            "spend": 90.0,
+        },
+    )
+    await platform.store.put(
+        "campaigns",
+        "cmp_running",
+        {
+            "campaign_id": "cmp_running",
+            "store_id": STORE_ID,
+            "name": "Skin Ritual VIP Preview",
+            "segment_id": "seg_vip",
+            "status": "active",
+            "budget": 150.0,
+            "spend": 30.0,
+        },
+    )
 
     goal_response = await client.post("/v1/goals", json=make_contract())
     goal = goal_response.json()
@@ -130,8 +158,45 @@ async def test_dashboard_math(client, dashboard_fixture):
     assert body["revenue_lift"] == pytest.approx(100.0)
     assert body["gross_margin_current"] == pytest.approx(0.4167)
     assert body["gross_margin_projected"] == pytest.approx(0.40)
+    # No frozen baseline on this goal (activated before the freeze existed):
+    # the lifetime figure stands, $90 + $30.
     assert body["marketing_spend"] == 120.0
     assert body["remaining_budget"] == pytest.approx(180.0)  # 300 budget − 120 spent
+
+
+async def test_dashboard_charges_the_goal_only_what_it_spent(client, platform, dashboard_fixture):
+    """The budget card counts spend since activation, per campaign."""
+    goal_id = dashboard_fixture["goal_id"]
+    goal_doc = await platform.store.get("goals", goal_id)
+    await platform.store.patch(
+        "goals",
+        goal_id,
+        {"marketing_spend_baseline": {"cmp_hist": 90.0, "cmp_running": 12.0}},
+        expected_version=int(goal_doc["_version"]),
+    )
+
+    body = (await client.get("/v1/dashboard")).json()
+
+    assert body["marketing_spend"] == pytest.approx(18.0)
+    assert body["remaining_budget"] == pytest.approx(282.0)
+
+
+async def test_dashboard_budget_is_untouched_by_campaigns_that_ended_first(
+    client, platform, dashboard_fixture
+):
+    goal_id = dashboard_fixture["goal_id"]
+    goal_doc = await platform.store.get("goals", goal_id)
+    await platform.store.patch(
+        "goals",
+        goal_id,
+        {"marketing_spend_baseline": {"cmp_hist": 90.0, "cmp_running": 30.0}},
+        expected_version=int(goal_doc["_version"]),
+    )
+
+    body = (await client.get("/v1/dashboard")).json()
+
+    assert body["marketing_spend"] == 0.0
+    assert body["remaining_budget"] == pytest.approx(300.0)
 
 
 async def _freeze_baseline(platform, goal_id: str, value: float) -> None:

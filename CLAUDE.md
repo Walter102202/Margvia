@@ -81,6 +81,15 @@ Raw events → state update → DetectorRun (always persisted, even suppressed) 
   → maintain / replan (≤2) / rollback
 ```
 
+The goal also drives the agent without any event: `goal_activated` and `daily_review` are
+**strategic runs** (no signal, no incident) and the Console lists them in Decisions like any
+other decision. Two design extensions ride on the daily review — the PRD 9.3 gate decides
+whether the agent *plans*, never whether the merchant is told how the store is doing, so
+every review ends with a `MorningBriefWriter` call that writes one `daily_briefs` document
+per `(goal_id, business_date)`; and the goal's marketing budget is charged from the baseline
+frozen at activation, per campaign (`margvia_domain.marketing_ledger`), never from the
+store's lifetime `marketing_spend_total`. `docs/reference.md` has both in full.
+
 - **Services** (FastAPI): `commerce_api` :8001 (source of truth, public §21 API, Tool Gateway routes, Scenario Lab engine), `signal_worker` :8002 (event ingestion, aggregates, 7 detectors, incidents), `agent_runtime` :8003 (ADK graph, verifier). Internal endpoints require the `X-Margvia-Internal` token.
 - **Model backend**: `margvia_agents.llm.fake.FakeGeminiLlm` is a real ADK `BaseLlm` subclass returning deterministic schema-valid JSON derived only from the structured stage context — the entire ADK path is identical locally and on Vertex. `MARGVIA_MODEL_BACKEND` selects `fake` (default) | `vertex` (GCP, the submission target) | `litellm` (OpenAI via LiteLLM — needs `OPENAI_API_KEY`, model in `MARGVIA_LITELLM_MODEL`; dev convenience only) via `margvia_agents.llm.factory.get_model`; `fake`/`vertex` never import litellm (same lazy rule as `google.cloud`). Invalid model output gets exactly one repair retry, then the run is `FAILED_SCHEMA` and no tools execute.
 - **Causality**: every artifact carries `correlation_id`, `root_trigger_id`, `causation_ref` (defined in `packages/event_schemas`), so an incident's full timeline is reconstructable. Business audit writes are mandatory; telemetry export is best-effort and must never block or alter a decision.
@@ -203,6 +212,42 @@ cannot check for you.
 3. signal-worker reevaluation + plan/action/verification goal-version propagation and stale preflight
 4. fake compiler + `incident_directives` eval case + Console before/after confirmation card
 5. Firestore query index/docs when the field changes query shape; run registry sync
+
+**Adding a decision kind** (`GET /v1/decisions`; a kind the web cannot label falls back
+to "Situation", which presents a strategic run as a detected business situation):
+
+1. `narrative_service.py` — `DECISION_KINDS`, `STRATEGIC_KIND_BY_TRIGGER`, the projection
+2. `apps/web/src/lib/types.ts` (`DecisionKind`) + `console.ts` (`DECISION_KIND_LABELS`)
+3. `docs/reference.md` "Decision kinds" table + `tests/test_registry_sync.py`
+4. **Never** add an `IncidentStatus` for it: a run with no incident never replans, so its
+   merchant status must resolve inside `_STRATEGIC_STATUS_BY_OUTCOME` — every value of
+   which must be settled wording (registry sync enforces both)
+
+**Adding an ADK stage** (a seventh exists today: `MorningBriefWriter`):
+
+1. `services/agent_runtime/margvia_agents/agents/<name>.py` — the `StageSpec`
+   (`post_validate` for a deterministic contract that needs the run's context; it shares
+   the single PRD 15.3 repair retry) + its output model in `agents/schemas.py`
+2. `agents/__init__.py` — export
+3. `services/agent_runtime/margvia_agents/llm/fake.py` — `_STAGE_GENERATORS` (**silent:
+   the stage is never exercised locally otherwise**) **and** `STAGE_CANDIDATE_TOKENS` +
+   `STAGE_THOUGHT_TOKENS` (**silent: the call prices at zero**)
+4. `runner.py` — where the stage runs, and what happens when it fails schema
+5. `evals/<suite>/` (≥ 3 cases) + `evals/runner.py` (`SUITES`, the per-suite runner and
+   strict expected keys) + `tests/test_evals_runner.py` (`MINIMUM_CASES`)
+6. `tests/test_registry_sync.py::test_fake_llm_generates_for_every_adk_stage`,
+   `docs/reference.md` "Stage message protocol"
+7. `trace_service.STAGE_ORDER` **only** if the stage emits a timeline entry —
+   `MorningBriefWriter` does not: it writes a `daily_briefs` document the decision page
+   renders, not a step of the run
+
+**Adding a merchant sentence two surfaces both state** — put the rule in
+`packages/domain_models/` and import it from both. `margvia_domain.latest_change` is the
+worked example: the Console's "Since activation Margvia made N changes; latest: …" and the
+morning brief's `changes_made` block count executed **decisions** by one shared rule, and
+the brief's `budget` block comes from `margvia_domain.marketing_ledger` with the store's
+lifetime `marketing_spend_total` stripped out of that stage's context
+(`context._brief_snapshot_context`) so a model cannot quote the wrong budget.
 
 ## Determinism conventions
 

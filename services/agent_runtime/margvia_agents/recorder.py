@@ -101,6 +101,11 @@ class RunRecorder:
         self._cost_total: Decimal | None = None
         self._finalized = False
         self._business_started_at: str | None = None
+        #: Id of the most recently persisted ModelCallSummary. Artifacts written
+        #: outside the run summary (the morning brief) cite the call that
+        #: produced them, so the cost of a piece of merchant-facing prose is
+        #: traceable to the exact billed call (PRD 24.5).
+        self.last_model_call_id: str | None = None
         self.summary = AgentRunSummary(
             workflow_run_id=workflow_run_id,
             store_id=store_id,
@@ -172,6 +177,7 @@ class RunRecorder:
         await self._store.put(
             MODEL_CALLS, summary.model_call_id, summary.model_dump(mode="json")
         )
+        self.last_model_call_id = summary.model_call_id
 
         self.summary.model_call_count += 1
         if spec.name not in self.summary.agents_visited:

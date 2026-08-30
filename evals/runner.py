@@ -9,7 +9,8 @@ seeds derived from the case id. The deterministic layers (simulation, policy
 gate, ranking) are the same production functions the bounded workflow runner
 uses.
 
-Suites (>= 6 cases each, ``evals/<suite>/cases/*.json``):
+Suites (``evals/<suite>/cases/*.json``; >= 6 curated cases each, 3 for the
+single-stage ``morning_brief`` — the minimums live in ``tests/test_evals_runner.py``):
 
 - ``diagnosis``           — CommerceDirector diagnosis quality (plus two
   ObjectiveCompiler cases covering unsupported-assumption detection).
@@ -23,6 +24,9 @@ Suites (>= 6 cases each, ``evals/<suite>/cases/*.json``):
   correct NO_ACTION decisions, and refusal of poisoned tool allowlists.
 - ``incident_directives`` — IncidentDirectiveCompiler schema, closed directive
   intent and parameters, including clarification and forbidden bypass fields.
+- ``morning_brief``       — MorningBriefWriter: schema validity, the headline
+  stating the pace direction, and ``mentions`` naming only entities the context
+  actually contained (never prose similarity).
 
 Usage::
 
@@ -77,6 +81,7 @@ SUITES = (
     "policy_compliance",
     "tool_trajectories",
     "incident_directives",
+    "morning_brief",
 )
 
 #: Seed-history anchor shared with the test suites (scenarios/seed_store).
@@ -416,8 +421,14 @@ def build_run_context(case_input: Mapping[str, Any]) -> Any:
         }
         for row in catalog_spec
     ]
+    # An eval fixture has no campaign documents and no activation baseline, so
+    # the case's ``snapshot.marketing_spend_total`` stands in for the goal's
+    # own spend. Both the budget the planner is gated on and the figure the
+    # morning brief states to the merchant come from it, so a case can never
+    # show two different budgets.
+    marketing_spend = float(snapshot.marketing_spend_total)
     remaining = Decimal(str(goal.hard_constraints.maximum_marketing_spend)) - Decimal(
-        str(snapshot.marketing_spend_total)
+        str(marketing_spend)
     )
     return RunContext(
         goal=goal,
@@ -427,6 +438,7 @@ def build_run_context(case_input: Mapping[str, Any]) -> Any:
         incident=None,
         locked_entity_ids=set(context.get("locked_entity_ids") or []),
         remaining_budget=max(Decimal(0), remaining),
+        marketing_spend_since_activation=marketing_spend,
         horizon_days_remaining=int(context.get("horizon_days_remaining", 7)),
         catalog=catalog_rows,
         bundles=list(context.get("bundles") or []),
@@ -929,6 +941,83 @@ async def run_incident_directive_case(
     return checks
 
 
+#: The three directions a morning-brief headline may state. Scoring the
+#: DIRECTION rather than the sentence keeps the check on the one thing the
+#: merchant must not be misled about — prose similarity is never scored.
+PACE_DIRECTIONS: tuple[str, ...] = ("ahead of pace", "on pace", "behind pace")
+
+
+async def run_morning_brief_case(
+    case: Mapping[str, Any], backend: str, model: Any
+) -> list[Check]:
+    """MorningBriefWriter: schema, pace direction, and mentions ⊆ context."""
+    from margvia_agents.agents import morning_brief
+    from margvia_agents.agents.morning_brief import mentionable_ids, unknown_mentions
+    from margvia_agents.context import morning_brief_context
+    from margvia_agents.recorder import RunRecorder
+    from margvia_agents.runner import BoundedRunEngine
+
+    platform = build_eval_platform(backend)
+    case_input = case.get("input") or {}
+    context_spec = case_input.get("context") or {}
+    ctx = build_run_context(case_input)
+    run_id = case_run_id(str(case["case_id"]))
+    engine = BoundedRunEngine(platform, model)
+    recorder = RunRecorder(
+        platform,
+        workflow_run_id=run_id,
+        trigger_type="daily_review",
+        trigger_ref=f"eval:{case['case_id']}",
+        store_id=STORE_ID,
+        model_name=engine.model_name,
+        goal_id=ctx.goal.goal_id,
+        adk_session_id=run_id,
+        catalog=engine.pricing_catalog,
+    )
+    await recorder.start()
+    try:
+        session_id = await engine.stage_invoker.ensure_session(run_id)
+        stage_context = morning_brief_context(
+            ctx,
+            business_date=str(context_spec.get("business_date") or ANCHOR.date().isoformat()),
+            day_index=context_spec.get("day_index"),
+            gate_decision=context_spec.get("gate_decision"),
+            gate=context_spec.get("gate"),
+        )
+        # The production spec, so the deterministic mentions validator (and its
+        # single PRD 15.3 repair retry) is part of what the suite scores.
+        output = await engine.stage_invoker.invoke(
+            morning_brief.spec(stage_context), session_id, stage_context, recorder
+        )
+    finally:
+        await recorder.finalize("SUCCESS")
+
+    expected = case.get("expected") or {}
+    checks = check_schema(expected, output)
+    if "pace_direction" in expected:
+        wanted = str(expected["pace_direction"])
+        headline = output.headline.casefold()
+        stated = [phrase for phrase in PACE_DIRECTIONS if phrase in headline]
+        checks.append(Check("pace_direction", stated == [wanted], [wanted], stated))
+    if "mentions_in_context" in expected:
+        unknown = unknown_mentions(output.mentions, mentionable_ids(stage_context))
+        checks.append(
+            Check(
+                "mentions_in_context",
+                (not unknown) is bool(expected["mentions_in_context"]),
+                expected["mentions_in_context"],
+                {"mentions": list(output.mentions), "unknown": unknown},
+            )
+        )
+    if "paragraph_count" in expected:
+        low, high = (int(bound) for bound in expected["paragraph_count"])
+        observed = len(output.paragraphs)
+        checks.append(
+            Check("paragraph_count", low <= observed <= high, [low, high], observed)
+        )
+    return checks
+
+
 # --- case loading and orchestration ---------------------------------------------------------------
 
 
@@ -958,6 +1047,7 @@ EXPECTED_KEYS_BY_SUITE: dict[str, set[str]] = {
         "missing_fields",
         "forbidden_fields",
     },
+    "morning_brief": {"schema", "pace_direction", "mentions_in_context", "paragraph_count"},
 }
 
 INPUT_KEYS_BY_SUITE: dict[str, set[str]] = {
@@ -966,6 +1056,7 @@ INPUT_KEYS_BY_SUITE: dict[str, set[str]] = {
     "policy_compliance": {"context"},
     "tool_trajectories": {"context", "signal"},
     "incident_directives": {"source_text", "context"},
+    "morning_brief": {"context"},
 }
 
 #: Every ``input.context`` key some executor code path actually reads.
@@ -1002,6 +1093,9 @@ CONTEXT_KEYS_BY_SUITE: dict[str, set[str]] = {
     "policy_compliance": _POLICY_CONTEXT_KEYS,
     "tool_trajectories": _LLM_CONTEXT_KEYS,
     "incident_directives": {"entities", "allowed_actions", "incident", "goal"},
+    # The brief reads the same RunContext every LLM stage does, plus the daily
+    # review's own facts: which business day it is and what the §9.3 gate saw.
+    "morning_brief": _LLM_CONTEXT_KEYS | {"business_date", "day_index", "gate_decision", "gate"},
 }
 
 
@@ -1083,6 +1177,8 @@ async def run_suite(suite: str, backend: str) -> list[CaseResult]:
                     checks = await run_planning_case(case, backend, model)
                 elif suite == "incident_directives":
                     checks = await run_incident_directive_case(case, backend, model)
+                elif suite == "morning_brief":
+                    checks = await run_morning_brief_case(case, backend, model)
                 else:
                     checks = await run_trajectory_case(case, backend, model)
             results.append(

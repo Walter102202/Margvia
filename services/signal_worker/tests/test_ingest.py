@@ -16,6 +16,7 @@ from margvia_signals.state import (
 from .conftest import (
     NOW,
     STORE_ID,
+    campaign_doc,
     line,
     make_event,
     make_goal,
@@ -284,6 +285,63 @@ async def test_goal_activated_freezes_the_no_action_baseline_on_the_goal(platfor
     stored = await platform.store.get("goals", goal_id)
     assert stored["baseline_weekly_revenue"] == pointer["projected_weekly_revenue"]
     assert stored["baseline_weekly_revenue"] == pytest.approx(1400.0)
+
+
+async def test_goal_activated_freezes_the_per_campaign_marketing_baseline(platform):
+    """Every campaign present at activation is frozen, ended ones included.
+
+    The frozen figure is what the goal must NOT be charged: the store's
+    lifetime spend stops being the goal's spend (marketing_ledger).
+    """
+    await seed_low_margin(platform)
+    await seed(
+        platform.store,
+        "campaigns",
+        [
+            campaign_doc("cmp_ended", status="ended", spend=45.0),
+            campaign_doc("cmp_running", status="active", spend=18.0),
+        ],
+        "campaign_id",
+    )
+
+    await handle(
+        platform,
+        make_event("goal.activated", payload={"goal_id": "goal_001"}, entity_ids=("goal_001",)),
+    )
+
+    stored = await platform.store.get("goals", "goal_001")
+    assert stored["marketing_spend_baseline"] == {"cmp_ended": 45.0, "cmp_running": 18.0}
+
+
+async def test_goal_activated_never_overwrites_the_marketing_baseline(platform):
+    await seed_low_margin(platform)
+    await seed(
+        platform.store, "campaigns", [campaign_doc("cmp_running", spend=18.0)], "campaign_id"
+    )
+    goal_doc = await platform.store.get("goals", "goal_001")
+    goal_doc["marketing_spend_baseline"] = {"cmp_running": 5.0}
+    await platform.store.put("goals", "goal_001", goal_doc)
+
+    await handle(
+        platform,
+        make_event("goal.activated", payload={"goal_id": "goal_001"}, entity_ids=("goal_001",)),
+    )
+
+    stored = await platform.store.get("goals", "goal_001")
+    assert stored["marketing_spend_baseline"] == {"cmp_running": 5.0}
+
+
+async def test_goal_activated_freezes_an_empty_baseline_when_no_campaign_exists(platform):
+    """The field is written even with no campaigns: absence means "legacy goal"."""
+    await seed_low_margin(platform)
+
+    await handle(
+        platform,
+        make_event("goal.activated", payload={"goal_id": "goal_001"}, entity_ids=("goal_001",)),
+    )
+
+    stored = await platform.store.get("goals", "goal_001")
+    assert stored["marketing_spend_baseline"] == {}
 
 
 async def test_goal_activated_never_overwrites_an_existing_baseline(platform):

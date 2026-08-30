@@ -10,6 +10,7 @@ from margvia_signals.ingest import handle
 from .conftest import (
     NOW,
     STORE_ID,
+    campaign_doc,
     incident_doc,
     inventory_doc,
     line,
@@ -37,8 +38,15 @@ async def gate_runs(platform) -> list[dict]:
 async def test_on_track_review_is_suppressed_and_recorded(platform):
     await put_goal(platform, start_at=NOW - timedelta(hours=6), end_at=NOW + timedelta(days=6))
     result = await handle(platform, make_event("goal.daily_review_due"))
-    assert result.published_trigger_types == []
-    assert platform.bus.published == []
+    # The gate suppresses PLANNING, not the merchant's morning brief: the
+    # trigger is published either way and carries the verdict that decides
+    # which stages agent_runtime runs (design extension over PRD 9.3).
+    assert result.published_trigger_types == ["daily_review"]
+    _topic, payload, attributes = platform.bus.published[0]
+    assert payload["gate_decision"] == "SUPPRESSED"
+    assert payload["gate_reason_code"] == "BELOW_THRESHOLD"
+    assert attributes["gate_decision"] == "SUPPRESSED"
+    assert payload["gate"]["underperforming"] is False
     runs = await gate_runs(platform)
     assert len(runs) == 1
     run = runs[0]
@@ -70,6 +78,7 @@ async def test_underperforming_goal_triggers_daily_review(platform):
     assert result.published_trigger_types == ["daily_review"]
     topic, payload, _ = platform.bus.published[0]
     assert topic == "business-signals"
+    gate_facts = payload.pop("gate")
     assert payload == {
         "trigger_type": "daily_review",
         "store_id": STORE_ID,
@@ -80,7 +89,13 @@ async def test_underperforming_goal_triggers_daily_review(platform):
         "correlation_id": event.correlation_id,
         "root_trigger_id": event.root_trigger_id,
         "occurred_at": NOW.isoformat(),
+        "gate_decision": "TRIGGERED",
+        "gate_reason_code": "THRESHOLD_EXCEEDED",
+        "detector_run_id": result.detector_run_ids[0],
     }
+    # The facts travel with the trigger so the morning brief and the "Last
+    # review" line quote the same numbers the gate recorded.
+    assert gate_facts["underperforming"] is True
 
     run = (await gate_runs(platform))[0]
     assert run["decision"] == "TRIGGERED"
@@ -126,6 +141,7 @@ async def test_policy_blocked_incident_triggers_daily_review(platform):
 
 
 async def test_review_without_active_goal_is_suppressed(platform):
+    """No goal, no brief and no trigger: there is nothing to review or report."""
     result = await handle(platform, make_event("goal.daily_review_due"))
     assert result.published_trigger_types == []
     assert platform.bus.published == []
@@ -152,3 +168,43 @@ async def test_gate_records_full_computation(platform):
         "open_incident_count",
     ):
         assert key in gate
+
+
+async def test_gate_budget_ignores_spend_the_goal_did_not_incur(platform):
+    """The store's lifetime campaign spend is not the goal's budget consumption."""
+    goal = await put_goal(platform, start_at=NOW - timedelta(hours=6), end_at=NOW + timedelta(days=6))
+    doc = await platform.store.get("goals", goal.goal_id)
+    doc["marketing_spend_baseline"] = {"cmp_ended": 45.0, "cmp_running": 18.0}
+    await platform.store.put("goals", goal.goal_id, doc)
+    await seed(
+        platform.store,
+        "campaigns",
+        [
+            campaign_doc("cmp_ended", status="ended", spend=45.0),
+            campaign_doc("cmp_running", status="active", spend=60.0),
+        ],
+        "campaign_id",
+    )
+
+    await handle(platform, make_event("goal.daily_review_due"))
+
+    gate = (await gate_runs(platform))[0]["gate"]
+    # Lifetime spend is $105; only the $42 the running campaign spent since
+    # activation is charged to the $300 cap.
+    assert gate["remaining_budget"] == pytest.approx(258.0)
+
+
+async def test_gate_budget_falls_back_to_lifetime_spend_without_a_baseline(platform):
+    """A goal activated before the freeze existed keeps the previous behaviour."""
+    await put_goal(platform, start_at=NOW - timedelta(hours=6), end_at=NOW + timedelta(days=6))
+    await seed(
+        platform.store,
+        "campaigns",
+        [campaign_doc("cmp_running", status="active", spend=60.0)],
+        "campaign_id",
+    )
+
+    await handle(platform, make_event("goal.daily_review_due"))
+
+    gate = (await gate_runs(platform))[0]["gate"]
+    assert gate["remaining_budget"] == pytest.approx(240.0)

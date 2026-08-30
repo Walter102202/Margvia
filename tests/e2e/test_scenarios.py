@@ -25,6 +25,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from margvia_domain.marketing_ledger import build_marketing_ledger, goal_marketing_spend
 
 from ._runner import ANCHOR, INTERNAL_TOKEN, STORE_ID, ScenarioResult
 from .conftest import HOSTILE_ORDER
@@ -701,11 +702,54 @@ def test_weekly_exposes_complete_goal_relative_stories(weekly: ScenarioResult) -
     stories_by_type = {
         story["technical_evidence"]["artifacts"]["incident"]["signal_type"]: story
         for story in weekly.decisions
+        if story["kind"] == "incident"
     }
     assert stories_by_type.keys() >= expected_types
     for signal_type in expected_types:
         assert_complete_merchant_story(stories_by_type[signal_type])
     assert weekly.operating_summary["sentence"]
+
+
+def test_weekly_exposes_its_strategic_runs_as_decisions(weekly: ScenarioResult) -> None:
+    """The activation run and every triggered daily review are readable decisions.
+
+    They execute real plans with no incident behind them (PRD 9.2 point 5, 9.3),
+    so before this they moved the store's numbers with nothing in the Console to
+    explain the movement.
+    """
+    strategic = [story for story in weekly.decisions if story["kind"] != "incident"]
+    assert strategic, "the week's strategic runs are missing from /v1/decisions"
+    assert {story["kind"] for story in strategic} <= {"goal_activation", "daily_review"}
+    for story in strategic:
+        assert story["decision_id"].startswith("run_")
+        assert story["headline"]
+        # Merchant vocabulary only: strategic runs have no IncidentStatus.
+        assert story["status"] != "Watching"
+        if story["kind"] == "daily_review":
+            assert isinstance(story["day_index"], int)
+
+        artifacts = story["technical_evidence"]["artifacts"]
+        changes = [
+            action
+            for action in artifacts["actions"]
+            if action["status"] == "SUCCESS" and action["tool"] != "rollback_action"
+        ]
+        verifications = [
+            doc for doc in artifacts["verifications"] if doc.get("kind") != "post_rollback"
+        ]
+        # A run that changed the store always scheduled a verification for the
+        # change, and the verifier re-files that document under its OWN run when
+        # it evaluates — so a story keyed on the planning run alone loses every
+        # verdict it ever got.
+        assert bool(changes) == bool(verifications)
+        if any(doc.get("outcome") for doc in verifications):
+            assert story["outcome"]
+            # A verdict ends the measurement — except the one verdict that
+            # schedules another read: PRD 9.5's single window extension after an
+            # INCONCLUSIVE result. Any other verdict left showing "Measuring
+            # results" would promise the merchant a read that never comes.
+            if story["status"] == "Measuring results":
+                assert {doc.get("outcome") for doc in verifications} == {"INCONCLUSIVE"}
 
 
 def test_weekly_three_materially_different_plans(weekly: ScenarioResult) -> None:
@@ -1078,11 +1122,40 @@ def test_weekly_margin_and_budget_hold(weekly: ScenarioResult) -> None:
     margin = final["rolling_7d_gross_margin_pct"]
     assert margin is not None
     assert margin >= weekly.expected["final"]["minimum_gross_margin_pct"] == 0.30
-    assert (
-        final["marketing_spend_total"]
-        <= weekly.expected["final"]["maximum_marketing_spend"]
-        == 300.0
+    # The budget the goal must respect is the spend it incurred, per campaign,
+    # from activation onward — not the store's lifetime campaign spend
+    # (margvia_domain.marketing_ledger).
+    goal_doc = next(
+        doc for doc in weekly.collection("goals") if doc["goal_id"] == weekly.goal_id
     )
+    spend = goal_marketing_spend(goal_doc, weekly.collection("campaigns"))
+    assert spend <= weekly.expected["final"]["maximum_marketing_spend"] == 300.0
+    assert spend <= final["marketing_spend_total"]
+    assert weekly.dashboard["marketing_spend"] == pytest.approx(spend)
+
+
+def test_weekly_marketing_ledger_attributes_every_charged_dollar(
+    weekly: ScenarioResult,
+) -> None:
+    """The budget card's audit adds up and names a decision for the money spent."""
+    goal_doc = next(
+        doc for doc in weekly.collection("goals") if doc["goal_id"] == weekly.goal_id
+    )
+    assert "marketing_spend_baseline" in goal_doc, "activation must freeze the baseline"
+    ledger = build_marketing_ledger(
+        goal_doc,
+        weekly.collection("campaigns"),
+        weekly.collection("actions"),
+        weekly.collection("agent_runs"),
+    )
+    assert ledger.baseline_missing is False
+    assert ledger.spent == pytest.approx(
+        round(sum(line.spend_since_activation for line in ledger.lines), 2)
+    )
+    # Every campaign the goal is charged for carries the decision that put it there.
+    for line in ledger.lines:
+        if line.spend_since_activation > 0:
+            assert line.decision is not None, line.campaign_id
 
 
 def test_weekly_no_stockout(weekly: ScenarioResult) -> None:

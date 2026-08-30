@@ -7,6 +7,11 @@
  * decision as a `daily_review_gate` detector run. These helpers pair the two
  * client-side and translate the gate's decision into the merchant wording
  * shared by the Lab week grid and the console Goal health panel.
+ *
+ * The Console's "Last review" line no longer scans detector runs for the latest
+ * gate: `GET /v1/dashboard` serves `last_daily_review`, queried by detector
+ * name, because the gate rows fell out of the 500-row `/v1/detector-runs`
+ * window about three business days into a run and the line simply vanished.
  */
 
 import type { DetectorRunDoc } from "./lab";
@@ -30,20 +35,6 @@ export function dailyReviewGateForEvent(
         ((run.input_event_ids ?? []).includes(eventId) || run.root_trigger_id === eventId),
     ) ?? null
   );
-}
-
-/** Most recent gate run by `evaluated_at` (the review's business-time instant). */
-export function latestDailyReviewGate(
-  detectorRuns: DetectorRunDoc[],
-): DetectorRunDoc | null {
-  let latest: DetectorRunDoc | null = null;
-  for (const run of detectorRuns) {
-    if (!isDailyReviewGate(run)) continue;
-    if (latest === null || String(run.evaluated_at).localeCompare(String(latest.evaluated_at)) > 0) {
-      latest = run;
-    }
-  }
-  return latest;
 }
 
 /**

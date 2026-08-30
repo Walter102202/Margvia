@@ -290,3 +290,43 @@ class VerifierSummary(StageOutput):
     outcome: str
     summary: str
     recommend_replan: bool = False
+
+
+# --- MorningBriefWriter ----------------------------------------------------------------------
+
+
+#: Ceilings on the merchant-facing brief. The brief is prose, so the schema is
+#: the only thing bounding it: a headline that does not fit one line, or a wall
+#: of text, is a worse brief, not a richer one.
+BRIEF_HEADLINE_MAX_CHARS: Final[int] = 120
+BRIEF_PARAGRAPH_MAX_CHARS: Final[int] = 320
+
+
+class MorningBrief(StageOutput):
+    """The daily review's merchant-facing prose (design extension over PRD 9.3).
+
+    ``mentions`` is the anti-hallucination contract: every entity the brief
+    names must already exist in the stage context. The membership check itself
+    is deterministic and lives outside this model (the context is not available
+    to a field validator) — :func:`margvia_agents.agents.morning_brief.spec`
+    binds it as the stage's ``post_validate`` hook, so an invented product or
+    campaign enters the single PRD 15.3 repair retry exactly like a malformed
+    field would.
+    """
+
+    headline: str = Field(min_length=1, max_length=BRIEF_HEADLINE_MAX_CHARS)
+    paragraphs: list[str] = Field(min_length=2, max_length=4)
+    mentions: list[str] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="after")
+    def _paragraphs_are_bounded_prose(self) -> "MorningBrief":
+        for index, paragraph in enumerate(self.paragraphs, start=1):
+            text = paragraph.strip()
+            if not text:
+                raise ValueError(f"paragraph {index} is empty")
+            if len(paragraph) > BRIEF_PARAGRAPH_MAX_CHARS:
+                raise ValueError(
+                    f"paragraph {index} is {len(paragraph)} characters; "
+                    f"the limit is {BRIEF_PARAGRAPH_MAX_CHARS}"
+                )
+        return self

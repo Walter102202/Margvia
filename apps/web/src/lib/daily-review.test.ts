@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import {
-  dailyReviewGateForEvent,
-  dailyReviewOutcome,
-  latestDailyReviewGate,
-} from "./daily-review";
+import { dailyReviewGateForEvent, dailyReviewOutcome } from "./daily-review";
 import type { DetectorRunDoc } from "./lab";
 
 function gateRun(patch: Partial<DetectorRunDoc> = {}): DetectorRunDoc {
@@ -66,11 +62,18 @@ test("pairs by root trigger when input_event_ids is absent", () => {
   assert.equal(dailyReviewGateForEvent("evt_review_1", [gate]), gate);
 });
 
-test("finds the most recent gate run regardless of list order", () => {
-  const older = gateRun({ detector_run_id: "det_1", evaluated_at: "2026-08-23T00:00:00+00:00" });
-  const newer = gateRun({ detector_run_id: "det_2", evaluated_at: "2026-08-24T00:00:00+00:00" });
-  const noise = gateRun({ detector_run_id: "det_3", detector_name: "conversion_drop" });
-  assert.equal(latestDailyReviewGate([older, noise, newer]), newer);
-  assert.equal(latestDailyReviewGate([noise]), null);
-  assert.equal(latestDailyReviewGate([]), null);
+test("the same wording table reads the API's last_daily_review payload", () => {
+  // GET /v1/dashboard serves the latest gate directly; the Console no longer
+  // scans detector runs for it, so this shape must go through unchanged.
+  assert.equal(
+    dailyReviewOutcome({
+      decision: "SUPPRESSED",
+      gate: { reason: "goal horizon ended", opportunities_count: 0 },
+    }),
+    "the goal week was already complete",
+  );
+  assert.equal(
+    dailyReviewOutcome({ decision: "TRIGGERED", gate: { reason: null } }),
+    "Margvia took a closer look",
+  );
 });

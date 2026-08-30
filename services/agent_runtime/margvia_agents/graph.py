@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -83,7 +84,14 @@ class SchemaViolationError(Exception):
 
 @dataclass(frozen=True)
 class StageSpec:
-    """Everything needed to build and audit one LLM stage."""
+    """Everything needed to build and audit one LLM stage.
+
+    ``post_validate`` is the seam for a contract the output schema cannot state
+    on its own because it depends on the run's context — "every entity you name
+    must exist in what you were shown". It runs immediately after schema
+    validation and inside the same guard, so raising ``ValueError`` there enters
+    the single PRD 15.3 repair retry exactly like a malformed field.
+    """
 
     name: str
     prompt_template_id: str
@@ -92,6 +100,7 @@ class StageSpec:
     instruction: str
     output_schema: type[BaseModel]
     temperature: float
+    post_validate: Callable[[BaseModel], None] | None = None
 
 
 @dataclass
@@ -309,6 +318,8 @@ class StageInvoker:
                 try:
                     payload = extract_json_payload(call.text)
                     output = spec.output_schema.model_validate(payload)
+                    if spec.post_validate is not None:
+                        spec.post_validate(output)
                 except (ValueError, ValidationError) as exc:
                     last_error = str(exc)
                     await recorder.record_model_call(spec, call, status="SCHEMA_INVALID")

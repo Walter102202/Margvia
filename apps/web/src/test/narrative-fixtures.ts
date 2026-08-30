@@ -3,6 +3,8 @@ import type { BusinessStory, GoalSummary, OperatingSummary } from "@/lib/types";
 export const inventoryStory: BusinessStory = {
   story_id: "inc_inventory",
   decision_id: "inc_inventory",
+  kind: "incident",
+  day_index: null,
   headline: "Silk Finish Hair Oil may sell out before the goal ends",
   status: "Measuring results",
   category: "Inventory",
@@ -112,6 +114,9 @@ export const operatingSummary: OperatingSummary = {
     "Your revenue goal is on track; Margvia is handling one situation: Silk Finish Hair Oil may sell out before the goal ends.",
   primary_story_id: "inc_inventory",
   primary_headline: "Silk Finish Hair Oil may sell out before the goal ends",
+  changes_sentence:
+    "Since activation Margvia made one change; latest: Silk Finish Hair Oil's price changed from $32.00 to $33.60.",
+  changes_count: 1,
   active_story_count: 1,
   generated_at: "2026-08-25T12:00:00+00:00",
   evidence_refs: ["inc_inventory"],

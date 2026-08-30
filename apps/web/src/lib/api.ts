@@ -35,7 +35,9 @@ import type {
   IncidentTrace,
   IncidentThread,
   IngestResult,
+  MorningBriefList,
   InventoryAdjustmentIn,
+  MarketingLedger,
   InventoryInboundIn,
   OrderIn,
   OperatingSummary,
@@ -175,6 +177,12 @@ export const api = {
   /** PRD 9.6 end-of-horizon summary; `partial` until business time reaches the horizon end. */
   goalSummary: (goalId: string) =>
     get<GoalSummary>(`/v1/goals/${encodeURIComponent(goalId)}/summary`),
+  /** Where the goal's marketing budget went, campaign by campaign. */
+  goalMarketingLedger: (goalId: string) =>
+    get<MarketingLedger>(`/v1/goals/${encodeURIComponent(goalId)}/marketing-ledger`),
+  /** Every morning brief written for the goal, newest business date first. */
+  goalBriefs: (goalId: string) =>
+    get<MorningBriefList>(`/v1/goals/${encodeURIComponent(goalId)}/briefs`),
 
   // -- Merchant: dashboard, incidents, actions (PRD 21) --------------------
   dashboard: () => get<Dashboard>("/v1/dashboard"),
@@ -524,6 +532,31 @@ export function useGoalSummary(
     goalId ? `goals/${goalId}/summary` : null,
     () => api.goalSummary(goalId as string),
     goalSummaryLive,
+  );
+}
+
+/** The audit behind the budget card; only fetched while the panel is open. */
+export function useMarketingLedger(
+  goalId: string | null | undefined,
+): SWRResponse<MarketingLedger, ApiError> {
+  return useSWR<MarketingLedger, ApiError>(
+    goalId ? `goals/${goalId}/marketing-ledger` : null,
+    () => api.goalMarketingLedger(goalId as string),
+    live,
+  );
+}
+
+/**
+ * The goal's morning briefs — the audit trail behind the dashboard slot.
+ * One document per business day, so the dashboard's 2s cadence is overkill.
+ */
+export function useMorningBriefs(
+  goalId: string | null | undefined,
+): SWRResponse<MorningBriefList, ApiError> {
+  return useSWR<MorningBriefList, ApiError>(
+    goalId ? `goals/${goalId}/briefs` : null,
+    () => api.goalBriefs(goalId as string),
+    narrativeDetailLive,
   );
 }
 

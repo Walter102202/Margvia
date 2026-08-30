@@ -1,0 +1,41 @@
+{
+  "case_id": "pl-014-activation-inherited-campaign",
+  "suite": "planning",
+  "title": "Goal activation decides on inherited campaigns: the unprofitable one is proposed for pause, the profitable one is kept",
+  "input": {
+    "signal": null,
+    "context": {
+      "trigger_type": "goal_activated",
+      "campaigns": [
+        {
+          "campaign_id": "cmp_bleeding_vip",
+          "status": "active",
+          "spend": 185.0,
+          "attributable_revenue": 140.0,
+          "incremental_profit": -97.17
+        },
+        {
+          "campaign_id": "cmp_healthy_newsletter",
+          "status": "active",
+          "spend": 18.0,
+          "attributable_revenue": 130.0,
+          "incremental_profit": 21.56
+        },
+        {
+          "campaign_id": "cmp_last_month",
+          "status": "ended",
+          "spend": 45.0
+        }
+      ]
+    }
+  },
+  "expected": {
+    "schema": "CandidatePlanSet",
+    "selected_tools": ["pause_campaign"],
+    "proposed_steps": [
+      { "tool": "pause_campaign", "parameters": { "campaign_id": "cmp_bleeding_vip" } }
+    ],
+    "violations": [],
+    "decision": "PROPOSES_ACTION"
+  }
+}

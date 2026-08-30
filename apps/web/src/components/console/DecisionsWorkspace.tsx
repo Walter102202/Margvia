@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { useDecision, useDecisions } from "@/lib/api";
-import { formatBusinessStamp } from "@/lib/console";
+import { decisionKindLabel, formatBusinessStamp, isStrategicDecision } from "@/lib/console";
 
 import BusinessStoryView from "../narrative/BusinessStoryView";
 import DecisionStatus from "../narrative/DecisionStatus";
 import GoalContext from "../narrative/GoalContext";
+import DecisionMorningBrief from "./DecisionMorningBrief";
 import { EmptyState, ErrorState, LoadingState } from "./primitives";
 import IncidentInterventionThread from "./IncidentInterventionThread";
 
@@ -103,7 +104,14 @@ export default function DecisionsWorkspace({
                       : "border-transparent bg-transparent hover:bg-paper/60"
                   }`}
                 >
-                  <DecisionStatus status={story.status} />
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <DecisionStatus status={story.status} />
+                    {isStrategicDecision(story.kind) && (
+                      <span className="inline-flex items-center rounded-full border border-line bg-linen px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-moss">
+                        {decisionKindLabel(story.kind, story.day_index)}
+                      </span>
+                    )}
+                  </span>
                   {openedAt && (
                     <time
                       dateTime={story.opened_at}
@@ -127,11 +135,21 @@ export default function DecisionsWorkspace({
         </aside>
 
         <main className="min-w-0">
+          {/* What Margvia SAID about the day this decision covered, above what
+              it did: the brief is the merchant's account of the morning and
+              the story below is the mechanics. */}
+          {selected.morning_brief ? (
+            <DecisionMorningBrief brief={selected.morning_brief} />
+          ) : null}
           <BusinessStoryView
             story={selected}
             showGoalContext={false}
             interventionSlot={
-              <IncidentInterventionThread incidentId={selected.decision_id} />
+              // The thread is an incident conversation. A strategic run has no
+              // incident to reply to, so asking for one would 404 the panel.
+              isStrategicDecision(selected.kind) ? null : (
+                <IncidentInterventionThread incidentId={selected.decision_id} />
+              )
             }
           />
         </main>

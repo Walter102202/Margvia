@@ -17,21 +17,40 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from margvia_domain.business_clock import (
+    business_day_date,
     business_now_from_run,
     compute_business_clock,
     latest_scenario_run,
 )
+from margvia_domain.marketing_ledger import goal_marketing_spend
 from margvia_forecasting import days_of_supply
 from margvia_obs import business_span
 from margvia_platform.ports import DocumentStore, Platform
 
+from .causal_feed_service import GATE_DETECTOR_NAME
+from .morning_brief_service import list_goal_briefs
+
 MODEL_CALLS = "model_calls"
 AGENT_RUNS = "agent_runs"
 INCIDENTS = "incidents"
+DETECTOR_RUNS = "detector_runs"
 SNAPSHOTS = "business_snapshots"
 SCENARIO_RUNS = "scenario_runs"
 ORDERS = "orders"
 PRODUCTS = "products"
+CAMPAIGNS = "campaigns"
+
+#: Gate facts the merchant reads: what the review compared, not how it queried.
+#: ``reason`` carries the suppression cause ("no active goal", "goal horizon
+#: ended"); without it the Console's suppressed wording would flatten every
+#: suppression into "on track, no changes needed", which is false for both.
+GATE_FACT_KEYS = (
+    "realized_revenue",
+    "target_pace",
+    "underperforming",
+    "remaining_budget",
+    "reason",
+)
 
 PREFERRED_PRODUCT_CATEGORIES = ("hair", "skin", "body")
 MAX_SALES_RANGE_DAYS = 366
@@ -250,6 +269,145 @@ def _next_daily_review(goal: dict | None, now: datetime, run: dict | None) -> st
     return next_midnight.isoformat()
 
 
+async def _last_daily_review(store: DocumentStore, store_id: str) -> dict[str, Any] | None:
+    """The most recent PRD 9.3 daily-review decision, queried by detector name.
+
+    The Console used to derive this line from ``GET /v1/detector-runs`` — the
+    500 most recent rows across seven detectors — so the "Last review" line
+    silently vanished about three business days into a run. One gate row exists
+    per business day, so the whole set is a few dozen documents: two equality
+    filters and an in-memory max, no ``order_by`` mixed with a filter and so no
+    composite Firestore index (the read-model convention in
+    ``causal_feed_service``).
+
+    ``decision_id`` is the strategic run the gate triggered, so the merchant can
+    open the review as a decision; ``None`` when the gate suppressed planning
+    and no run exists.
+    """
+    rows = await store.query(
+        DETECTOR_RUNS,
+        [("store_id", "==", store_id), ("detector_name", "==", GATE_DETECTOR_NAME)],
+    )
+    if not rows:
+        return None
+    latest = max(rows, key=lambda row: str(row.get("evaluated_at") or ""))
+    gate = latest.get("gate")
+    gate = gate if isinstance(gate, dict) else {}
+    facts: dict[str, Any] = {key: gate.get(key) for key in GATE_FACT_KEYS}
+    facts["opportunities_count"] = len(gate.get("opportunities") or [])
+
+    decision_id: str | None = None
+    correlation_id = str(latest.get("correlation_id") or "")
+    if latest.get("decision") == "TRIGGERED" and correlation_id:
+        runs = await store.query(
+            AGENT_RUNS,
+            [("store_id", "==", store_id), ("correlation_id", "==", correlation_id)],
+        )
+        triggered = [
+            run for run in runs if str(run.get("trigger_type") or "") == "daily_review"
+        ]
+        if triggered:
+            newest = max(triggered, key=lambda run: str(run.get("started_at") or ""))
+            decision_id = str(newest.get("workflow_run_id") or "") or None
+    return {
+        "evaluated_at": latest.get("evaluated_at"),
+        "decision": latest.get("decision"),
+        "reason_code": latest.get("reason_code"),
+        "gate": facts,
+        "decision_id": decision_id,
+    }
+# --- Morning brief visibility (design extension over PRD 9.3) --------------------------------
+
+#: The brief owns the Operating Brief slot for the store's morning, then the
+#: deterministic summary returns. 08:00 is a business-clock time of day, not a
+#: real one: a Scenario Lab day starts at the run's ``virtual_start`` (05:14,
+#: 20:00 — whatever real instant the demo was reset at), never UTC midnight, so
+#: the window is anchored on the brief's own business date and never on an
+#: assumed midnight boundary.
+MORNING_BRIEF_OPENS_AT = time(8, 0)
+MORNING_BRIEF_BUSINESS_WINDOW = timedelta(minutes=30)
+#: Real-time floor. At ``MARGVIA_TIME_SCALE=300`` a business half hour is six
+#: real seconds — the brief would flash past before it could be read — so the
+#: window is whichever is longer: half an hour of business time, or ninety real
+#: seconds converted into business time at the clock's own speed. At 1x
+#: (production, no scenario run) the half hour always wins and the floor is
+#: inert.
+MORNING_BRIEF_REAL_FLOOR_SECONDS = 90.0
+
+
+def morning_brief_window(brief: dict, speed: float) -> tuple[datetime, datetime] | None:
+    """``(opens_at, closes_at)`` of one brief, in business time.
+
+    Opens at 08:00 of the brief's business date, or at the moment the brief was
+    written when the review already fired after 08:00 — a demo reset at 20:00
+    local makes every review land in the evening of its business date, and a
+    brief nobody can ever see is worse than one that opens on arrival.
+    """
+    raw_date = brief.get("business_date")
+    if not raw_date:
+        return None
+    try:
+        business_date = date.fromisoformat(str(raw_date))
+    except ValueError:
+        return None
+    opens_at = datetime.combine(business_date, MORNING_BRIEF_OPENS_AT, tzinfo=UTC)
+    generated_at = _parse_utc(brief.get("generated_business_at"))
+    if generated_at is not None and generated_at > opens_at:
+        opens_at = generated_at
+    span = max(
+        MORNING_BRIEF_BUSINESS_WINDOW,
+        timedelta(seconds=MORNING_BRIEF_REAL_FLOOR_SECONDS * max(speed, 1.0)),
+    )
+    return opens_at, opens_at + span
+
+
+def morning_brief_view(
+    briefs: list[dict], business_now: datetime, speed: float, *, run: dict | None = None
+) -> tuple[dict | None, str | None]:
+    """``(visible brief payload, today's brief id)`` for the dashboard.
+
+    Two independent questions, deliberately not one loop over one date match:
+
+    * *which brief is open right now* — purely its window. Stretched by the
+      real-time floor, a window outlives the calendar date it opened on (a
+      20:00 review at 300x closes at 03:30 the next morning), and truncating it
+      at UTC midnight would defeat the very floor that makes it readable.
+    * *which brief is today's* — the business day containing ``business_now``,
+      whose boundary is the run's ``virtual_start`` and never UTC midnight;
+      that is what the "Read today's morning brief" link points at for the rest
+      of the day, once the slot has gone back to the deterministic summary.
+    """
+    today = business_day_date(run, business_now)
+    todays_brief_id = next(
+        (
+            brief.get("brief_id")
+            for brief in briefs
+            if str(brief.get("business_date")) == today
+        ),
+        None,
+    )
+    for brief in briefs:  # newest business date first
+        if not brief.get("headline"):
+            continue  # a FAILED_SCHEMA brief is never shown
+        window = morning_brief_window(brief, speed)
+        if window is None:
+            continue
+        opens_at, closes_at = window
+        if opens_at <= business_now < closes_at:
+            return (
+                {
+                    "brief_id": brief.get("brief_id"),
+                    "day_index": brief.get("day_index"),
+                    "business_date": brief.get("business_date"),
+                    "headline": brief.get("headline"),
+                    "paragraphs": list(brief.get("paragraphs") or []),
+                    "visible_until": closes_at.isoformat(),
+                },
+                todays_brief_id,
+            )
+    return None, todays_brief_id
+
+
 def _money(value: Any) -> Decimal:
     return Decimal(str(value or 0))
 
@@ -369,7 +527,15 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
             )
         margin_current = snapshot.get("rolling_7d_gross_margin_pct")
         margin_projected = extras.get("projected_gross_margin_pct", margin_current)
-        spend = float(snapshot.get("marketing_spend_total", 0.0))
+        # Marketing spend the merchant is shown is the GOAL's spend, not the
+        # store's lifetime campaign spend: the cap they set is "this week"
+        # (margvia_domain.marketing_ledger). Without an active goal there is
+        # nothing to scope it to, so the lifetime figure stands.
+        campaigns = await store.query(CAMPAIGNS, [("store_id", "==", store_id)])
+        if goal is not None:
+            spend = goal_marketing_spend(goal, campaigns)
+        else:
+            spend = float(snapshot.get("marketing_spend_total", 0.0))
 
         remaining_budget: float | None = None
         if goal is not None:
@@ -377,6 +543,7 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
             if max_spend is not None:
                 remaining_budget = float(max_spend) - spend
 
+        last_daily_review = await _last_daily_review(store, store_id)
         incidents = await store.query(INCIDENTS, [("store_id", "==", store_id)])
         active_incidents = [
             {
@@ -399,6 +566,16 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
         else:
             model_call_count = 0
             estimated_cost = "0"
+
+        morning_brief: dict[str, Any] | None = None
+        todays_brief_id: str | None = None
+        if goal is not None:
+            morning_brief, todays_brief_id = morning_brief_view(
+                await list_goal_briefs(store, str(goal["goal_id"])),
+                business_now,
+                float(business_clock.get("speed") or 1.0),
+                run=latest_run,
+            )
 
         # Live Scenario Lab run, so the console can mirror it — in particular
         # the degenerate "running without an active goal" state (PRD 13.2).
@@ -435,6 +612,12 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
                 else None
             ),
             "next_daily_review": _next_daily_review(goal, business_now, latest_run),
+            "last_daily_review": last_daily_review,
+            # The daily review's merchant-facing prose while its morning window
+            # is open; the id stays available all day for the "Read today's
+            # morning brief" link (design extension over PRD 9.3).
+            "morning_brief": morning_brief,
+            "todays_brief_id": todays_brief_id,
             "active_incidents": active_incidents,
             "active_incident_count": len(active_incidents),
             "goal": (

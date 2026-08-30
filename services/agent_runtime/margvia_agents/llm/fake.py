@@ -46,6 +46,7 @@ STAGE_CANDIDATE_TOKENS: Final[dict[str, int]] = {
     "ActionPlanner": 400,
     "RiskAuditor": 180,
     "VerifierSummary": 120,
+    "MorningBriefWriter": 200,
 }
 STAGE_THOUGHT_TOKENS: Final[dict[str, int]] = {
     "ObjectiveCompiler": 60,
@@ -54,6 +55,7 @@ STAGE_THOUGHT_TOKENS: Final[dict[str, int]] = {
     "ActionPlanner": 160,
     "RiskAuditor": 120,
     "VerifierSummary": 20,
+    "MorningBriefWriter": 40,
 }
 
 #: Compiler defaults for values the demo sentence does not state (demo config).
@@ -1406,6 +1408,59 @@ def _signal_plans(context: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: B00
     return plans
 
 
+def _inherited_campaign_plan(context: dict[str, Any]) -> dict[str, Any] | None:
+    """Activation decision on campaigns that were already running (marketing_ledger).
+
+    A campaign running when the goal is activated spends the goal's budget from
+    that moment on, so inheriting it is a decision. Deterministic rule: pause
+    every active campaign whose measured incremental profit is negative, keep
+    the rest (no step). Unknown profit is not evidence of loss and is kept.
+
+    Verification follows the same PRD 14.4 rule as the ``campaign_underperforming``
+    pause above: a paused campaign leaves ``BusinessSnapshot.campaigns`` (only
+    ACTIVE campaigns are projected), so its ``campaign_incremental_profit`` is
+    unreadable the instant the pause executes. The margin floor is the
+    deterministic post-pause health read.
+    """
+    if "pause_campaign" not in set(context.get("eligible_actions") or []):
+        return None
+    losing = sorted(
+        str(campaign["campaign_id"])
+        for campaign in context.get("campaigns") or []
+        if campaign.get("status") == "active"
+        and campaign.get("campaign_id")
+        and isinstance(campaign.get("incremental_profit"), (int, float))
+        and float(campaign["incremental_profit"]) < 0
+    )
+    if not losing:
+        return None
+    kept = sorted(
+        str(campaign["campaign_id"])
+        for campaign in context.get("campaigns") or []
+        if campaign.get("status") == "active"
+        and campaign.get("campaign_id")
+        and str(campaign["campaign_id"]) not in set(losing)
+    )
+    hypothesis = (
+        "Campaigns already running charge the goal's marketing budget from activation "
+        f"onward: {', '.join(losing[:3])} lose money per dollar spent, so pausing them "
+        "protects the budget without touching demand that pays for itself."
+    )
+    if kept:
+        hypothesis += f" Keeping {', '.join(kept)}: measured incremental profit is not negative."
+    constraints = context.get("constraints") or {}
+    minimum_margin = float(constraints.get("minimum_gross_margin_pct") or 0.30)
+    return _plan(
+        "activation-inherited-campaigns",
+        hypothesis,
+        [
+            {"tool": "pause_campaign", "parameters": {"campaign_id": campaign_id}}
+            for campaign_id in losing[:3]
+        ],
+        _verification("gross_margin_pct", "increase", minimum_margin, "hours", 6),
+    )
+
+
 def _review_plans(context: dict[str, Any]) -> list[dict[str, Any]]:
     """Daily-review / goal-activation proposals: act only on observed underperformance."""
     eligible = set(context.get("eligible_actions") or [])
@@ -1421,6 +1476,10 @@ def _review_plans(context: dict[str, Any]) -> list[dict[str, Any]]:
         and rate < 0.85 * baseline
     )
     plans: list[dict[str, Any]] = []
+    if context.get("trigger_type") == "goal_activated":
+        inherited = _inherited_campaign_plan(context)
+        if inherited is not None:
+            plans.append(inherited)
     if off_track and "reorder_storefront" in eligible:
         top = [item for item in _top_by(context, "available") if item.get("product_id")]
         if top:
@@ -1570,6 +1629,147 @@ def _summarize_verification(context: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# --- MorningBriefWriter -----------------------------------------------------------------------
+
+#: Paragraph ceiling of the MorningBrief schema; the fake clamps to it rather
+#: than emitting a body the strict schema would reject (a local FAILED_SCHEMA
+#: would be an artifact of the stand-in, never of the contract under test).
+_BRIEF_PARAGRAPH_LIMIT: Final[int] = 320
+_BRIEF_HEADLINE_LIMIT: Final[int] = 120
+
+
+def _clamp(text: str, limit: int) -> str:
+    collapsed = " ".join(text.split())
+    return collapsed if len(collapsed) <= limit else collapsed[: limit - 1].rstrip() + "…"
+
+
+def _finite_number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def _money(value: Any) -> str:
+    number = _finite_number(value)
+    return "unknown" if number is None else f"${number:,.0f}"
+
+
+def _pace_direction(pace: Mapping[str, Any]) -> str:
+    """Ahead / on / behind, decided by the same numbers the §9.3 gate recorded."""
+    if pace.get("underperforming") is True:
+        return "behind pace"
+    realized = _finite_number(pace.get("realized_revenue"))
+    target = _finite_number(pace.get("target_pace"))
+    if realized is not None and target is not None and realized > target:
+        return "ahead of pace"
+    return "on pace"
+
+
+def _write_morning_brief(context: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic merchant brief derived only from the structured context."""
+    pace = dict(context.get("pace") or {})
+    snapshot = dict(context.get("snapshot") or {})
+    budget = dict(context.get("budget") or {})
+    changes = dict(context.get("changes_made") or {})
+    decisions = list(context.get("recent_decisions") or [])
+    incidents = list(context.get("open_incidents") or [])
+    risks = list(context.get("stockout_risks") or [])
+    opportunities = list(context.get("opportunities") or [])
+
+    day_index = context.get("day_index")
+    day_label = f"Day {int(day_index)}" if isinstance(day_index, int) else "Today"
+    direction = _pace_direction(pace)
+    headline = _clamp(
+        f"{day_label}: revenue is {direction} — {_money(pace.get('realized_revenue'))} "
+        f"against {_money(pace.get('target_pace'))} expected.",
+        _BRIEF_HEADLINE_LIMIT,
+    )
+
+    margin = _finite_number(snapshot.get("rolling_7d_gross_margin_pct"))
+    margin_text = "not yet measurable" if margin is None else f"{margin * 100:.1f}%"
+    # The budget sentence is the goal's ledger figure, never the store's
+    # lifetime spend: the merchant reads it beside the Console's budget card.
+    remaining_budget = budget.get("remaining", pace.get("remaining_budget"))
+    first = (
+        f"Yesterday the store took {_money(pace.get('realized_revenue'))} toward "
+        f"{_money(pace.get('target_pace'))} of expected pace, and the running gross margin is "
+        f"{margin_text}. {_money(budget.get('spent_since_activation'))} of the marketing "
+        f"budget has gone since the goal started and {_money(remaining_budget)} is still "
+        f"available."
+    )
+
+    # "N changes" counts executed PLANS, decided by the shared
+    # margvia_domain.latest_change helper the Console's operating summary uses.
+    # Counting ledger rows here would make the brief say "three changes" for
+    # the one decision the merchant sees listed.
+    change_count = changes.get("count")
+    if not isinstance(change_count, int) or isinstance(change_count, bool):
+        change_count = len(decisions)
+    if decisions and change_count:
+        latest = decisions[-1]
+        outcome = latest.get("verification_outcome")
+        outcome_text = (
+            "still being measured"
+            if not outcome
+            else f"verified {str(outcome).replace('_', ' ').lower()}"
+        )
+        rolled_back = sum(1 for row in decisions if row.get("rolled_back"))
+        second = (
+            f"Margvia has made {change_count} change"
+            f"{'' if change_count == 1 else 's'} toward this goal; the most recent one is "
+            f"{outcome_text}."
+            + (f" {rolled_back} of them were undone after measurement." if rolled_back else "")
+        )
+    else:
+        second = (
+            "Margvia has made no changes toward this goal yet — nothing in the store crossed "
+            "the threshold that would justify one."
+        )
+
+    watch: list[str] = []
+    if risks:
+        watch.append(
+            f"{len(risks)} product{'' if len(risks) == 1 else 's'} may run out before the "
+            f"goal ends, soonest in {risks[0].get('days_of_supply')} days"
+        )
+    if incidents:
+        watch.append(
+            f"{len(incidents)} situation{'' if len(incidents) == 1 else 's'} is still open"
+        )
+    if opportunities:
+        watch.append(
+            f"{len(opportunities)} opportunit{'y' if len(opportunities) == 1 else 'ies'} "
+            f"is available to act on"
+        )
+    third = (
+        ("Watching today: " + "; ".join(watch) + ".")
+        if watch
+        else "Nothing needs watching today: no product is at risk and no situation is open."
+    )
+
+    mentions: list[str] = []
+    for sku in (row.get("sku") for row in risks):
+        if isinstance(sku, str) and sku not in mentions:
+            mentions.append(sku)
+    for incident_id in (row.get("incident_id") for row in incidents):
+        if isinstance(incident_id, str) and incident_id not in mentions:
+            mentions.append(incident_id)
+    if decisions:
+        for entity in decisions[-1].get("entity_ids") or []:
+            if isinstance(entity, str) and entity not in mentions:
+                mentions.append(entity)
+
+    return {
+        "headline": headline,
+        "paragraphs": [
+            _clamp(first, _BRIEF_PARAGRAPH_LIMIT),
+            _clamp(second, _BRIEF_PARAGRAPH_LIMIT),
+            _clamp(third, _BRIEF_PARAGRAPH_LIMIT),
+        ],
+        "mentions": mentions[:12],
+    }
+
+
 _STAGE_GENERATORS = {
     "ObjectiveCompiler": _compile_goal,
     "IncidentDirectiveCompiler": _compile_incident_directive,
@@ -1577,4 +1777,5 @@ _STAGE_GENERATORS = {
     "ActionPlanner": _plan_candidates,
     "RiskAuditor": _audit,
     "VerifierSummary": _summarize_verification,
+    "MorningBriefWriter": _write_morning_brief,
 }

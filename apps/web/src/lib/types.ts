@@ -403,6 +403,48 @@ export interface GoalSummary {
 }
 
 // --------------------------------------------------------------------------
+// Marketing ledger (`GET /v1/goals/{id}/marketing-ledger`)
+// --------------------------------------------------------------------------
+
+/** What Margvia decided about one campaign, and where the proof lives. */
+export type MarketingLedgerDecisionKind = "kept_at_activation" | "paused" | "created";
+
+/** Was the campaign already running when the goal started, or opened by Margvia? */
+export type MarketingLedgerOrigin = "inherited" | "created_by_margvia";
+
+export interface MarketingLedgerDecision {
+  kind: MarketingLedgerDecisionKind;
+  action_id: string | null;
+  workflow_run_id: string | null;
+  incident_id: string | null;
+}
+
+export interface MarketingLedgerLine {
+  campaign_id: string;
+  name: string;
+  origin: MarketingLedgerOrigin;
+  /** The campaign document's own status: active / paused / ended / draft. */
+  status: string;
+  spend_at_activation: number;
+  spend_now: number;
+  spend_since_activation: number;
+  decision: MarketingLedgerDecision | null;
+}
+
+export interface MarketingLedger {
+  goal_id: string;
+  goal_version: number;
+  /** True for a goal activated before the per-campaign freeze existed: the
+   *  figures are the store's lifetime spend, not the goal's. */
+  baseline_missing: boolean;
+  maximum_marketing_spend: number | null;
+  spent: number;
+  remaining: number | null;
+  /** Ordered by spend since activation (desc), then campaign id. */
+  lines: MarketingLedgerLine[];
+}
+
+// --------------------------------------------------------------------------
 // Dashboard (PRD section 22.2; dashboard_service.build_dashboard)
 // --------------------------------------------------------------------------
 
@@ -453,6 +495,76 @@ export interface BusinessClock {
   virtual_start: string | null;
 }
 
+// A type alias, not an interface: `dailyReviewOutcome` takes the shared
+// `DailyReviewGateView` (an indexed type), and only aliases get the implicit
+// index signature that makes this assignable to it.
+export type LastDailyReview = {
+  evaluated_at: string;
+  decision: string;
+  reason_code: string;
+  gate: {
+    realized_revenue: number | null;
+    target_pace: number | null;
+    underperforming: boolean | null;
+    remaining_budget: number | null;
+    /** Suppression cause ("no active goal" / "goal horizon ended"); else null. */
+    reason: string | null;
+    opportunities_count: number;
+  };
+  decision_id: string | null;
+};
+/** `GET /v1/dashboard.morning_brief` — the slot payload, not the whole document. */
+export interface MorningBriefSlot {
+  brief_id: string;
+  day_index: number | null;
+  business_date: string;
+  headline: string;
+  paragraphs: string[];
+  /** Business-clock instant at which the slot returns to the deterministic brief. */
+  visible_until: string;
+}
+
+/** One persisted `daily_briefs` document (`GET /v1/goals/{id}/briefs`). */
+export interface MorningBrief {
+  brief_id: string;
+  store_id: string;
+  goal_id: string;
+  goal_version: number;
+  business_date: string;
+  day_index: number | null;
+  generated_business_at: string;
+  generated_at: string;
+  workflow_run_id: string;
+  gate_decision: string | null;
+  headline: string;
+  paragraphs: string[];
+  mentions: string[];
+  model_call_id: string | null;
+  status: string;
+  schema_version: number;
+}
+
+export interface MorningBriefList {
+  briefs: MorningBrief[];
+  count: number;
+}
+
+/**
+ * The brief as it appears on the `daily_review` decision that wrote it
+ * (`GET /v1/decisions/{run_id}.morning_brief`). `status` is carried so a brief
+ * that failed its schema is reported as failed rather than silently absent —
+ * the decision page is an audit surface, not the dashboard slot.
+ */
+export interface DecisionMorningBrief {
+  brief_id: string;
+  business_date: string;
+  day_index: number | null;
+  headline: string;
+  paragraphs: string[];
+  generated_business_at: string;
+  status: string;
+}
+
 export interface Dashboard {
   store_id: string;
   as_of: string;
@@ -469,6 +581,21 @@ export interface Dashboard {
   stockout_risk: { at_risk_count: number; skus: StockoutRiskSku[] };
   autonomy: { mode: string; goal_status: GoalStatus } | null;
   next_daily_review: string | null;
+  /**
+   * The most recent PRD 9.3 daily-review decision, served by the API instead of
+   * being scavenged from the 500-row `/v1/detector-runs` list (where the gate
+   * rows fell out of the window about three business days into a run).
+   * `decision_id` is the strategic run the gate triggered; null when suppressed.
+   */
+  last_daily_review: LastDailyReview | null;
+  /**
+   * The daily review's model-written brief while its morning window is open
+   * (design extension over PRD 9.3: the gate suppresses planning, never the
+   * brief). Null outside the window and when no brief exists yet.
+   */
+  morning_brief: MorningBriefSlot | null;
+  /** Today's brief id whether or not its window is open (the "read it" link). */
+  todays_brief_id: string | null;
   active_incidents: IncidentSummary[];
   active_incident_count: number;
   goal: {
@@ -508,6 +635,15 @@ export type MerchantDecisionStatus =
   | "Waiting on your review"
   | "Attempt failed — needs you"
   | "Resolved";
+
+/**
+ * What produced a decision. `incident` is a detected business situation;
+ * `goal_activation` and `daily_review` are STRATEGIC runs — the agent acting on
+ * the goal itself, with no signal and no incident behind it (PRD 9.2 point 5,
+ * 9.3). Strategic runs have no incident state machine: they borrow the
+ * `MerchantDecisionStatus` vocabulary from their verification.
+ */
+export type DecisionKind = "incident" | "goal_activation" | "daily_review";
 
 export interface GoalRelevance {
   relationship: "direct" | "indirect" | "none";
@@ -551,7 +687,11 @@ export interface SupportingMetric {
 
 export interface BusinessStory {
   story_id: string;
+  /** Incident id, or the `workflow_run_id` of an incident-less strategic run. */
   decision_id: string;
+  kind: DecisionKind;
+  /** Goal day a `daily_review` decision covered; null for every other kind. */
+  day_index: number | null;
   headline: string;
   status: MerchantDecisionStatus;
   category: string;
@@ -564,6 +704,12 @@ export interface BusinessStory {
   outcome: string | null;
   next_check: string | null;
   supporting_metrics: SupportingMetric[];
+  /**
+   * The morning brief this daily review wrote, on detail reads only: the inbox
+   * row shows a headline, not prose. Null for every other kind and for a
+   * review whose brief has not been written.
+   */
+  morning_brief?: DecisionMorningBrief | null;
   /** Present on decision detail responses; omitted from the lightweight inbox list. */
   technical_evidence?: IncidentTrace;
 }
@@ -578,6 +724,12 @@ export interface OperatingSummary {
   goal_clause: string;
   active_work_clause: string;
   sentence: string;
+  /**
+   * "Since activation Margvia made N changes; latest: …" — every executed plan,
+   * incident and strategic alike. Null until the first change is made.
+   */
+  changes_sentence: string | null;
+  changes_count: number;
   primary_story_id: string | null;
   primary_headline: string | null;
   active_story_count: number;
@@ -843,11 +995,17 @@ export type VerificationKind = "outcome" | "post_rollback";
 export type RollbackAttribution = "pending" | "action" | "environment";
 
 export interface IncidentTrace {
+  /** Empty string on a strategic run's trace: there is no incident behind it. */
   incident_id: string;
+  /** Set only on a strategic run's trace (the run the timeline belongs to). */
+  workflow_run_id?: string;
+  /** Set only on a strategic run's trace: `goal_activated` / `daily_review`. */
+  trigger_type?: string;
   correlation_id: string;
   root_trigger_id: string | null;
   goal_id: string | null;
-  status: IncidentStatus;
+  /** Null on a strategic run's trace: no incident, so no incident status. */
+  status: IncidentStatus | null;
   timeline: TraceEntry[];
   artifacts: {
     incident: Incident;

@@ -99,6 +99,47 @@ def business_now_from_run(run: dict | None, real_now: datetime) -> datetime:
     return min(advanced, cap) if cap is not None else advanced
 
 
+def business_day_start(run: dict | None, business_at: datetime) -> datetime:
+    """The instant at which the business day containing ``business_at`` began.
+
+    A Scenario Lab day is not a UTC calendar day: playback anchors every day
+    boundary on the run's ``virtual_start`` (a demo reset at 20:00 makes 20:00
+    the start of every business day) and ``compute_business_clock``'s ``day``
+    counts from that same boundary. Anything asking "which business day is
+    this?" — the morning brief's identity, the console's "today" — must ask it
+    here; a plain ``.date()`` flips at UTC midnight, in the middle of the day
+    the merchant is living. Without a run (production, GCP mode, evals) the
+    business day IS the UTC calendar day and this is the identity answer.
+    """
+    business_at = _as_utc(business_at)
+    status = str((run or {}).get("status") or "")
+    virtual_start = _parse_dt((run or {}).get("virtual_start"))
+    if virtual_start is None or status in ("", "ready"):
+        return business_at.replace(hour=0, minute=0, second=0, microsecond=0)
+    elapsed_days = int((business_at - virtual_start).total_seconds() // 86_400)
+    return virtual_start + timedelta(days=elapsed_days)
+
+
+def business_day_date(run: dict | None, business_at: datetime) -> str:
+    """``YYYY-MM-DD`` of the business day containing ``business_at``."""
+    return business_day_start(run, business_at).date().isoformat()
+
+
+def business_day_index(run: dict | None, business_at: datetime) -> int | None:
+    """Whole business days elapsed since the run started (``None`` without one).
+
+    This is the Scenario Lab's ``virtual_day`` — the day a review fired at
+    ``business_at`` reviews — and not ``compute_business_clock``'s 1-based
+    ``day``, which numbers the day that is *starting*. Review N fires exactly
+    at ``virtual_start + N days``, so the two differ by one at that instant.
+    """
+    virtual_start = _parse_dt((run or {}).get("virtual_start"))
+    status = str((run or {}).get("status") or "")
+    if virtual_start is None or status in ("", "ready"):
+        return None
+    return int((_as_utc(business_at) - virtual_start).total_seconds() // 86_400)
+
+
 def compute_business_clock(run: dict | None, real_now: datetime) -> dict[str, Any]:
     """JSON-ready clock payload for API responses (all instants ISO-8601 UTC)."""
     real_now = _as_utc(real_now)

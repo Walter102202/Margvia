@@ -18,6 +18,7 @@ from margvia_agents.agents import (
     action_planner,
     commerce_director,
     incident_directive_compiler,
+    morning_brief,
     objective_compiler,
     risk_auditor,
     verifier_summary,
@@ -30,6 +31,14 @@ from margvia_agents.memory import (
     STORE_LEVEL_ENTITY,
     SUMMARY_PARAMETER_KEYS,
 )
+from margvia_commerce.domain.narrative_service import (
+    _CLOSED_STORY_STATUSES,
+    _NEEDS_REVIEW_STORY_STATUSES,
+    _STRATEGIC_STATUS_BY_OUTCOME,
+    DECISION_KINDS,
+    STRATEGIC_KIND_BY_TRIGGER,
+    _changes_made,
+)
 from margvia_commerce.domain.narrative_service import _MERCHANT_STATUS as MERCHANT_STATUS
 from margvia_commerce.domain.trace_service import STAGE_ORDER
 from margvia_detectors import REGISTRY
@@ -41,6 +50,7 @@ from margvia_domain.intervention import (
     GoalAmendmentStatus,
     MerchantInstructionStatus,
 )
+from margvia_domain.latest_change import executed_changes_from_actions
 from margvia_domain.summaries import (
     DIRECT_CONSTRAINT_BY_SIGNAL,
     INDIRECT_EXPLANATION_BY_SIGNAL,
@@ -125,6 +135,7 @@ def test_fake_llm_generates_for_every_adk_stage():
             action_planner,
             risk_auditor,
             verifier_summary,
+            morning_brief,
         )
     }
     assert set(_STAGE_GENERATORS) == stage_names
@@ -298,3 +309,122 @@ def test_web_merchant_status_table_mirrors_the_commerce_api():
         *MERCHANT_STATUS.values(),
         "Watching",
     }
+
+
+def _web_decision_kind_labels() -> dict[str, str]:
+    """The Console's copy of the decision-kind chip table."""
+    text = (REPO_ROOT / "apps/web/src/lib/console.ts").read_text(encoding="utf-8")
+    match = re.search(r"DECISION_KIND_LABELS[^{]+\{([^}]+)\}", text)
+    assert match, "apps/web/src/lib/console.ts: DECISION_KIND_LABELS not found"
+    return dict(re.findall(r'(\w+): "([^"]+)"', match.group(1)))
+
+
+def test_decision_kind_registries_stay_in_sync():
+    """A kind the web cannot label falls back to "Situation" — which is exactly
+    the lie this registry exists to prevent: a strategic run (goal activation,
+    daily review) presented to the merchant as a detected business situation."""
+    assert set(DECISION_KINDS) == _web_union_members("DecisionKind")
+    assert set(_web_decision_kind_labels()) == set(DECISION_KINDS)
+    assert set(STRATEGIC_KIND_BY_TRIGGER.values()) <= set(DECISION_KINDS)
+
+
+def test_strategic_runs_borrow_incident_wording_instead_of_adding_a_status():
+    """Strategic runs have no incident state machine (PRD 9.2 point 5), so every
+    verdict they can report must resolve inside the incident wording table — no
+    new IncidentStatus, and no status that reads as the "Watching" fallback."""
+    assert set(_STRATEGIC_STATUS_BY_OUTCOME.values()) <= set(MERCHANT_STATUS)
+
+
+def test_every_strategic_verdict_reads_as_settled_work():
+    """A verdict on an incident-less run is the END of that decision.
+
+    The verifier's follow-up steps are defined per incident: without one it does
+    not replan (``ReplanSkippedNoIncident``) and has nothing left to schedule
+    after the single window extension. Borrowing in-flight wording — "Adjusting
+    strategy", "Measuring results" — would promise the merchant work that never
+    comes and pin the decision to the top of the inbox forever. The two genuinely
+    ongoing states (verification pending, extension pending) are decided before
+    this table is consulted.
+    """
+    settled = _CLOSED_STORY_STATUSES | _NEEDS_REVIEW_STORY_STATUSES
+    assert {
+        MERCHANT_STATUS[status] for status in _STRATEGIC_STATUS_BY_OUTCOME.values()
+    } <= settled
+
+
+def _ledger_rows() -> list[dict]:
+    """Two decisions Margvia executed: an incident that replanned, and a review."""
+    return [
+        {
+            "action_id": "act_1",
+            "incident_id": "inc_1",
+            "plan_id": "plan_1",
+            "workflow_run_id": "run_1",
+            "tool": "update_product_price",
+            "parameters": {"sku": "SKIN-SERUM-30"},
+            "status": "SUCCESS",
+            "business_started_at": "2026-08-22T09:00:00+00:00",
+        },
+        {
+            "action_id": "act_2",
+            "incident_id": "inc_1",
+            "plan_id": "plan_2",
+            "workflow_run_id": "run_2",
+            "tool": "set_featured_product",
+            "parameters": {"product_id": "p_serum"},
+            "status": "SUCCESS",
+            "business_started_at": "2026-08-23T09:00:00+00:00",
+        },
+        {
+            "action_id": "act_3",
+            "incident_id": "",
+            "plan_id": "plan_3",
+            "workflow_run_id": "run_review",
+            "tool": "update_product_price",
+            "parameters": {"sku": "HAIR-OIL-100"},
+            "status": "SUCCESS",
+            "business_started_at": "2026-08-24T09:00:00+00:00",
+        },
+        {
+            "action_id": "act_4",
+            "incident_id": "inc_1",
+            "plan_id": "plan_2",
+            "workflow_run_id": "run_verify",
+            "tool": "rollback_action",
+            "parameters": {"action_id": "act_2"},
+            "status": "SUCCESS",
+            "business_started_at": "2026-08-25T09:00:00+00:00",
+        },
+    ]
+
+
+def _stories_for(rows: list[dict]) -> list[dict]:
+    """The same work as the Console projects it: one story per decision."""
+    stories: dict[str, dict] = {}
+    for row in rows:
+        decision_id = row["incident_id"] or row["workflow_run_id"]
+        story = stories.setdefault(
+            decision_id,
+            {"decision_id": decision_id, "headline": f"Margvia acted on {decision_id}", "actions": []},
+        )
+        story["actions"].append({"status": row["status"], "started_at": row["business_started_at"]})
+    return list(stories.values())
+
+
+def test_both_merchant_surfaces_count_a_change_the_same_way():
+    """"Margvia made N changes" has two authors and must be one number.
+
+    The Console's operating summary counts projected decision stories; the
+    morning brief's ``changes_made`` block counts the goal's action ledger.
+    Both go through ``margvia_domain.latest_change``, so an incident that
+    replanned is one change on both and a rollback row is a change on neither.
+    """
+    rows = _ledger_rows()
+
+    sentence, console_count = _changes_made(_stories_for(rows))
+    brief_count = len(executed_changes_from_actions(rows))
+
+    assert console_count == brief_count == 2
+    assert sentence is not None
+    assert sentence.startswith("Since activation Margvia made two changes; latest: ")
+

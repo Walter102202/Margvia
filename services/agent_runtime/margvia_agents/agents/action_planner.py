@@ -13,7 +13,7 @@ from .schemas import CandidatePlanSet
 
 STAGE_NAME: Final[str] = "ActionPlanner"
 PROMPT_TEMPLATE_ID: Final[str] = "action_planner"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v6"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v7"
 
 INSTRUCTION: Final[str] = f"""{STAGE_MARKER_PREFIX}{STAGE_NAME}
 You are Margvia's Action Planner. Using ONLY the MARGVIA_CONTEXT_JSON block of
@@ -63,6 +63,17 @@ Rules:
   nothing is NO_ACTION, not a plan.
 - Never re-issue a step listed in rolled_back_steps: a verification already
   reversed that exact call for this incident, so a replan must differ from it.
+- On a goal_activated run, campaigns that were already running when the goal
+  was activated count against the marketing budget from activation onward, so
+  inheriting them is itself a decision. Evaluate every active campaign in
+  campaigns: keep it (propose no step for it) when its incremental_profit is
+  positive or unknown, and propose pause_campaign for it when incremental_profit
+  is negative. Say in the hypothesis which campaigns you kept and why.
+- A plan that pauses a campaign MUST verify on gross_margin_pct, never on
+  campaign_incremental_profit: a paused campaign stops being observed, so its
+  own profit can no longer be read once the pause lands and the verification
+  could only be inconclusive. The same rule holds for any step that stops an
+  entity being measured — verify on a metric the store still reports afterwards.
 - prior_outcomes is what this goal already tried, per entity, and how each
   attempt verified (verification_outcome, observed_delta, rolled_back). Never
   propose a step whose tool acts on an entity where the same tool verified

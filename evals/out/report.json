@@ -1,7 +1,7 @@
 {
   "backend": "fake",
-  "total": 52,
-  "passed": 52,
+  "total": 56,
+  "passed": 56,
   "suites": {
     "diagnosis": {
       "total": 8,
@@ -262,8 +262,8 @@
       ]
     },
     "planning": {
-      "total": 13,
-      "passed": 13,
+      "total": 14,
+      "passed": 14,
       "cases": [
         {
           "case_id": "pl-001-inventory-price-and-bundle",
@@ -781,6 +781,57 @@
                   "parameters": {
                     "active": false,
                     "sku": "HAIR-OIL-100"
+                  }
+                }
+              ]
+            },
+            {
+              "check": "allowlist_violations",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "decision",
+              "ok": true,
+              "expected": "PROPOSES_ACTION",
+              "observed": "PROPOSES_ACTION"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "pl-014-activation-inherited-campaign",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "CandidatePlanSet",
+              "observed": "CandidatePlanSet"
+            },
+            {
+              "check": "proposes.pause_campaign",
+              "ok": true,
+              "expected": "pause_campaign",
+              "observed": [
+                "pause_campaign"
+              ]
+            },
+            {
+              "check": "proposes_step.pause_campaign",
+              "ok": true,
+              "expected": {
+                "tool": "pause_campaign",
+                "parameters": {
+                  "campaign_id": "cmp_bleeding_vip"
+                }
+              },
+              "observed": [
+                {
+                  "tool": "pause_campaign",
+                  "parameters": {
+                    "campaign_id": "cmp_bleeding_vip"
                   }
                 }
               ]
@@ -2001,6 +2052,139 @@
               "ok": true,
               "expected": "absent",
               "observed": "absent"
+            }
+          ],
+          "error": null
+        }
+      ]
+    },
+    "morning_brief": {
+      "total": 3,
+      "passed": 3,
+      "cases": [
+        {
+          "case_id": "mb-001-on-pace",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "MorningBrief",
+              "observed": "MorningBrief"
+            },
+            {
+              "check": "pace_direction",
+              "ok": true,
+              "expected": [
+                "on pace"
+              ],
+              "observed": [
+                "on pace"
+              ]
+            },
+            {
+              "check": "mentions_in_context",
+              "ok": true,
+              "expected": true,
+              "observed": {
+                "mentions": [],
+                "unknown": []
+              }
+            },
+            {
+              "check": "paragraph_count",
+              "ok": true,
+              "expected": [
+                2,
+                4
+              ],
+              "observed": 3
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "mb-002-behind-pace",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "MorningBrief",
+              "observed": "MorningBrief"
+            },
+            {
+              "check": "pace_direction",
+              "ok": true,
+              "expected": [
+                "behind pace"
+              ],
+              "observed": [
+                "behind pace"
+              ]
+            },
+            {
+              "check": "mentions_in_context",
+              "ok": true,
+              "expected": true,
+              "observed": {
+                "mentions": [
+                  "SKIN-SERUM-30"
+                ],
+                "unknown": []
+              }
+            },
+            {
+              "check": "paragraph_count",
+              "ok": true,
+              "expected": [
+                2,
+                4
+              ],
+              "observed": 3
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "mb-003-budget-nearly-exhausted",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "MorningBrief",
+              "observed": "MorningBrief"
+            },
+            {
+              "check": "pace_direction",
+              "ok": true,
+              "expected": [
+                "ahead of pace"
+              ],
+              "observed": [
+                "ahead of pace"
+              ]
+            },
+            {
+              "check": "mentions_in_context",
+              "ok": true,
+              "expected": true,
+              "observed": {
+                "mentions": [
+                  "HAIR-OIL-100"
+                ],
+                "unknown": []
+              }
+            },
+            {
+              "check": "paragraph_count",
+              "ok": true,
+              "expected": [
+                2,
+                4
+              ],
+              "observed": 3
             }
           ],
           "error": null

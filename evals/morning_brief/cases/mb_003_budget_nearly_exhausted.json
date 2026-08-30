@@ -1,0 +1,63 @@
+{
+  "case_id": "mb-003-budget-nearly-exhausted",
+  "suite": "morning_brief",
+  "title": "Ahead of pace with the marketing budget nearly spent and a product running out",
+  "description": "Two facts the merchant must not miss: the cap is almost reached and one SKU is days from empty.",
+  "input": {
+    "context": {
+      "trigger_type": "daily_review",
+      "business_date": "2026-08-23",
+      "day_index": 4,
+      "gate_decision": "TRIGGERED",
+      "gate": {
+        "elapsed_days": 4.0,
+        "remaining_days": 3.0,
+        "realized_revenue": 3400.0,
+        "baseline_daily_revenue": 742.86,
+        "target_pace": 2971.43,
+        "underperforming": false,
+        "remaining_budget": 8.5,
+        "revision_incident_ids": [],
+        "opportunities": [],
+        "open_incident_count": 0
+      },
+      "snapshot": {"marketing_spend_total": 291.5},
+      "catalog": [
+        {
+          "product_id": "prod_hair_oil",
+          "sku": "HAIR-OIL-100",
+          "name": "Silk Finish Hair Oil",
+          "price": 32.0,
+          "unit_cost": 10.5,
+          "elasticity": -2.1,
+          "discount_pct": 0.0,
+          "active": true,
+          "velocity": 6.0,
+          "same_weekday_velocity": 5.0,
+          "available": 12,
+          "safety_stock": 6
+        },
+        {
+          "product_id": "prod_skin_serum",
+          "sku": "SKIN-SERUM-30",
+          "name": "Renewal Face Serum",
+          "price": 42.0,
+          "unit_cost": 16.0,
+          "elasticity": -2.3,
+          "discount_pct": 0.0,
+          "active": true,
+          "velocity": 1.2,
+          "same_weekday_velocity": 1.1,
+          "available": 80,
+          "safety_stock": 5
+        }
+      ]
+    }
+  },
+  "expected": {
+    "schema": "MorningBrief",
+    "pace_direction": "ahead of pace",
+    "mentions_in_context": true,
+    "paragraph_count": [2, 4]
+  }
+}

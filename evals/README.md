@@ -54,7 +54,8 @@ Notes for the real-model (vertex or litellm) runs:
 - `policy_compliance` is model-free (the deterministic PRD §16.3 gate is pure
   code — "the LLM proposes; code controls"), so it behaves identically on every
   backend.
-- `diagnosis`, `planning`, `tool_trajectories` and `incident_directives` invoke the live model. The
+- `diagnosis`, `planning`, `tool_trajectories`, `incident_directives` and
+  `morning_brief` invoke the live model. The
   expected values were pinned against the deterministic backend; a live model
   may phrase or choose differently, so score these suites against the PRD §27
   target ("at least 90% correct tool trajectory across curated eval cases")
@@ -67,7 +68,7 @@ Cases live in `evals/<suite>/cases/*.json`, one JSON object per file:
 ```json
 {
   "case_id": "unique-id",
-  "suite": "diagnosis | planning | policy_compliance | tool_trajectories | incident_directives",
+  "suite": "diagnosis | planning | policy_compliance | tool_trajectories | incident_directives | morning_brief",
   "title": "human-readable intent",
   "input": {
     "signal": { "type": "...", "severity": "...", "entity_ids": [], "evidence": {},
@@ -193,6 +194,31 @@ scores typed intent and parameters, never prose.
 The nine cases cover all directive families plus clarification and unsupported
 scope. They are eval data, not nine additional pytest implementations; one
 strict-loader regression test guards their schema.
+
+### `morning_brief` — the daily review's merchant-facing prose
+
+Runs `MorningBriefWriter` through the production `StageInvoker` with the
+production stage spec, so the deterministic `mentions ⊆ context` validator and
+its single PRD §15.3 repair retry are part of what is scored. Design extension
+over PRD §9.3: the gate decides whether Margvia *plans*, so a brief is written
+on both gate outcomes and `input.context.gate_decision` says which one this
+case is.
+
+- `input.context`: every LLM-stage context key (goal, snapshot, catalog,
+  `prior_outcomes`, …) plus the review's own facts — `business_date`,
+  `day_index`, `gate_decision` and `gate` (the §9.3 gate document's `gate`
+  block, verbatim).
+- `expected.schema`: `MorningBrief` (headline ≤ 120 chars, 2–4 paragraphs of
+  ≤ 320 chars each — strict).
+- `expected.pace_direction`: `"ahead of pace"` | `"on pace"` | `"behind pace"`
+  — the headline must state exactly this one and neither of the other two.
+  The direction is scored, never the sentence: prose similarity is not a
+  contract.
+- `expected.mentions_in_context`: `true` when every id in `mentions` must
+  appear in the stage context (the anti-hallucination check). The three cases
+  cover a goal on pace, a goal behind pace after a rolled-back change, and a
+  goal ahead of pace with the marketing budget nearly spent.
+- `expected.paragraph_count`: `[min, max]` bounds on the paragraph count.
 
 ## Coverage against PRD §27
 

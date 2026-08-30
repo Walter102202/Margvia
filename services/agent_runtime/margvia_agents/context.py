@@ -25,6 +25,12 @@ from margvia_domain import (
     InventoryItem,
     project_inventory,
 )
+from margvia_domain.latest_change import (
+    ExecutedChange,
+    executed_changes_from_actions,
+    latest_change,
+)
+from margvia_domain.marketing_ledger import goal_marketing_spend
 from margvia_platform.ports import Platform
 from margvia_sim import SimulationConfig, SkuEconomics
 from pydantic import BaseModel, ValidationError
@@ -99,6 +105,21 @@ class RunContext:
     #: verification already rolled back (PRD 9.5 replan input).
     rolled_back_steps: list[dict[str, Any]] = field(default_factory=list)
     open_incident_count: int = 0
+    #: Open incidents of the store, projected to what a merchant-facing
+    #: summary may name (``{incident_id, signal_type, severity, status,
+    #: entity_ids}``). The count above answers "how busy is the store"; these
+    #: rows answer "which situations", which is what the morning brief needs.
+    open_incidents: list[dict[str, Any]] = field(default_factory=list)
+    #: Marketing spend charged to THIS goal (since activation, per campaign) —
+    #: never ``snapshot.marketing_spend_total``. ``remaining_budget`` above is
+    #: the cap minus this; the brief states both to the merchant, so it reads
+    #: the same figure the Console's budget card shows.
+    marketing_spend_since_activation: float = 0.0
+    #: The goal's executed changes, one row per DECISION — an incident (its
+    #: replans included) or an incident-less strategic run
+    #: (:mod:`margvia_domain.latest_change`). Same rule the Console's operating
+    #: summary counts by, so "Margvia made N changes" cannot mean two numbers.
+    executed_changes: list[ExecutedChange] = field(default_factory=list)
 
 
 def merge_product_economics(
@@ -325,9 +346,15 @@ async def load_run_context(
             if aliases & locked:
                 locked.update(aliases)
 
-    # Remaining marketing budget: hard cap minus observed spend (snapshot aggregate).
+    # Remaining marketing budget: hard cap minus the spend the GOAL incurred —
+    # per campaign, from the baseline frozen at activation onward
+    # (margvia_domain.marketing_ledger), never the store's lifetime aggregate.
+    # This is what policy rule 2 gates every proposed campaign against, so
+    # charging the goal for last month's campaigns would block plans the
+    # merchant's budget actually allows.
+    marketing_spend = goal_marketing_spend(goal_doc, campaign_docs)
     remaining = Decimal(str(goal.hard_constraints.maximum_marketing_spend)) - Decimal(
-        str(snapshot.marketing_spend_total)
+        str(marketing_spend)
     )
     remaining_budget = max(Decimal(0), remaining)
 
@@ -336,11 +363,21 @@ async def load_run_context(
     # recent rows. The ledger is the memory — the model itself keeps none
     # (one ADK session per bounded run). Lazy import: memory.py reuses the
     # projection primitives defined below.
-    from .memory import project_prior_outcomes
+    from .memory import project_prior_outcomes, step_entity_ids
 
     action_docs = await store.query(ACTIONS, [("goal_id", "==", goal.goal_id)])
     verification_docs = await store.query(VERIFICATIONS, [("goal_id", "==", goal.goal_id)])
     prior_outcomes = project_prior_outcomes(action_docs, verification_docs)
+    # One row per executed DECISION, not per ledger row: the shared count behind
+    # both "Since activation Margvia made N changes" sentences. The entity
+    # projection is handed in so this module never becomes a second copy of
+    # ``memory.ENTITY_PARAMETER_KEYS``.
+    executed_changes = executed_changes_from_actions(
+        action_docs,
+        entity_ids_for=lambda doc: step_entity_ids(
+            str(doc.get("tool") or ""), dict(doc.get("parameters") or {})
+        ),
+    )
 
     # Steps this incident already rolled back: a replan that re-proposes the
     # exact call a verification just reversed is not a replan (PRD 9.5).
@@ -364,6 +401,20 @@ async def load_run_context(
         prior_outcomes=prior_outcomes,
         rolled_back_steps=rolled_back_steps,
         open_incident_count=len(open_incidents),
+        open_incidents=[
+            {
+                "incident_id": str(doc.get("incident_id")),
+                "signal_type": str(doc.get("signal_type") or ""),
+                "severity": str(doc.get("severity") or ""),
+                "status": str(doc.get("status") or ""),
+                "entity_ids": project_entity_ids(
+                    [str(item) for item in doc.get("entity_ids") or []]
+                ),
+            }
+            for doc in sorted(open_incidents, key=lambda item: str(item.get("incident_id")))
+        ],
+        marketing_spend_since_activation=marketing_spend,
+        executed_changes=executed_changes,
     )
 
 
@@ -768,4 +819,144 @@ def auditor_context(
         # The auditor flags a plan repeating a HARMFUL / rolled-back call on
         # the same entity (PRD 15.4); the runner's deterministic guard backs it.
         "prior_outcomes": ctx.prior_outcomes,
+    }
+
+
+#: Products with fewer than this many days of supply are named as a risk in the
+#: morning brief (mirrors the dashboard's ``STOCKOUT_RISK_DAYS``).
+BRIEF_STOCKOUT_RISK_DAYS: float = 7.0
+
+#: How many rows of each kind the brief is shown. The brief is four paragraphs;
+#: a longer list only invites the writer to pad it.
+BRIEF_ROW_LIMIT: int = 5
+
+
+def _brief_stockout_risks(ctx: RunContext) -> list[dict[str, Any]]:
+    """Catalog rows projected to run out inside the week, worst first."""
+    risks: list[dict[str, Any]] = []
+    for entry in ctx.catalog:
+        velocity = float(entry.get("velocity") or 0.0)
+        if velocity <= 0.0:
+            continue
+        days = float(entry.get("available") or 0) / velocity
+        if days >= BRIEF_STOCKOUT_RISK_DAYS:
+            continue
+        risks.append(
+            {
+                "sku": entry.get("sku"),
+                "name": entry.get("name"),
+                "available": entry.get("available"),
+                "days_of_supply": round(days, 2),
+            }
+        )
+    risks.sort(key=lambda row: (row["days_of_supply"], str(row["sku"])))
+    return risks[:BRIEF_ROW_LIMIT]
+
+
+def _brief_recent_decisions(ctx: RunContext) -> list[dict[str, Any]]:
+    """The goal's most recent actions with how each verified (PRD 15.4 memory).
+
+    The same ledger projection the planner reasons over, cut to what a merchant
+    sentence needs — the brief must describe outcomes the Console can show, not
+    a second, differently-derived version of them.
+    """
+    rows = [
+        {
+            "action_id": row.get("action_id"),
+            "tool": row.get("tool"),
+            "entity_ids": list(row.get("entity_ids") or []),
+            "status": row.get("status"),
+            "verification_outcome": row.get("verification_outcome"),
+            "rolled_back": bool(row.get("rolled_back")),
+            "at": row.get("at"),
+        }
+        for row in ctx.prior_outcomes
+    ]
+    return rows[-BRIEF_ROW_LIMIT:]
+
+
+def _brief_snapshot_context(ctx: RunContext) -> dict[str, Any]:
+    """The PRD 15.4 snapshot block minus the store's lifetime marketing spend.
+
+    Every other stage reasons about the store; the brief speaks to the merchant
+    about the goal, and ``marketing_spend_total`` is the one figure in the
+    block that answers a different question than the one the brief asks
+    ("$100 of your $300 is gone" beside a card reading "$60.00 used so far").
+    The goal-scoped figures live in the context's ``budget`` block instead.
+    """
+    snapshot = dict(_snapshot_context(ctx))
+    snapshot.pop("marketing_spend_total", None)
+    return snapshot
+
+
+def _brief_changes_made(ctx: RunContext) -> dict[str, Any]:
+    """How many changes Margvia has made toward the goal, and which was last.
+
+    Counted by :mod:`margvia_domain.latest_change`, the same helper behind the
+    Console's "Since activation Margvia made N changes; latest: …" — one
+    executed decision is one change on both surfaces, replans included.
+    """
+    latest = latest_change(ctx.executed_changes)
+    return {
+        "count": len([change for change in ctx.executed_changes if change.at]),
+        "latest": latest.model_dump(exclude={"label"}) if latest is not None else None,
+    }
+
+
+def morning_brief_context(
+    ctx: RunContext,
+    *,
+    business_date: str,
+    day_index: int | None,
+    gate_decision: str | None,
+    gate: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Structured context for the MorningBriefWriter stage (design extension).
+
+    Everything here is already deterministic somewhere else: the goal contract,
+    the §9.3 gate facts the signal worker computed for this very review, the
+    outcome memory, the open incidents and the catalog. The writer turns them
+    into prose and may name only the ids that appear in this dict — see
+    :func:`margvia_agents.agents.morning_brief.mentionable_ids`.
+    """
+    goal = ctx.goal
+    facts = dict(gate or {})
+    return {
+        "business_date": business_date,
+        "day_index": day_index,
+        "goal": {
+            "goal_id": goal.goal_id,
+            "source_text": goal.source_text,
+            "objective_metric": goal.objective.metric,
+            "horizon_days_remaining": ctx.horizon_days_remaining,
+            "maximum_marketing_spend": goal.hard_constraints.maximum_marketing_spend,
+            "minimum_gross_margin_pct": goal.hard_constraints.minimum_gross_margin_pct,
+        },
+        # The gate's own numbers, not a re-derivation: the brief and the
+        # "Last review" line must never disagree about the same day.
+        "gate_decision": gate_decision,
+        "pace": {
+            "realized_revenue": facts.get("realized_revenue"),
+            "target_pace": facts.get("target_pace"),
+            "underperforming": facts.get("underperforming"),
+            "elapsed_days": facts.get("elapsed_days"),
+            "remaining_days": facts.get("remaining_days"),
+            "remaining_budget": facts.get("remaining_budget", float(ctx.remaining_budget)),
+        },
+        # Goal-scoped, from the marketing ledger — the same three numbers the
+        # Console's budget card and its "Where the budget went" panel show.
+        # The store's lifetime aggregate is deliberately absent from the whole
+        # context (see :func:`_brief_snapshot_context`): a model shown it will
+        # quote it, and the merchant would read two budgets on one screen.
+        "budget": {
+            "maximum_marketing_spend": goal.hard_constraints.maximum_marketing_spend,
+            "spent_since_activation": ctx.marketing_spend_since_activation,
+            "remaining": float(ctx.remaining_budget),
+        },
+        "snapshot": _brief_snapshot_context(ctx),
+        "changes_made": _brief_changes_made(ctx),
+        "recent_decisions": _brief_recent_decisions(ctx),
+        "open_incidents": ctx.open_incidents[:BRIEF_ROW_LIMIT],
+        "opportunities": list(facts.get("opportunities") or [])[:BRIEF_ROW_LIMIT],
+        "stockout_risks": _brief_stockout_risks(ctx),
     }

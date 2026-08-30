@@ -355,6 +355,48 @@ async def test_policy_breach_rolls_back_and_fails_critical(
     assert doc["next_decision"] == "ROLLBACK_AND_MARK_CRITICAL"
 
 
+async def test_lifetime_campaign_spend_is_not_this_goals_budget_breach(
+    client: httpx.AsyncClient, platform: Platform, client_factory
+) -> None:
+    """The PRD 9.5 read is the GOAL's marketing spend, not the store's lifetime one.
+
+    Guards the call site, not just ``_hard_constraint_breached``: the store has
+    burned $900 on campaigns over its life and the snapshot aggregate says so,
+    but every dollar predates this goal's activation baseline.
+    """
+    action_id = await execute_price_action(client_factory, platform)
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform, action_ids=[action_id])
+    await platform.store.patch("campaigns", "cmp_loyal", {"spend": 900.0})
+    await platform.store.patch(
+        "business_snapshots", f"current_{STORE_ID}", {"marketing_spend_total": 900.0}
+    )
+    await platform.store.patch("goals", GOAL_ID, {"marketing_spend_baseline": {"cmp_loyal": 900.0}})
+
+    result = await run_verification(client)
+
+    assert result["outcome"] != "POLICY_BREACH"
+
+
+async def test_spend_the_goal_itself_incurred_still_breaches_the_budget(
+    client: httpx.AsyncClient, platform: Platform, client_factory
+) -> None:
+    """The inverse: the snapshot aggregate is untouched, so only the goal-scoped read can fire."""
+    action_id = await execute_price_action(client_factory, platform)
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform, action_ids=[action_id])
+    # $40 at activation, $400 now: $360 against a $300 cap.
+    await platform.store.patch("campaigns", "cmp_loyal", {"spend": 400.0})
+    await platform.store.patch(
+        "business_snapshots", f"current_{STORE_ID}", {"marketing_spend_total": 40.0}
+    )
+    await platform.store.patch("goals", GOAL_ID, {"marketing_spend_baseline": {"cmp_loyal": 40.0}})
+
+    result = await run_verification(client)
+
+    assert result["outcome"] == "POLICY_BREACH"
+
+
 async def test_inconclusive_extends_window_exactly_once(
     client: httpx.AsyncClient, platform: Platform, task_queue: RecordingTaskQueue
 ) -> None:

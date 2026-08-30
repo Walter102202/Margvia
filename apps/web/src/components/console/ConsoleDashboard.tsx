@@ -1,24 +1,48 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import type { ReactNode } from "react";
 
-import { useDashboard, useDecisions, useDetectorRuns, useOperatingSummary } from "@/lib/api";
-import { formatDateTime, formatPct, formatUsd } from "@/lib/console";
-import { dailyReviewOutcome, latestDailyReviewGate } from "@/lib/daily-review";
+import { useDashboard, useDecisions, useOperatingSummary } from "@/lib/api";
+import { MARKETING_LEDGER_LABELS, formatDateTime, formatPct, formatUsd, isStrategicDecision } from "@/lib/console";
+import { dailyReviewOutcome } from "@/lib/daily-review";
 import { isStoryInFlight, storyNeedsReview } from "@/lib/narrative";
 import BusinessClockStrip from "../BusinessClockStrip";
 import DecisionStatus from "../narrative/DecisionStatus";
 import { EmptyState, ErrorState, LiveBadge, LoadingState, Panel } from "./primitives";
+import MarketingLedgerPanel from "./MarketingLedgerPanel";
+import MorningBriefCard from "./MorningBriefCard";
 import OperatingSummary from "./OperatingSummary";
 import SalesByCategory from "./SalesByCategory";
 import TickerValue from "./TickerValue";
 
-function GoalMetric({
+function GoalMetricBody({
   label,
   value,
   format,
   hint,
+  footer,
 }: {
+  label: string;
+  value: number | null;
+  format: (value: number) => string;
+  hint: string;
+  footer?: ReactNode;
+}) {
+  return (
+    <>
+      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-moss">{label}</p>
+      <p className="mt-1 font-display text-2xl font-medium text-ink">
+        <TickerValue value={value} format={format} />
+      </p>
+      <p className="mt-1 text-[11px] leading-relaxed text-moss">{hint}</p>
+      {footer}
+    </>
+  );
+}
+
+function GoalMetric(props: {
   label: string;
   value: number | null;
   format: (value: number) => string;
@@ -26,20 +50,53 @@ function GoalMetric({
 }) {
   return (
     <section className="rounded-md border border-line bg-paper px-4 py-4">
-      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-moss">{label}</p>
-      <p className="mt-1 font-display text-2xl font-medium text-ink">
-        <TickerValue value={value} format={format} />
-      </p>
-      <p className="mt-1 text-[11px] leading-relaxed text-moss">{hint}</p>
+      <GoalMetricBody {...props} />
     </section>
+  );
+}
+
+/** The budget card is the entrance to the marketing ledger, so it is a button. */
+function GoalMetricButton({
+  expanded,
+  onClick,
+  controls,
+  action,
+  ...body
+}: {
+  label: string;
+  value: number | null;
+  format: (value: number) => string;
+  hint: string;
+  expanded: boolean;
+  onClick: () => void;
+  controls: string;
+  action: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      className="rounded-md border border-line bg-paper px-4 py-4 text-left transition-colors hover:border-brass/50"
+    >
+      <GoalMetricBody
+        {...body}
+        footer={
+          <span className="mt-2 block font-mono text-[10px] uppercase tracking-[0.16em] text-brass">
+            {action} {expanded ? "↑" : "→"}
+          </span>
+        }
+      />
+    </button>
   );
 }
 
 export default function ConsoleDashboard() {
   const dashboard = useDashboard();
   const operating = useOperatingSummary();
+  const [ledgerOpen, setLedgerOpen] = useState(false);
   const decisions = useDecisions();
-  const detectorRuns = useDetectorRuns();
 
   if (!dashboard.data || !operating.data) {
     const error = dashboard.error ?? operating.error;
@@ -56,18 +113,21 @@ export default function ConsoleDashboard() {
   // "What Margvia is handling" lists live work only: closed stories are done,
   // and blocked/failed stories wait on the merchant instead of being handled —
   // those get their own explicit "Waiting on your review" presentation below.
-  const activeStories = (decisions.data?.decisions ?? []).filter((story) =>
-    isStoryInFlight(story.status),
+  // Situations only: a strategic decision (goal activation, daily review) is
+  // Margvia acting on the goal itself, never a situation being "handled".
+  const situations = (decisions.data?.decisions ?? []).filter(
+    (story) => !isStrategicDecision(story.kind),
   );
+  const activeStories = situations.filter((story) => isStoryInFlight(story.status));
   const handledStories = activeStories.slice(0, 3);
-  const reviewStories = (decisions.data?.decisions ?? []).filter((story) =>
-    storyNeedsReview(story.status),
-  );
+  const reviewStories = situations.filter((story) => storyNeedsReview(story.status));
   const clock = data.business_clock;
   const goalEndAt = data.goal?.horizon?.end_at;
   // The gate's evaluated_at IS the review's business-time instant: the signal
-  // worker stamps it with the goal.daily_review_due event's occurred_at.
-  const lastReview = latestDailyReviewGate(detectorRuns.data?.detector_runs ?? []);
+  // worker stamps it with the goal.daily_review_due event's occurred_at. The
+  // API serves it queried by detector name, so it no longer disappears once the
+  // gate rows fall out of the 500-row /v1/detector-runs window.
+  const lastReview = data.last_daily_review;
   const goalWeekComplete = Boolean(
     clock &&
       goalEndAt &&
@@ -95,7 +155,23 @@ export default function ConsoleDashboard() {
         </div>
       )}
 
-      <OperatingSummary summary={summary} goalSource={data.goal?.source_text} />
+      {data.morning_brief ? (
+        <MorningBriefCard brief={data.morning_brief} goalSource={data.goal?.source_text} />
+      ) : (
+        <>
+          <OperatingSummary summary={summary} goalSource={data.goal?.source_text} />
+          {data.todays_brief_id && (
+            <p className="-mt-3 text-[11px] text-moss">
+              <Link
+                href="/console/goal"
+                className="text-brass underline underline-offset-4 hover:text-ink"
+              >
+                Read today&rsquo;s morning brief
+              </Link>
+            </p>
+          )}
+        </>
+      )}
 
       {data.lab?.status === "running" && !data.goal && (
         <div
@@ -128,12 +204,20 @@ export default function ConsoleDashboard() {
               : `${formatPct(data.gross_margin_current)} currently`
           }
         />
-        <GoalMetric
+        <GoalMetricButton
           label="Remaining marketing budget"
           value={data.remaining_budget}
           format={formatUsd}
           hint={`${formatUsd(data.marketing_spend)} used so far`}
+          action={MARKETING_LEDGER_LABELS.toggle}
+          expanded={ledgerOpen}
+          onClick={() => setLedgerOpen((open) => !open)}
+          controls="marketing-ledger"
         />
+      </div>
+
+      <div id="marketing-ledger" hidden={!ledgerOpen}>
+        {ledgerOpen && <MarketingLedgerPanel goalId={data.goal?.goal_id} />}
       </div>
 
       <Panel
@@ -271,8 +355,18 @@ export default function ConsoleDashboard() {
               </p>
               {lastReview && (
                 <p className="mt-1 text-[11px] text-moss">
-                  Last review {formatDateTime(String(lastReview.evaluated_at), "UTC")} —{" "}
-                  {dailyReviewOutcome(lastReview)}.
+                  Last review {formatDateTime(lastReview.evaluated_at, "UTC")} —{" "}
+                  {lastReview.decision_id ? (
+                    <Link
+                      href={`/console/decisions/${encodeURIComponent(lastReview.decision_id)}`}
+                      className="text-brass underline underline-offset-4 hover:text-ink"
+                    >
+                      {dailyReviewOutcome(lastReview)}
+                    </Link>
+                  ) : (
+                    dailyReviewOutcome(lastReview)
+                  )}
+                  .
                 </p>
               )}
               <p className="mt-1 text-[11px] text-moss">

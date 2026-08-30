@@ -16,6 +16,8 @@ from ..domain.goal_service import (
     GoalValidationFailure,
 )
 from ..domain.goal_summary_service import materialize_goal_summary
+from ..domain.marketing_ledger_service import build_goal_marketing_ledger
+from ..domain.morning_brief_service import get_goal_brief, list_goal_briefs
 
 router = APIRouter(prefix="/v1/goals", tags=["goals"])
 
@@ -148,3 +150,49 @@ async def goal_summary(
     if summary is None:
         raise HTTPException(status_code=404, detail=f"goal {goal_id!r} does not exist")
     return summary
+
+
+@router.get("/{goal_id}/marketing-ledger")
+async def goal_marketing_ledger(
+    goal_id: str, platform: Annotated[Platform, Depends(get_platform)]
+) -> dict:
+    """Where the goal's marketing budget went, campaign by campaign.
+
+    The audit surface behind the Console's budget card: goal-scoped spend
+    (since activation, per campaign) attributed to the decision that caused it
+    — kept at activation, paused, or created by Margvia.
+    """
+    ledger = await build_goal_marketing_ledger(platform, goal_id)
+    if ledger is None:
+        raise HTTPException(status_code=404, detail=f"goal {goal_id!r} does not exist")
+    return ledger
+@router.get("/{goal_id}/briefs")
+async def goal_briefs(
+    goal_id: str, platform: Annotated[Platform, Depends(get_platform)]
+) -> dict:
+    """Every morning brief written for this goal, newest business date first.
+
+    The audit trail behind the dashboard's morning slot: the slot shows one
+    brief for one morning, this shows all of them for the whole goal (design
+    extension over PRD 9.3 — the gate suppresses planning, never the brief).
+    """
+    if await platform.store.get("goals", goal_id) is None:
+        raise HTTPException(status_code=404, detail=f"goal {goal_id!r} does not exist")
+    briefs = await list_goal_briefs(platform.store, goal_id)
+    return {"briefs": briefs, "count": len(briefs)}
+
+
+@router.get("/{goal_id}/briefs/{business_date}")
+async def goal_brief(
+    goal_id: str, business_date: str, platform: Annotated[Platform, Depends(get_platform)]
+) -> dict:
+    """One goal's morning brief for a business date (``YYYY-MM-DD``)."""
+    if await platform.store.get("goals", goal_id) is None:
+        raise HTTPException(status_code=404, detail=f"goal {goal_id!r} does not exist")
+    brief = await get_goal_brief(platform.store, goal_id, business_date)
+    if brief is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"goal {goal_id!r} has no morning brief for {business_date!r}",
+        )
+    return brief

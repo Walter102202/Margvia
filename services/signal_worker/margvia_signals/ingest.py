@@ -44,6 +44,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 from margvia_detectors import DetectorContext, run_detectors
+from margvia_domain.marketing_ledger import BASELINE_FIELD, campaign_spend_baseline
 from margvia_events import RawEvent
 from margvia_obs import business_span
 from margvia_platform.ports import Platform, Txn
@@ -62,11 +63,12 @@ from margvia_signals.state import (
     build_sku_prices,
     build_sku_unit_costs,
     compute_snapshot,
-    load_active_goal,
+    load_active_goal_doc,
     load_cooldowns,
     load_detector_config,
     load_incident_docs,
     load_source_docs,
+    parse_goal_doc,
     parse_open_incidents,
     pointer_doc_id,
 )
@@ -168,7 +170,8 @@ async def handle(
             snapshot_id=snapshot.snapshot_id,
         )
 
-        goal = await load_active_goal(store, store_id)
+        goal_doc = await load_active_goal_doc(store, store_id)
+        goal = parse_goal_doc(goal_doc)
         config = await load_detector_config(store, store_id)
 
         # --- Routing -------------------------------------------------------------------
@@ -180,10 +183,23 @@ async def handle(
             # projection against this frozen value.
             frozen_goal_id = _goal_id_from_event(event)
             if frozen_goal_id is not None:
-                goal_doc = await txn.get(GOALS, frozen_goal_id)
-                if goal_doc is not None and "baseline_weekly_revenue" not in goal_doc:
-                    goal_doc["baseline_weekly_revenue"] = snapshot.projected_weekly_revenue
-                    await txn.put(GOALS, frozen_goal_id, goal_doc)
+                activated = await txn.get(GOALS, frozen_goal_id)
+                if activated is not None:
+                    frozen = False
+                    if "baseline_weekly_revenue" not in activated:
+                        activated["baseline_weekly_revenue"] = snapshot.projected_weekly_revenue
+                        frozen = True
+                    # Second frozen baseline (design extension, see
+                    # margvia_domain.marketing_ledger): the per-campaign spend
+                    # AT activation. The goal's marketing cap is "this week",
+                    # so every reader charges the goal only what each campaign
+                    # spends from here on; without this freeze the store's
+                    # lifetime spend is billed to the goal on day zero.
+                    if BASELINE_FIELD not in activated:
+                        activated[BASELINE_FIELD] = campaign_spend_baseline(source.campaigns)
+                        frozen = True
+                    if frozen:
+                        await txn.put(GOALS, frozen_goal_id, activated)
             # Direct agent trigger; no detector evaluation is needed (WF3 addendum 1).
             payload, attributes = business_signal_message(
                 trigger_type="goal_activated",
@@ -208,6 +224,7 @@ async def handle(
                     event=event,
                     snapshot=snapshot,
                     goal=goal,
+                    goal_doc=goal_doc,
                     incident_docs=incident_docs,
                     config=config,
                     source=source,
@@ -217,7 +234,13 @@ async def handle(
                 await txn.put(DETECTOR_RUNS, gate.detector_run_id, gate.doc)
                 result.detector_run_ids.append(gate.detector_run_id)
                 logger.info("detector_run.recorded")
-            if gate.triggered and goal is not None:
+            if goal is not None:
+                # PRD 9.3 gates PLANNING, not the merchant's morning brief
+                # (documented deviation, docs/reference.md): the trigger is
+                # published for BOTH gate outcomes and carries the verdict, so
+                # agent_runtime runs the planning stages only on TRIGGERED and
+                # writes the brief either way. Without an active goal there is
+                # nothing to brief on and nothing is published, as before.
                 payload, attributes = business_signal_message(
                     trigger_type="daily_review",
                     store_id=store_id,
@@ -230,6 +253,14 @@ async def handle(
                     event_type=event.event_type,
                     goal_version=goal.version if goal is not None else None,
                 )
+                payload["gate_decision"] = gate.doc["decision"]
+                payload["gate_reason_code"] = gate.reason_code
+                payload["gate"] = gate.doc["gate"]
+                payload["detector_run_id"] = gate.detector_run_id
+                virtual_day = event.payload.get("virtual_day")
+                if isinstance(virtual_day, int) and not isinstance(virtual_day, bool):
+                    payload["day_index"] = virtual_day
+                attributes["gate_decision"] = gate.doc["decision"]
                 publishes.append((payload, attributes, "daily_review"))
         else:
             with business_span(

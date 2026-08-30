@@ -10,7 +10,7 @@ from ..domain.goal_service import GoalService
 from ..domain.narrative_service import (
     build_decision_list,
     build_operating_summary,
-    project_business_story,
+    project_decision,
 )
 
 router = APIRouter(prefix="/v1", tags=["merchant-narrative"])
@@ -41,7 +41,9 @@ async def decision(
     platform: PlatformDep,
     goals: GoalServiceDep,
 ) -> dict:
-    story = await project_business_story(platform, decision_id, await goals.current())
+    # ``decision_id`` is an incident id or, for an incident-less strategic run
+    # (goal activation / daily review), that run's ``workflow_run_id``.
+    story = await project_decision(platform, decision_id, await goals.current())
     if story is None:
         raise HTTPException(
             status_code=404,

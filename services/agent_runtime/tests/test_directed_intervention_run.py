@@ -1,7 +1,13 @@
 """Merchant selection bypasses ranking only; deterministic controls still win."""
 
+from margvia_agents.intervention_verification import (
+    _SIGNAL_VERIFICATION_FALLBACKS,
+    resolve_directed_verification,
+)
 from margvia_agents.runner import TriggerPayload
-from margvia_domain import ExecuteActionDirective
+from margvia_agents.verifier import read_metric
+from margvia_domain import BusinessSnapshot, CampaignSnapshot, ExecuteActionDirective
+from margvia_sim import SimulationConfig
 
 from .conftest import (
     CORRELATION_ID,
@@ -107,3 +113,84 @@ async def test_merchant_selected_price_change_still_loses_to_policy(
     )
     assert plans[0]["policy"]["reason_codes"] == ["PRICE_CHANGE_LIMIT"]
     assert await platform.store.query("actions") == []
+
+
+# --- the directed fallback verification must survive the action it verifies ------------------
+
+
+def test_no_directed_fallback_verifies_on_a_metric_its_own_mitigation_destroys() -> None:
+    """A merchant-directed pause must not be verified by the paused entity's metric.
+
+    ``state.compute_snapshot`` projects only ACTIVE campaigns, so
+    ``campaign_incremental_profit`` is the one metric in the closed
+    ``VerificationMetric`` set that stops being readable the instant the
+    directive executes ``pause_campaign`` — the principal mitigation of
+    ``campaign_underperforming`` (PRD 14.3). A fallback naming it could only
+    ever land INCONCLUSIVE, and ``read_metric``'s single-campaign fallback can
+    answer it with an unrelated campaign's losses, rolling back a pause the
+    merchant asked for. The planner (prompt v7 + ``llm/fake``) already carries
+    this rule; the deterministic fallback is the third producer of a
+    verification policy and must carry it too.
+    """
+    for signal_type, policy in _SIGNAL_VERIFICATION_FALLBACKS.items():
+        assert policy["primary_metric"] != "campaign_incremental_profit", (
+            f"{signal_type} falls back to a metric that its own mitigation makes unreadable"
+        )
+
+
+async def test_the_campaign_underperforming_fallback_is_readable_after_the_pause(
+    platform,
+) -> None:
+    """End-to-end: resolve the fallback, then read it off the post-pause store.
+
+    The snapshot carries no campaign at all (the directed pause removed the only
+    one) plus one unrelated campaign bleeding money, which is exactly the shape
+    that made the old metric answer with the wrong entity.
+    """
+    incident = await platform.store.get("incidents", INCIDENT_ID)
+    assert incident is not None
+    # No persisted plan contract carries a verification, so the closed signal
+    # fallback is what a merchant-directed pause would be verified against.
+    for plan in await platform.store.query(
+        "plans", [("store_id", "==", STORE_ID), ("incident_id", "==", INCIDENT_ID)]
+    ):
+        await platform.store.patch(
+            "plans",
+            str(plan["plan_id"]),
+            {"verification": None},
+            expected_version=int(plan["_version"]),
+        )
+
+    policy = await resolve_directed_verification(
+        platform.store, INCIDENT_ID, "campaign_underperforming"
+    )
+    assert policy is not None
+
+    bleeding = -500.0
+    snapshot = BusinessSnapshot(
+        snapshot_id="snap_afterpause2",
+        store_id=STORE_ID,
+        state_version=1,
+        as_of="2026-08-22T00:00:00+00:00",  # type: ignore[arg-type]
+        rolling_7d_gross_margin_pct=0.41,
+        campaigns={
+            "cmp_unrelated": CampaignSnapshot(
+                campaign_id="cmp_unrelated",
+                spend=500.0,
+                attributable_revenue=0.0,
+                incremental_profit=bleeding,
+            )
+        },
+    )
+    observed = read_metric(
+        policy.primary_metric,
+        snapshot=snapshot,
+        sim_config=SimulationConfig(),
+        entity_ids=["cmp_paused_by_directive"],
+        horizon_days=7,
+        seed=1,
+    )
+    assert observed is not None, (
+        f"{policy.primary_metric} is unreadable once the directed pause executes"
+    )
+    assert observed != bleeding, "an unrelated campaign answered for the paused one"

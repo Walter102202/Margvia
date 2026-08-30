@@ -12,10 +12,18 @@
 
 import { useState } from "react";
 
-import { ApiError, api, useCurrentGoal, useGoalCosts, useGoalSummary } from "@/lib/api";
+import {
+  ApiError,
+  api,
+  useCurrentGoal,
+  useGoalCosts,
+  useGoalSummary,
+  useMorningBriefs,
+} from "@/lib/api";
 import {
   contractFromForm,
   errorLines,
+  formatDateTime,
   formFromContract,
   formatInt,
   formatModelCost,
@@ -30,7 +38,7 @@ import { isCompileError } from "@/lib/types";
 import ContractEditor from "./ContractEditor";
 import GoalBoundaries from "./GoalBoundaries";
 import GoalSummaryStrip from "./GoalSummaryStrip";
-import { Badge, EmptyState, KeyValueGrid, LoadingState, Panel } from "./primitives";
+import { Badge, EmptyState, KeyValueGrid, LoadingState, MonoId, Panel } from "./primitives";
 
 const BUTTON =
   "rounded-sm border px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors disabled:cursor-not-allowed disabled:opacity-50";
@@ -522,6 +530,70 @@ function GoalComposer({ onActivated }: { onActivated: () => void }) {
   );
 }
 
+// ------------------------------------------------------- morning briefs (audit)
+
+/**
+ * Every morning brief Margvia wrote for this goal (design extension over
+ * PRD 9.3). The dashboard slot shows one brief for one morning and then hands
+ * the slot back; this is where the merchant can read all of them, which is
+ * what makes the daily review auditable rather than a line that scrolls away.
+ */
+function MorningBriefsPanel({ goalId }: { goalId: string }) {
+  const { data, error, isLoading } = useMorningBriefs(goalId);
+  const briefs = data?.briefs ?? [];
+
+  return (
+    <Panel title="Morning briefs">
+      {isLoading && !data ? (
+        <LoadingState label="Loading the morning briefs…" />
+      ) : error ? (
+        <EmptyState>Could not load the morning briefs. Margvia will keep trying…</EmptyState>
+      ) : briefs.length === 0 ? (
+        <EmptyState>
+          No morning brief yet — Margvia writes one at the end of each daily review.
+        </EmptyState>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {briefs.map((brief) => (
+            <article
+              key={brief.brief_id}
+              className="rounded-sm border border-line bg-linen px-4 py-3"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-brass">
+                  {brief.day_index === null ? "Daily review" : `Day ${brief.day_index}`} ·{" "}
+                  {brief.business_date}
+                </p>
+                <p className="text-[11px] text-moss">
+                  Written {formatDateTime(brief.generated_business_at, "UTC")}
+                </p>
+              </div>
+              {brief.headline ? (
+                <h3 className="mt-1 font-display text-base font-medium leading-snug text-ink">
+                  {brief.headline}
+                </h3>
+              ) : (
+                <p className="mt-1 text-[12px] text-[#8a3b2e]">
+                  Margvia could not write this brief ({brief.status}); the day&rsquo;s decisions
+                  were unaffected.
+                </p>
+              )}
+              {brief.paragraphs.map((paragraph, index) => (
+                <p key={index} className="mt-2 text-[13px] leading-relaxed text-ink">
+                  {paragraph}
+                </p>
+              ))}
+              <div className="mt-2">
+                <MonoId id={brief.workflow_run_id} label="run" />
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 // ----------------------------------------------------------------------- page
 
 export default function GoalWorkbench() {
@@ -540,6 +612,8 @@ export default function GoalWorkbench() {
       ) : (
         <EmptyState>No goal is active. Describe the business outcome you want below.</EmptyState>
       )}
+
+      {goal && <MorningBriefsPanel goalId={goal.goal_id} />}
 
       {(!goal || goal.status === "completed" || goal.status === "cancelled") && (
         <GoalComposer onActivated={() => void mutate()} />

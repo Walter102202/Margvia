@@ -135,7 +135,8 @@ POST /v1/goals/compile            POST /v1/goals
 POST /v1/goals/{id}/activate      POST /v1/goals/{id}/pause
 POST /v1/goals/{id}/resume        POST /v1/goals/{id}/cancel
 GET  /v1/goals/current            GET  /v1/goals/{id}/costs
-GET  /v1/goals/{id}/summary
+GET  /v1/goals/{id}/summary       GET  /v1/goals/{id}/marketing-ledger
+GET  /v1/goals/{id}/briefs        GET  /v1/goals/{id}/briefs/{business_date}
 GET  /v1/dashboard                GET  /v1/dashboard/sales
 GET  /v1/incidents                GET  /v1/incidents/{id}
 GET  /v1/incidents/{id}/trace     GET  /v1/detector-runs
@@ -234,6 +235,34 @@ as_of, `events` store_id + occurred_at) and the business clock's `scenario_runs`
 store_id + virtual_start have composite indexes in `infra/terraform/firestore.tf`,
 guarded by `tests/test_registry_sync.py`.
 
+`GET /v1/goals/{id}/marketing-ledger` is the audit behind the Console's budget card
+(`marketing_ledger_service.build_goal_marketing_ledger`; 404 on an unknown goal). The goal's
+marketing constraint is scoped to the goal, not to the store: at `goal.activated` the signal
+worker freezes `goals.marketing_spend_baseline` — `{campaign_id: spend}` over **every** campaign
+document then present, any status — beside `baseline_weekly_revenue`, and every reader charges the
+goal `Σ max(0, spend_now − spend_at_activation)` (`margvia_domain.marketing_ledger`,
+design extension). Campaigns that ended before activation contribute `$0`; the clamp is per
+campaign, so a corrected metrics sync can never credit budget back. The five readers are
+`dashboard_service` (`marketing_spend` / `remaining_budget`), `goal_summary_service._financials`,
+the PRD 9.3 daily-review gate (`remaining_budget`), `agent_runtime.context` (policy rule 2 and the
+planner's constraint projection) and the verifier's PRD 9.5 `POLICY_BREACH` read.
+`BusinessSnapshot.marketing_spend_total` is unchanged and still means the store's lifetime spend;
+a goal activated before the freeze existed has no baseline and falls back to it
+(`baseline_missing: true` on the ledger). The ledger's lines attribute each charged dollar to a
+decision — `kept_at_activation` (the successful `goal_activated` run left the campaign running),
+`paused` or `created` (the latest executed `pause_campaign` / `create_campaign` action of the
+goal) — which is why the ActionPlanner prompt (`v7`) asks a `goal_activated` run to keep or pause
+each inherited campaign. A pause is always verified on `gross_margin_pct`, never on
+`campaign_incremental_profit`: `state.compute_snapshot` projects only ACTIVE campaigns, so a
+paused campaign's own profit stops being readable the instant the pause executes (the prompt and
+`llm/fake._inherited_campaign_plan` both carry the rule).
+Every ledger line whose decision has an id links to that decision's page:
+`incident_id` when the pause came out of a detected situation, otherwise
+`workflow_run_id` — which is a decision id too, because a goal activation and a daily
+review are listed in Decisions as incident-less strategic runs (`MarketingLedgerPanel.decisionHref`).
+So "Kept running by Margvia at activation" is checkable rather than a claim, and a line
+links nowhere only when no decision explains it at all.
+
 `POST /v1/scenarios/{id}/continue` resumes the business clock past a completed
 timeline → run status `extended` (see "The business clock" below).
 
@@ -263,6 +292,66 @@ same emission helper the Scenario Lab's `advance_day` entries use
 (`EventService.emit_daily_review_due`), so the signal_worker `daily_review_gate`
 always decides whether the agent runs. With no active goal it answers 200 and
 emits nothing (documented no-op).
+
+`GET /v1/dashboard` carries `last_daily_review` — the newest `daily_review_gate`
+detector run for the store, **queried by `detector_name`** (two equality filters,
+in-memory max: no `order_by` mixed with a filter, so no composite index) —
+`{evaluated_at, decision, reason_code, gate: {realized_revenue, target_pace,
+underperforming, remaining_budget, reason, opportunities_count}, decision_id}`.
+`decision_id` is the `workflow_run_id` of the run the gate triggered (null when
+suppressed). It exists because the Console derived this line from the 500-row
+`/v1/detector-runs` list, where the gate rows fall out of the window about three
+business days into a run and the "Last review" line simply vanished.
+
+### Decision kinds (`/v1/decisions`)
+
+`narrative_service.DECISION_KINDS` — one registry, three values:
+
+| kind | `decision_id` | source |
+| --- | --- | --- |
+| `incident` | incident id | a detected business situation |
+| `goal_activation` | `workflow_run_id` | `agent_runs.trigger_type == "goal_activated"` |
+| `daily_review` | `workflow_run_id` | `agent_runs.trigger_type == "daily_review"` (+ `day_index`) |
+
+The last two are **strategic runs**: the agent acting on the goal itself, with no
+signal and no incident behind it (PRD 9.2 point 5, 9.3). They are listed when the
+run status is `SUCCESS` or `NO_ACTION` (`STRATEGIC_RUN_STATUSES`) — a deliberate
+no-action review is a decision the merchant is entitled to read; every other
+status is a failed run, not a decision. A strategic run has **no IncidentStatus**:
+its merchant status is derived from its verification through
+`_STRATEGIC_STATUS_BY_OUTCOME`, which reuses the `_MERCHANT_STATUS` wording.
+Every entry in that table is **settled** wording, and `tests/test_registry_sync.py`
+enforces it: the verifier's follow-up steps are defined per incident, so a run
+without one never replans (`ReplanSkippedNoIncident`) and has nothing left to
+schedule after the single window extension — in-flight wording there ("Adjusting
+strategy", "Measuring results") would promise work that never comes and pin the
+decision to the top of the inbox forever. The two genuinely ongoing states are
+decided before the lookup: no verdict yet, and an `INCONCLUSIVE` read whose one
+allowed extension is still pending (`_measurement_continues`, read off
+`extension_count` + `business_due_at`). "Change reversed" additionally requires
+the ledger to show the compensating call landed (`_reversal_failed`) — an
+incident records a failed rollback by going FAILED; a strategic run has no state
+to record it in.
+`trace_service.assemble_run_trace` builds the timeline for a run without an
+incident (same `STAGE_ORDER`; the `incident_opened` / `terminal_decision` stages
+simply have nothing to emit). It reads what the run *produced* by
+`workflow_run_id` but what happened to its decision *afterwards* — the action
+ledger and the verifications — by `plan_id`: the verifier evaluates in its own
+bounded run and rewrites the verification's `workflow_run_id` to that run, and
+files the rollback ledger row under it too, so the run id answers for neither
+(an incident trace reaches both through `incident_id`, which a strategic run has
+not got). Strategic decisions never count as "situations":
+`compose_operating_summary` buckets incidents only and reports strategic work
+through `changes_sentence` ("Since activation Margvia made N changes; latest: …"),
+`ConsoleDashboard.tsx` filters them out of "what Margvia is handling", and the
+Lab's `RunStory.tsx` filters them out of its story panel — its stage rail walks
+each story's *incident-keyed* artifacts, so a strategic decision would render at
+"Situation found" however far its change had actually got.
+
+Fan-out when adding a decision kind: `narrative_service` (`DECISION_KINDS`,
+`STRATEGIC_KIND_BY_TRIGGER`, the projection), `apps/web/src/lib/types.ts`
+(`DecisionKind`), `apps/web/src/lib/console.ts` (`DECISION_KIND_LABELS`), this
+table, and `tests/test_registry_sync.py`.
 
 **signal_worker :8002** (`margvia_signals.app`)
 
@@ -303,6 +392,77 @@ decision workspace (section 22.3); it is not presented as a new PRD section.
   verification, idempotency, and rollback.
 - `REQUEST_REPLAN` changes only the next run's typed tool preferences; it does not
   mutate the goal. `AMEND_GOAL_CONTRACT` always pauses at explicit confirmation.
+- A directed action is verified by the latest persisted plan contract, else by the
+  closed per-signal fallback in `margvia_agents.intervention_verification`. No
+  fallback may name `campaign_incremental_profit`: it is the only metric in the
+  closed `VerificationMetric` set scoped to an entity that its own mitigation
+  removes from observation (`state.compute_snapshot` projects ACTIVE campaigns
+  only), so `campaign_underperforming` falls back to `gross_margin_pct` — the
+  same rule the ActionPlanner prompt (`v7`) and `llm/fake` carry.
+
+## The daily review and the morning brief
+
+The PRD 9.3 gate (`signal_worker/pipeline.evaluate_daily_review_gate`, persisted as the
+`daily_review_gate` detector run) decides whether the agent **plans** — never whether the
+merchant is told how the store is doing. Documented deviation from §9.3: `ingest.py`
+publishes the `daily_review` trigger for **both** gate outcomes whenever a goal is active,
+carrying `gate_decision`, `gate_reason_code`, the `gate` facts block, the gate's
+`detector_run_id` and (in the Scenario Lab) `day_index`. In `agent_runtime`:
+
+| Gate decision | What runs | Run status |
+| --- | --- | --- |
+| `TRIGGERED` | LoadContext → the full planning/execution sequence → `MorningBriefWriter` | the decision's own status |
+| `SUPPRESSED` | LoadContext → `MorningBriefWriter` only | `NO_ACTION` |
+| no active goal | nothing is published | — |
+
+`MorningBriefWriter` (`agents/morning_brief.py`, schema `MorningBrief`: headline ≤ 120
+chars, 2–4 paragraphs of ≤ 320 chars) writes one `daily_briefs/{brief_id}` document, id
+derived from `(goal_id, business_date)` so a redelivered review is never written or billed
+twice. That `business_date` is the business day of the review's own `occurred_at` — never
+the clock as it reads once the run is over, which would make the document's identity a
+function of how long the run took. It is prose: a schema failure after the single repair retry persists the brief as
+`FAILED_SCHEMA` and leaves the run's decision, status and executed tools untouched. Its one
+hard contract is `mentions ⊆ context` — a product, campaign, bundle or incident id the
+writer was not shown is a schema violation, not a sentence.
+
+`GET /v1/dashboard` exposes the brief as `morning_brief` (plus `todays_brief_id`, which
+survives the window for the "Read today's morning brief" link); the Goal tab lists every
+brief of the goal. Visibility is business time, computed in `dashboard_service`
+(`morning_brief_window`): the window opens at 08:00 of the brief's business date — or at
+the moment the brief was written when the review already fired later than that, because a
+Scenario Lab day starts at the run's `virtual_start`, never at UTC midnight — and lasts
+whichever is longer, half an hour of business time or 90 real seconds converted at the
+clock's speed (at 300× a business half hour is six real seconds; at 1× the floor is inert).
+The window is judged on its own, so a stretched one may run past midnight into the next
+calendar date; `todays_brief_id` is judged on the *business* day containing the clock
+(`business_clock.business_day_date`), which likewise runs `virtual_start` → `virtual_start`,
+so the link lives exactly as long as the day it belongs to.
+
+## One sentence, two authors
+
+`margvia_domain.latest_change`. Two merchant-facing surfaces answer "how much has
+Margvia done this week, and what was the last thing": the Console's operating summary
+(`narrative_service._changes_made` → `changes_sentence` / `changes_count` on
+`GET /v1/operating-summary`) and the morning brief the model writes at the end of every
+daily review (`context.morning_brief_context` → the `changes_made` block). They read
+different documents — projected decision stories on one side, the goal's action ledger on
+the other — so the rule that turns those into a count and a "latest" lives in one module
+both import.
+
+| Rule | Why |
+| --- | --- |
+| One executed **decision** is one change: `incident_id`, else `workflow_run_id` (`action_decision_id`) | That is exactly what the Console lists — one row per incident, one per strategic run. Grouping by plan would count an incident that replanned once as two |
+| `rollback_action` rows are skipped | A rollback undoes a counted change; it is not a second one |
+| A decision whose calls all failed is not a change | The store never moved |
+| `plan_id`, then `action_id`, are last resorts | The projection stays total for a legacy or directed row and never merges two unrelated calls |
+| `count_word` spells 1–7, digits above | The goal horizon is a week |
+
+The brief's context carries the goal's budget the same way, and for the same reason:
+`budget = {maximum_marketing_spend, spent_since_activation, remaining}` from the marketing
+ledger, with `snapshot.marketing_spend_total` **removed from that stage's snapshot block**
+(`context._brief_snapshot_context`). Leaving the store's lifetime figure in the context of a
+stage that writes prose is how the merchant ends up reading "$100 of your $300 is gone"
+beside a card that says "$60.00 used so far".
 
 ## The business clock
 
@@ -324,7 +484,12 @@ sandbox, agent-context and tool stock reads. Agent artifacts additionally carry 
 incident trace prefers, while their real-clock twins stay untouched.
 `GET /v1/dashboard` returns the clock as `business_clock` and
 computes `next_daily_review` on it (during a run: the next `virtual_start + N days`
-review instant of the timeline, not a midnight). Deliberately NOT on business time: LoadContext's
+review instant of the timeline, not a midnight). A business *day* follows the same
+boundary: `business_day_start` / `business_day_date` / `business_day_index` answer
+"which day is this?" from `virtual_start`, so anything keyed on a day (the morning
+brief's identity, the dashboard's "today") stops flipping at a UTC midnight that means
+nothing to the run. Without a run the business day is the UTC calendar day — identity,
+again. Deliberately NOT on business time: LoadContext's
 `now` and the verifier's remaining-horizon read stay on the real clock — the
 interpolated virtual clock varies with real scheduling jitter × time_scale, and
 deterministic simulation/verification outcomes must never depend on machine load.
@@ -337,12 +502,27 @@ GCP/production path is unchanged.
 markers, which is how the fake backend (and any log reader) knows what it is looking at:
 
 - `MARGVIA_STAGE: <name>` — one of `ObjectiveCompiler`, `IncidentDirectiveCompiler`,
-  `CommerceDirector`, `ActionPlanner`, `RiskAuditor`, `VerifierSummary` (the six `StageSpec`s; the fake
-  LLM's `_STAGE_GENERATORS` must cover exactly this set).
+  `CommerceDirector`, `ActionPlanner`, `RiskAuditor`, `VerifierSummary`, `MorningBriefWriter`
+  (the seven `StageSpec`s; the fake LLM's `_STAGE_GENERATORS` must cover exactly this set).
 - `MARGVIA_CONTEXT_JSON:` — header of the structured stage context; instructions stay
   constant, all variability lives in this block.
 - `MARGVIA_SCHEMA_REPAIR:` — header of the single repair retry after a schema-invalid
   output; a second failure is `FAILED_SCHEMA` and no tools execute.
+
+`StageSpec.post_validate` is the seam for a contract the output schema cannot state on its
+own because it depends on the run's context. It runs right after schema validation and
+inside the same guard, so raising there enters the same single repair retry. One stage uses
+it today: `MorningBriefWriter` binds `mentions ⊆ context`.
+
+Fan-out when adding a stage: `agents/<name>.py` (the `StageSpec`) + its output model in
+`agents/schemas.py`, `agents/__init__.py`, `llm/fake.py` (`_STAGE_GENERATORS` **and** the two
+token tables `STAGE_CANDIDATE_TOKENS` / `STAGE_THOUGHT_TOKENS` — a stage the fake cannot
+generate is never exercised locally, and one absent from the token tables prices at zero),
+`runner.py` where it runs, `tests/test_registry_sync.py::test_fake_llm_generates_for_every_adk_stage`,
+an `evals/<suite>` with its entry in `evals/runner.py` and `tests/test_evals_runner.py`
+(`MINIMUM_CASES`), this section's stage list — and `trace_service.STAGE_ORDER` only if the
+stage emits a timeline entry (`MorningBriefWriter` does not: its output is a document the
+decision page renders, not a step of the run).
 
 ## Entity outcome memory (PRD 15.4)
 
@@ -381,3 +561,36 @@ this same budget before the JSON is emitted — Gemini counts thoughts against t
 mid-object (`margvia_agents.graph.output_token_limit`). The planner's bound is meant to stay
 at least the general one — raising `MARGVIA_MODEL_MAX_OUTPUT_TOKENS` above the planner's
 makes the stage with the most to say the smaller one — and nothing enforces it.
+
+## PRD v3.2 notes
+
+Changes made after `Margvia_PRD_v3.1.md` was consolidated (PR #58). The PRD is the
+authority; this list is what the next revision has to absorb, in section order.
+
+- **§9.3 (daily review)** — the gate decides whether the agent *plans*, never whether the
+  merchant is told how the store is doing. `ingest.py` publishes the `daily_review` trigger
+  for **both** gate outcomes; a `SUPPRESSED` review runs LoadContext → `MorningBriefWriter`
+  only and ends `NO_ACTION`. One extra short model call per business day.
+- **§9.2 point 5 / §22.3 (decisions)** — `GET /v1/decisions` lists incident-less strategic
+  runs (`goal_activation`, `daily_review`) beside incidents. A strategic run has **no**
+  `IncidentStatus`: its merchant status is derived from its verification and every value it
+  can take is settled wording, because a run without an incident never replans.
+- **§10.2 / §13 (marketing budget)** — the goal's `maximum_marketing_spend` is checked
+  against spend incurred **since activation, per campaign**, not against
+  `BusinessSnapshot.marketing_spend_total`. The snapshot aggregate keeps its meaning (store
+  lifetime); the goal freezes `marketing_spend_baseline` at `goal.activated`.
+- **§15.3 (stages)** — a seventh `StageSpec`, `MorningBriefWriter`, prose only: its schema
+  failure never touches the run's decision, status or executed tools. `StageSpec.post_validate`
+  is new: a deterministic contract that needs the run's context (`mentions ⊆ context`) sharing
+  the single repair retry.
+- **§18 (statuses)** — unchanged. This work deliberately added **no** `IncidentStatus`.
+- **§21 (API)** — new: `GET /v1/goals/{id}/marketing-ledger`, `GET /v1/goals/{id}/briefs`,
+  `GET /v1/goals/{id}/briefs/{business_date}`; `GET /v1/dashboard` gains `last_daily_review`,
+  `morning_brief` and `todays_brief_id`; `GET /v1/decisions/{id}` gains `kind`, `day_index`
+  and (daily reviews only) `morning_brief`; `GET /v1/operating-summary` gains
+  `changes_sentence` / `changes_count`.
+- **New first-class collection** — `daily_briefs`, one document per `(goal_id,
+  business_date)`, id derived from that pair so a redelivered review is never written or
+  billed twice. Like every mutable document it carries `store_id`, `_version`, `_updated_at`.
+- **§17 (tools)** — unchanged; no tool was added.
+

@@ -28,8 +28,22 @@ _SIGNAL_VERIFICATION_FALLBACKS: Final[dict[str, dict]] = {
         "window_type": "hours",
         "window_value": 6,
     },
+    # The principal mitigation here is pause_campaign (PRD 14.3), and a paused
+    # campaign leaves BusinessSnapshot.campaigns (state.compute_snapshot projects
+    # only ACTIVE ones), so its own campaign_incremental_profit is unreadable the
+    # instant the directive executes: the verification could only land
+    # INCONCLUSIVE, and read_metric's single-campaign fallback would answer it
+    # with an unrelated campaign's losses and roll the pause back. The blended
+    # margin is the post-pause health read, exactly as the planner's own pause
+    # plans verify (llm/fake._inherited_campaign_plan, prompt v7).
+    # success_threshold 0.0 is the same convention as margin_floor_at_risk above,
+    # not a floor: decide_outcome compares the ABSOLUTE observed value, so any
+    # non-negative margin is SUCCESS. Deliberate - the fallback has no goal to
+    # read hard_constraints.minimum_gross_margin_pct from, and for a directed
+    # pause "never rolled back" is the safe failure mode. The planner's pause
+    # plans, which DO have the goal, verify against the real floor.
     "campaign_underperforming": {
-        "primary_metric": "campaign_incremental_profit",
+        "primary_metric": "gross_margin_pct",
         "expected_direction": "increase",
         "success_threshold": 0.0,
         "window_type": "hours",

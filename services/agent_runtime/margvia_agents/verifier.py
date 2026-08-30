@@ -57,6 +57,7 @@ from margvia_domain import (
     default_next_decision,
 )
 from margvia_domain.business_clock import business_now
+from margvia_domain.marketing_ledger import goal_marketing_spend
 from margvia_forecasting import (
     campaign_incremental_profit,
     days_of_supply,
@@ -68,6 +69,7 @@ from margvia_sim import SimulationConfig, build_state
 
 from .agents import verifier_summary
 from .context import (
+    CAMPAIGNS,
     INCIDENTS,
     PRODUCTS,
     SNAPSHOTS,
@@ -395,6 +397,12 @@ class VerificationEngine:
         # still selling when its own verification comes due.
         product_docs = await self._store.query(PRODUCTS, [("store_id", "==", store_id)])
         sim_config = merge_product_economics(sim_config, product_docs)
+        # The PRD 9.5 POLICY_BREACH read needs the GOAL's marketing spend, not
+        # the store's lifetime aggregate (margvia_domain.marketing_ledger):
+        # charging the goal for campaigns that ended before it started would
+        # roll back a healthy plan for a budget the merchant never overspent.
+        campaign_docs = await self._store.query(CAMPAIGNS, [("store_id", "==", store_id)])
+        marketing_spend = goal_marketing_spend(goal_doc, campaign_docs)
 
         bind_log_context(
             store_id=store_id,
@@ -468,7 +476,7 @@ class VerificationEngine:
                         horizon_days=horizon_days,
                         seed=seed,
                     )
-                breached = self._hard_constraint_breached(goal, snapshot)
+                breached = self._hard_constraint_breached(goal, snapshot, marketing_spend)
                 outcome = decide_outcome(
                     expected_direction=verification.expected_direction,
                     success_threshold=verification.success_threshold,
@@ -779,17 +787,22 @@ class VerificationEngine:
         }
 
     def _hard_constraint_breached(
-        self, goal: GoalContract | None, snapshot: BusinessSnapshot
+        self,
+        goal: GoalContract | None,
+        snapshot: BusinessSnapshot,
+        marketing_spend: float,
     ) -> bool:
-        """PRD 9.5 POLICY_BREACH read: a hard constraint is currently violated."""
+        """PRD 9.5 POLICY_BREACH read: a hard constraint is currently violated.
+
+        ``marketing_spend`` is the goal-scoped figure (spend incurred since
+        activation, per campaign), not ``snapshot.marketing_spend_total``.
+        """
         if goal is None:
             return False
         margin = snapshot.rolling_7d_gross_margin_pct
         if margin is not None and margin < goal.hard_constraints.minimum_gross_margin_pct:
             return True
-        return (
-            snapshot.marketing_spend_total > goal.hard_constraints.maximum_marketing_spend
-        )
+        return marketing_spend > goal.hard_constraints.maximum_marketing_spend
 
     async def _summarize(
         self,

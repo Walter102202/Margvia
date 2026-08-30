@@ -27,6 +27,11 @@ export default function OperatingSummary({
       <h2 className="mt-2 max-w-4xl font-display text-2xl font-medium leading-tight text-ink sm:text-3xl">
         {summary.sentence}
       </h2>
+      {summary.changes_sentence && (
+        <p className="mt-2 max-w-4xl text-sm leading-relaxed text-moss">
+          {summary.changes_sentence}
+        </p>
+      )}
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
         {goalSource ? (
           <Link

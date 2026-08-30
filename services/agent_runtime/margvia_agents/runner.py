@@ -34,7 +34,7 @@ import logging
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 import httpx
@@ -55,20 +55,33 @@ from margvia_domain import (
     VerificationRun,
     validate_contract,
 )
-from margvia_domain.business_clock import business_now
+from margvia_domain.business_clock import (
+    business_day_date,
+    business_day_index,
+    business_now,
+    business_now_from_run,
+    latest_scenario_run,
+)
 from margvia_domain.ids import new_id
 from margvia_obs import bind_log_context, business_span, current_trace_ids, inject_headers
-from margvia_platform.ports import Platform
+from margvia_platform.ports import Platform, VersionConflictError
 from margvia_policy import Ranking, evaluate_plan, rank_plans
 from margvia_pricing import PricingCatalog
 from margvia_sim import simulate_plan
 
-from .agents import action_planner, commerce_director, objective_compiler, risk_auditor
+from .agents import (
+    action_planner,
+    commerce_director,
+    morning_brief,
+    objective_compiler,
+    risk_auditor,
+)
 from .agents.schemas import (
     POLICY_ONLY_PARAMETER_KEYS,
     CandidatePlanSet,
     CompiledGoal,
     Diagnosis,
+    MorningBrief,
     RiskAudit,
 )
 from .channels import ConsoleThreadChannel, MerchantInterventionChannel
@@ -80,6 +93,7 @@ from .context import (
     context_projection_record,
     director_context,
     load_run_context,
+    morning_brief_context,
     parse_model,
     planner_context,
 )
@@ -94,6 +108,8 @@ logger = logging.getLogger(__name__)
 
 PLANS = "plans"
 VERIFICATIONS = "verifications"
+#: One merchant-facing morning brief per (goal, business date).
+DAILY_BRIEFS = "daily_briefs"
 
 MERCHANT_EDIT_PATHS = {
     "objective.metric",
@@ -204,6 +220,27 @@ def derive_workflow_run_id(
     return "run_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
 
 
+def _parse_business_at(value: str | None) -> datetime | None:
+    """Parse a trigger's ``occurred_at`` into an aware UTC instant."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def morning_brief_id(goal_id: str, business_date: str) -> str:
+    """Deterministic ``daily_briefs`` id: one brief per goal per business date.
+
+    Business identity, never a minted id — a redelivered daily review resolves
+    to the same document and is never written (or billed) twice.
+    """
+    identity = f"{goal_id}:{business_date}"
+    return "brief_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
+
+
 @dataclass
 class TriggerPayload:
     """WF3 addendum item 1 trigger payload (plus the internal ``ref_id``)."""
@@ -222,6 +259,14 @@ class TriggerPayload:
     causation_ref: CausationRef | dict[str, str] | None = None
     preferred_tools: list[str] | None = None
     excluded_tools: list[str] | None = None
+    #: Daily review only (design extension over PRD 9.3): the deterministic
+    #: gate verdict and the facts behind it, carried on the trigger because the
+    #: signal worker now publishes BOTH outcomes — ``TRIGGERED`` runs the
+    #: planning stages, ``SUPPRESSED`` runs only the morning brief.
+    gate_decision: str | None = None
+    gate: dict[str, Any] | None = None
+    #: Business day the review covers (the scenario timeline's ``virtual_day``).
+    day_index: int | None = None
 
     @classmethod
     def from_payload(cls, data: dict[str, Any], *, default_store_id: str) -> TriggerPayload:
@@ -240,6 +285,16 @@ class TriggerPayload:
             causation_ref=data.get("causation_ref"),
             preferred_tools=list(data.get("preferred_tools") or []),
             excluded_tools=list(data.get("excluded_tools") or []),
+            gate_decision=(
+                str(data["gate_decision"]) if data.get("gate_decision") else None
+            ),
+            gate=data.get("gate") if isinstance(data.get("gate"), dict) else None,
+            day_index=(
+                int(data["day_index"])
+                if isinstance(data.get("day_index"), int)
+                and not isinstance(data.get("day_index"), bool)
+                else None
+            ),
         )
 
 
@@ -737,6 +792,124 @@ class BoundedRunEngine:
         )
 
     async def _run_stages(self, trigger: TriggerPayload, recorder: RunRecorder) -> str:
+        """Run the decision stages, then — on a daily review — write the brief.
+
+        The brief is prose ABOUT the day, not part of the day's decision: it is
+        written whichever way the §9.3 gate went and whatever the decision
+        turned out to be, and :meth:`_write_morning_brief` swallows its own
+        failures so it can never change the outcome that reaches the merchant.
+        """
+        loaded: list[RunContext] = []
+        try:
+            return await self._run_decision_stages(trigger, recorder, loaded)
+        finally:
+            if trigger.trigger_type == "daily_review" and loaded:
+                await self._write_morning_brief(trigger, loaded[0], recorder)
+
+    async def _write_morning_brief(
+        self, trigger: TriggerPayload, ctx: RunContext, recorder: RunRecorder
+    ) -> dict[str, Any] | None:
+        """Persist one ``daily_briefs`` document for this goal and business date.
+
+        Idempotent per ``(goal_id, business_date)``: the id is derived from that
+        pair, an existing brief short-circuits before the model call (a
+        redelivered review must not be billed twice), and the write itself is
+        create-only so two concurrent deliveries cannot both land.
+
+        A schema failure after the single PRD 15.3 repair retry persists the
+        brief as ``FAILED_SCHEMA`` with no prose. The run's decision, its
+        status and its executed tools are untouched — the merchant loses a
+        paragraph, never an action.
+        """
+        try:
+            real_now = self._clock.now()
+            run = await latest_scenario_run(self._store, ctx.goal.store_id)
+            # The review's OWN business instant, never the clock as it reads
+            # once the run is over: ``business_date`` is this document's
+            # identity and its idempotency key, and at ``time_scale=300`` a
+            # thirty-second run has already advanced the business clock two and
+            # a half hours. Deriving the identity from the trigger keeps it a
+            # function of the timeline, not of machine load (CLAUDE.md
+            # determinism rule). The day itself is the run's business day —
+            # a lab day starts at ``virtual_start``, not at UTC midnight — so
+            # the writer and the dashboard name the same day.
+            business_at = _parse_business_at(trigger.occurred_at) or business_now_from_run(
+                run, real_now
+            )
+            business_date = business_day_date(run, business_at)
+            brief_id = morning_brief_id(ctx.goal.goal_id, business_date)
+            existing = await self._store.get(DAILY_BRIEFS, brief_id)
+            if existing is not None:
+                logger.info("morning_brief.already_written")
+                return {key: value for key, value in existing.items() if not key.startswith("_")}
+
+            day_index = trigger.day_index
+            if day_index is None:
+                # Same boundary as the date above, so the Goal-tab card can
+                # never read "Day 3 - 2026-08-25" with the two disagreeing.
+                day_index = business_day_index(run, business_at)
+            context = morning_brief_context(
+                ctx,
+                business_date=business_date,
+                day_index=day_index,
+                gate_decision=trigger.gate_decision,
+                gate=trigger.gate,
+            )
+            status = "SUCCESS"
+            headline = ""
+            paragraphs: list[str] = []
+            mentions: list[str] = []
+            try:
+                session_id = await self.stage_invoker.ensure_session(recorder.workflow_run_id)
+                output = await self.stage_invoker.invoke(
+                    morning_brief.spec(context), session_id, context, recorder
+                )
+                assert isinstance(output, MorningBrief)
+                headline = output.headline
+                paragraphs = list(output.paragraphs)
+                mentions = list(output.mentions)
+            except SchemaViolationError as exc:
+                status = "FAILED_SCHEMA"
+                recorder.record_error(f"{exc.stage}: {exc.detail}"[:500])
+                logger.warning("morning_brief.failed_schema")
+            except StageError as exc:
+                status = "FAILED"
+                recorder.record_error(str(exc)[:500])
+                logger.warning("morning_brief.stage_error")
+
+            doc: dict[str, Any] = {
+                "brief_id": brief_id,
+                "store_id": ctx.goal.store_id,
+                "goal_id": ctx.goal.goal_id,
+                "goal_version": ctx.goal.version,
+                "business_date": business_date,
+                "day_index": day_index,
+                "generated_business_at": business_at.isoformat(),
+                "generated_at": real_now.isoformat(),
+                "workflow_run_id": recorder.workflow_run_id,
+                "gate_decision": trigger.gate_decision,
+                "headline": headline,
+                "paragraphs": paragraphs,
+                "mentions": mentions,
+                "model_call_id": recorder.last_model_call_id,
+                "status": status,
+                "schema_version": 1,
+            }
+            try:
+                await self._store.put(DAILY_BRIEFS, brief_id, doc, expected_version=0)
+            except VersionConflictError:
+                logger.info("morning_brief.already_written")
+                stored = await self._store.get(DAILY_BRIEFS, brief_id) or {}
+                return {key: value for key, value in stored.items() if not key.startswith("_")}
+            logger.info("morning_brief.written")
+            return doc
+        except Exception:  # noqa: BLE001 - the brief must never change the decision
+            logger.exception("morning brief could not be written")
+            return None
+
+    async def _run_decision_stages(
+        self, trigger: TriggerPayload, recorder: RunRecorder, loaded: list[RunContext]
+    ) -> str:
         session_id = await self.stage_invoker.ensure_session(recorder.workflow_run_id)
 
         # LoadContext (deterministic).
@@ -749,6 +922,7 @@ class BoundedRunEngine:
                 incident_id=trigger.incident_id,
             )
         recorder.record_stage("LoadContext")
+        loaded.append(ctx)
         await self._record_context_projection(ctx, recorder)
         recorder.summary.goal_id = ctx.goal.goal_id
         recorder.summary.goal_version = ctx.goal.version
@@ -758,6 +932,13 @@ class BoundedRunEngine:
             recorder.summary.correlation_id = ctx.signal.correlation_id
             recorder.summary.root_trigger_id = ctx.signal.root_trigger_id
         logger.info("context.loaded")
+
+        # PRD 9.3 gates PLANNING, not the brief (documented deviation): a
+        # suppressed review ends here, and _run_stages still writes the day's
+        # morning brief on the way out.
+        if trigger.trigger_type == "daily_review" and trigger.gate_decision == "SUPPRESSED":
+            logger.info("daily_review.planning_suppressed")
+            return "NO_ACTION"
 
         incident = ctx.incident
         if incident is not None:

@@ -9,7 +9,7 @@
       "kind": "expect",
       "day": 0,
       "at_offset_s": 0,
-      "note": "Activation: before running, create and activate the seven-day goal from goal_text (POST /v1/goals then /v1/goals/{id}/activate). The Scenario Lab and the e2e runner perform this step; the timeline itself injects raw operational events only (PRD 23 core rule). goal.activated then triggers the initial baseline and plan."
+      "note": "Activation: before running, create and activate the seven-day goal from goal_text (POST /v1/goals then /v1/goals/{id}/activate). The Scenario Lab and the e2e runner perform this step; the timeline itself injects raw operational events only (PRD 23 core rule). goal.activated then freezes both baselines on the goal - the no-action revenue projection and the per-campaign marketing spend ($45 + $30 ended in July, $18 on the campaign still running) - and triggers the initial plan, which also decides whether to keep the running campaign. The budget card reads $0.00 used so far at this point."
     },
     {
       "kind": "event",
@@ -475,7 +475,7 @@
         "spend": 60.0,
         "attributable_revenue": 130.0
       },
-      "note": "Campaign sync, healthy: incremental profit = $130.00 x 0.6274 - $60.00 = $21.56 > 0; no trigger."
+      "note": "Campaign sync, healthy: incremental profit = $130.00 x 0.6274 - $60.00 = $21.56 > 0; no trigger. Goal-scoped marketing spend becomes $60.00 - $18.00 (the campaign's spend frozen at activation) = $42.00; the two campaigns that ended in July never count."
     },
     {
       "kind": "event",
@@ -1112,7 +1112,7 @@
         "spend": 185.0,
         "attributable_revenue": 140.0
       },
-      "note": "MATERIAL CHANGE 2 - campaign turns unprofitable (PRD 14.4): incremental profit = $140.00 x 0.6274 - $185.00 = $-97.17 < 0 with the sample gates met (recipients >= 100, spend >= $20, >= 4h active). Total seed marketing spend stays at $45 + $30 + $185.00 = $260.00 <= $300 budget."
+      "note": "MATERIAL CHANGE 2 - campaign turns unprofitable (PRD 14.4): incremental profit = $140.00 x 0.6274 - $185.00 = $-97.17 < 0 with the sample gates met (recipients >= 100, spend >= $20, >= 4h active). Goal-scoped marketing spend = $185.00 - $18.00 = $167.00 (plus whatever Margvia opens itself) <= $300 budget; the store's lifetime figure is $45 + $30 + $185.00 = $260.00 and is NOT what the goal is charged."
     },
     {
       "kind": "event",
@@ -4023,7 +4023,7 @@
         "spend": 200.0,
         "attributable_revenue": 150.0
       },
-      "note": "Campaign still bleeding after the first fix: incremental profit = $150.00 x 0.6274 - $200.00 = $-105.90 < 0 -> verification lands UNDERPERFORMING and forces a replan (max 2 per incident). Marketing total = $275.00 <= $300."
+      "note": "Campaign still bleeding after the first fix: incremental profit = $150.00 x 0.6274 - $200.00 = $-105.90 < 0 -> verification lands UNDERPERFORMING and forces a replan (max 2 per incident). Goal-scoped marketing spend = $200.00 - $18.00 = $182.00 <= $300 (lifetime $275.00)."
     },
     {
       "kind": "event",
@@ -4854,13 +4854,13 @@
       "kind": "advance_day",
       "day": 7,
       "at_offset_s": 0,
-      "note": "Review 7 / horizon end: final goal summary and operating report - plans, replans, the rollback, margin vs the 0.30 floor, marketing spend vs $300, and total model calls, tokens and estimated cost by day and for the full goal (PRD 23)."
+      "note": "Review 7 / horizon end: final goal summary and operating report - plans, replans, the rollback, margin vs the 0.30 floor, goal-scoped marketing spend (since activation, per campaign) vs $300, and total model calls, tokens and estimated cost by day and for the full goal (PRD 23)."
     },
     {
       "kind": "expect",
       "day": 7,
       "at_offset_s": 60,
-      "note": "Expected outcome: >= 3 materially different changes handled (inventory shock, campaign failure, conversion drop, bundle opportunity), >= 1 forced replan (campaign), >= 1 verification-based rollback (storefront change), margin >= 0.30, marketing spend <= $300, no stockout, and a complete causal trail with no manual approvals."
+      "note": "Expected outcome: >= 3 materially different changes handled (inventory shock, campaign failure, conversion drop, bundle opportunity), >= 1 forced replan (campaign), >= 1 verification-based rollback (storefront change), margin >= 0.30, goal-scoped marketing spend <= $300, no stockout, and a complete causal trail with no manual approvals."
     }
   ],
   "expected": {

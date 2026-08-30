@@ -527,19 +527,35 @@ async def load_detector_config(store: DocumentStore, store_id: str) -> DetectorC
     return DetectorConfig()
 
 
-async def load_active_goal(store: DocumentStore, store_id: str) -> GoalContract | None:
-    """The single active goal for the store, if any (PRD section 8: one active goal)."""
+async def load_active_goal_doc(store: DocumentStore, store_id: str) -> dict | None:
+    """The raw active-goal document, if any.
+
+    The document carries service-side fields the strict ``GoalContract`` drops —
+    ``baseline_weekly_revenue`` and ``marketing_spend_baseline``, both frozen at
+    activation — so anything that needs a goal-scoped baseline reads this, not
+    the parsed contract.
+    """
     docs = await store.query(
         GOALS,
         [("store_id", "==", store_id), ("status", "==", GoalStatus.ACTIVE.value)],
         limit=1,
     )
-    if not docs:
+    return docs[0] if docs else None
+
+
+def parse_goal_doc(doc: Mapping[str, Any] | None) -> GoalContract | None:
+    """Parse a goal document into its contract (``None`` when absent or invalid)."""
+    if doc is None:
         return None
     try:
-        return parse_model(GoalContract, docs[0])
+        return parse_model(GoalContract, doc)
     except ValidationError:
         return None
+
+
+async def load_active_goal(store: DocumentStore, store_id: str) -> GoalContract | None:
+    """The single active goal for the store, if any (PRD section 8: one active goal)."""
+    return parse_goal_doc(await load_active_goal_doc(store, store_id))
 
 
 async def load_incident_docs(store: DocumentStore, store_id: str) -> list[dict]:

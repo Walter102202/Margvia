@@ -1,0 +1,57 @@
+{
+  "case_id": "mb-002-behind-pace",
+  "suite": "morning_brief",
+  "title": "An underperforming goal is briefed as behind pace, naming only real entities",
+  "description": "The gate triggered on the pace shortfall; yesterday's change verified HARMFUL and was rolled back.",
+  "input": {
+    "context": {
+      "trigger_type": "daily_review",
+      "business_date": "2026-08-22",
+      "day_index": 3,
+      "gate_decision": "TRIGGERED",
+      "gate": {
+        "elapsed_days": 3.0,
+        "remaining_days": 4.0,
+        "realized_revenue": 980.0,
+        "baseline_daily_revenue": 742.86,
+        "target_pace": 2228.57,
+        "underperforming": true,
+        "remaining_budget": 212.0,
+        "revision_incident_ids": [],
+        "opportunities": [
+          {"kind": "overstock", "sku": "BODY-LOTION-300", "age_days": 41, "days_of_supply": 54.5}
+        ],
+        "open_incident_count": 1
+      },
+      "prior_outcomes": [
+        {
+          "action_id": "act_evalfixture01",
+          "tool": "update_product_price",
+          "entity_ids": ["SKIN-SERUM-30"],
+          "params_summary": {"new_price": 45.0, "pct_change": 0.0714},
+          "direction": "increase",
+          "status": "SUCCESS",
+          "verification_outcome": "HARMFUL",
+          "observed_delta": {
+            "metric": "net_revenue",
+            "baseline": 5200.0,
+            "observed": 4800.0,
+            "expected_direction": "increase"
+          },
+          "rolled_back": true,
+          "rolled_back_at": "2026-08-21T09:00:00+00:00",
+          "attribution": "action",
+          "post_rollback_delta": {"metric": "net_revenue", "baseline": 4800.0, "observed": 5150.0},
+          "at": "2026-08-21T08:10:00+00:00",
+          "verified_at": "2026-08-21T08:40:00+00:00"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "schema": "MorningBrief",
+    "pace_direction": "behind pace",
+    "mentions_in_context": true,
+    "paragraph_count": [2, 4]
+  }
+}
