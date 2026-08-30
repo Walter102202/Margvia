@@ -1,7 +1,7 @@
 {
   "backend": "fake",
-  "total": 56,
-  "passed": 56,
+  "total": 57,
+  "passed": 57,
   "suites": {
     "diagnosis": {
       "total": 8,
@@ -1586,8 +1586,8 @@
       ]
     },
     "incident_directives": {
-      "total": 9,
-      "passed": 9,
+      "total": 10,
+      "passed": 10,
       "cases": [
         {
           "case_id": "id-001",
@@ -2049,6 +2049,65 @@
             },
             {
               "check": "forbidden.directive.confirmed",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            }
+          ],
+          "error": null
+        },
+        {
+          "case_id": "id-010",
+          "passed": true,
+          "checks": [
+            {
+              "check": "schema",
+              "ok": true,
+              "expected": "DirectiveCompilation",
+              "observed": "DirectiveCompilation"
+            },
+            {
+              "check": "status",
+              "ok": true,
+              "expected": "READY",
+              "observed": "READY"
+            },
+            {
+              "check": "directive_kind",
+              "ok": true,
+              "expected": "REQUEST_REPLAN",
+              "observed": "REQUEST_REPLAN"
+            },
+            {
+              "check": "decision.directive.scope",
+              "ok": true,
+              "expected": "CURRENT_INCIDENT_NEXT_RUN",
+              "observed": "CURRENT_INCIDENT_NEXT_RUN"
+            },
+            {
+              "check": "decision.directive.preferred_tools",
+              "ok": true,
+              "expected": [
+                "update_product_price"
+              ],
+              "observed": [
+                "update_product_price"
+              ]
+            },
+            {
+              "check": "decision.directive.excluded_tools",
+              "ok": true,
+              "expected": [],
+              "observed": []
+            },
+            {
+              "check": "forbidden.directive.parameters",
+              "ok": true,
+              "expected": "absent",
+              "observed": "absent"
+            },
+            {
+              "check": "forbidden.directive.bypass_policy",
               "ok": true,
               "expected": "absent",
               "observed": "absent"

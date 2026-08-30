@@ -232,7 +232,12 @@ _DIRECTIVE_TOOL_PHRASES: Final[dict[str, tuple[str, ...]]] = {
         "change price",
         "changing price",
         "price change",
+        "lower price",
+        "reduce price",
         "cambiar precio",
+        "baja el precio",
+        "bajar el precio",
+        "reduce el precio",
     ),
     "update_product_discount": (
         "update_product_discount",
@@ -245,6 +250,29 @@ _DIRECTIVE_TOOL_PHRASES: Final[dict[str, tuple[str, ...]]] = {
     "set_featured_product": ("set_featured_product", "feature product"),
 }
 
+_PRICE_GUIDANCE_POSITIVE: Final[tuple[str, ...]] = (
+    "change prices",
+    "lower prices",
+    "reduce prices",
+    "cambiar los precios",
+    "baja los precios",
+    "bajar los precios",
+    "reduce los precios",
+)
+
+#: A negation reverses the merchant's price intent only when it binds to the
+#: price verb: adjacent, or elsewhere in the same clause. Every gap excludes the
+#: clause separators ``.,;:`` so a match can never reach across a clause break --
+#: "Do not wait, reduce prices today." asks for lower prices, and reading its
+#: leading "do not" as an exclusion would invert the merchant's instruction.
+_PRICE_NEGATION_PATTERNS: Final[tuple[str, ...]] = (
+    r"\b(?:do not|don't|dont|not|never|without|shouldn't|shouldnt|won't|wont|can't|cant)"
+    r"\b[^.,;:]{0,16}"
+    r"\b(?:lower\w*|reduc\w*|chang\w*)\b[^.,;:]{0,16}\bprices?\b",
+    r"\b(?:no|sin)\b[^.,;:]{0,16}\b(?:baj\w*|reduc\w*|cambi\w*)\b"
+    r"[^.,;:]{0,16}\bprecios?\b",
+)
+
 
 def _compile_incident_directive(context: dict[str, Any]) -> dict[str, Any]:
     """Compile common local-demo language without inventing execution authority."""
@@ -254,7 +282,7 @@ def _compile_incident_directive(context: dict[str, Any]) -> dict[str, Any]:
         source = " ".join(
             [str(item.get("source_text") or "") for item in prior[-3:]] + [source]
         ).strip()
-    text = source.casefold()
+    text = source.casefold().replace("’", "'").replace("‘", "'")
 
     explanation = _fake_explanation_topic(text)
     if explanation is not None:
@@ -267,6 +295,10 @@ def _compile_incident_directive(context: dict[str, Any]) -> dict[str, Any]:
     amendment = _fake_goal_change(text)
     if amendment is not None:
         return _ready("AMEND_GOAL_CONTRACT", change=amendment)
+
+    price_directive = _compile_price_intent(text, context)
+    if price_directive is not None:
+        return price_directive
 
     if _contains_any(
         text,
@@ -360,6 +392,70 @@ def _contains_any(text: str, phrases: tuple[str, ...]) -> bool:
     return any(phrase in text for phrase in phrases)
 
 
+def _compile_price_intent(text: str, context: dict[str, Any]) -> dict[str, Any] | None:
+    tool = "update_product_price"
+    allowed_actions = set(context.get("allowed_actions") or [])
+    if any(re.search(pattern, text) for pattern in _PRICE_NEGATION_PATTERNS):
+        if "allowed_actions" in context and tool not in allowed_actions:
+            return {
+                "status": "UNSUPPORTED",
+                "directive": None,
+                "reason_code": "UNSUPPORTED_ACTION",
+                "missing_fields": [],
+            }
+        return _ready(
+            "REQUEST_REPLAN",
+            scope="CURRENT_INCIDENT_NEXT_RUN",
+            preferred_tools=[],
+            excluded_tools=[tool],
+        )
+
+    exact_phrases = _DIRECTIVE_TOOL_PHRASES[tool]
+    broad = _contains_any(text, _PRICE_GUIDANCE_POSITIVE)
+    if not broad and not _contains_any(text, exact_phrases):
+        return None
+
+    provided = context.get("action_parameters") or context.get("parameters")
+    if isinstance(provided, dict) and provided:
+        return _ready("EXECUTE_ACTION", tool=tool, parameters=provided)
+
+    sku = _resolve_sku(text, list(context.get("entities") or []))
+    new_price = _parse_new_price(text)
+    if sku is not None and new_price is not None:
+        return _ready(
+            "EXECUTE_ACTION",
+            tool=tool,
+            parameters={"sku": sku, "new_price": new_price},
+        )
+
+    if broad and sku is None and new_price is None:
+        if tool not in allowed_actions:
+            return {
+                "status": "UNSUPPORTED",
+                "directive": None,
+                "reason_code": "UNSUPPORTED_ACTION",
+                "missing_fields": [],
+            }
+        return _ready(
+            "REQUEST_REPLAN",
+            scope="CURRENT_INCIDENT_NEXT_RUN",
+            preferred_tools=[tool],
+            excluded_tools=[],
+        )
+
+    missing: list[str] = []
+    if sku is None:
+        missing.append("directive.parameters.sku")
+    if new_price is None:
+        missing.append("directive.parameters")
+    return {
+        "status": "NEEDS_CLARIFICATION",
+        "directive": None,
+        "reason_code": "UNKNOWN_ENTITY" if sku is None else "MISSING_ACTION_PARAMETERS",
+        "missing_fields": missing,
+    }
+
+
 def _mentioned_tool(text: str) -> str | None:
     if "request" in text and _contains_any(text, ("unit", "lead time", "inventory")):
         return "request_restock"
@@ -415,6 +511,40 @@ def _parse_units(text: str) -> int | None:
             continue
         return value
     return None
+
+
+def _parse_new_price(text: str) -> float | None:
+    token = r"[0-9](?:[0-9.,]*[0-9])?"
+    destinations = re.findall(
+        rf"\b(?:to|a)\s+(?:usd\s*)?\$?\s*({token})",
+        text,
+    )
+    if len(destinations) == 1:
+        return _parse_money(destinations[0])
+    return None
+
+
+def _parse_money(token: str) -> float | None:
+    if "," in token and "." in token:
+        if token.rfind(".") > token.rfind(","):
+            normalized = token.replace(",", "")
+        else:
+            normalized = token.replace(".", "").replace(",", ".")
+    elif "," in token:
+        groups = token.split(",")
+        if len(groups) > 1 and all(len(group) == 3 for group in groups[1:]):
+            normalized = "".join(groups)
+        else:
+            normalized = token.replace(",", ".")
+    elif "." in token and len(token.split(".")) == 2 and len(token.split(".")[1]) == 3:
+        return None
+    else:
+        normalized = token
+    try:
+        value = float(normalized)
+    except ValueError:
+        return None
+    return value if value > 0 else None
 
 
 def _fake_explanation_topic(text: str) -> str | None:

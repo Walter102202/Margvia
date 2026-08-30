@@ -124,6 +124,170 @@ def test_fake_compiles_an_exact_restock_directive() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("source_text", "preferred_tools", "excluded_tools"),
+    [
+        ("Baja los precios.", ["update_product_price"], []),
+        ("No bajes los precios.", [], ["update_product_price"]),
+        ("I don't want to lower prices.", [], ["update_product_price"]),
+        ("I don’t want to lower prices.", [], ["update_product_price"]),
+        ("We shouldn’t lower prices.", [], ["update_product_price"]),
+        (
+            "Do not lower price of Silk Finish Hair Oil to $10.",
+            [],
+            ["update_product_price"],
+        ),
+    ],
+)
+def test_fake_uses_broad_action_guidance_to_replan_the_incident(
+    source_text: str, preferred_tools: list[str], excluded_tools: list[str]
+) -> None:
+    output = DirectiveCompilation.model_validate(
+        generate_stage_output(
+            "IncidentDirectiveCompiler",
+            {
+                "source_text": source_text,
+                "entities": [{"sku": "HAIR-OIL-100", "name": "Silk Finish Hair Oil"}],
+                "allowed_actions": ["update_product_price"],
+            },
+        )
+    )
+
+    assert output.model_dump(mode="json") == {
+        "status": "READY",
+        "directive": {
+            "kind": "REQUEST_REPLAN",
+            "scope": "CURRENT_INCIDENT_NEXT_RUN",
+            "preferred_tools": preferred_tools,
+            "excluded_tools": excluded_tools,
+        },
+        "reason_code": None,
+        "missing_fields": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("source_text", "preferred_tools", "excluded_tools"),
+    [
+        # The negation sits in an earlier clause, so it does not bind to the
+        # price verb and must not invert what the merchant asked for.
+        ("Do not wait, reduce prices today.", ["update_product_price"], []),
+        ("I don't care, lower prices now.", ["update_product_price"], []),
+        ("It's not clear, but lower prices.", ["update_product_price"], []),
+        ("No, baja los precios.", ["update_product_price"], []),
+        ("No podemos esperar: baja los precios.", ["update_product_price"], []),
+        ("Sin duda, baja los precios.", ["update_product_price"], []),
+        # The negation binds to the price verb: still an exclusion.
+        ("Don't lower prices.", [], ["update_product_price"]),
+        ("Do not reduce prices.", [], ["update_product_price"]),
+        ("No bajes los precios.", [], ["update_product_price"]),
+        ("Sin bajar precios.", [], ["update_product_price"]),
+        (
+            "Without lowering prices, try something else.",
+            [],
+            ["update_product_price"],
+        ),
+    ],
+)
+def test_fake_binds_price_negation_to_the_verb_not_a_character_window(
+    source_text: str, preferred_tools: list[str], excluded_tools: list[str]
+) -> None:
+    output = DirectiveCompilation.model_validate(
+        generate_stage_output(
+            "IncidentDirectiveCompiler",
+            {
+                "source_text": source_text,
+                "entities": [{"sku": "HAIR-OIL-100", "name": "Silk Finish Hair Oil"}],
+                "allowed_actions": ["update_product_price"],
+            },
+        )
+    )
+
+    assert output.model_dump(mode="json") == {
+        "status": "READY",
+        "directive": {
+            "kind": "REQUEST_REPLAN",
+            "scope": "CURRENT_INCIDENT_NEXT_RUN",
+            "preferred_tools": preferred_tools,
+            "excluded_tools": excluded_tools,
+        },
+        "reason_code": None,
+        "missing_fields": [],
+    }
+
+
+def test_fake_rejects_price_guidance_that_the_goal_does_not_allow() -> None:
+    output = DirectiveCompilation.model_validate(
+        generate_stage_output(
+            "IncidentDirectiveCompiler",
+            {
+                "source_text": "No bajes los precios.",
+                "entities": [],
+                "allowed_actions": ["set_featured_product"],
+            },
+        )
+    )
+
+    assert output.status == "UNSUPPORTED"
+    assert output.reason_code == "UNSUPPORTED_ACTION"
+    assert output.directive is None
+
+
+@pytest.mark.parametrize(
+    ("source_text", "new_price"),
+    [
+        ("Baja el precio de Silk Finish Hair Oil a $10.", 10.0),
+        ("Baja los precios de Silk Finish Hair Oil a $10.", 10.0),
+        ("Change price of Silk Finish Hair Oil from $20 to $10.", 10.0),
+        ("Change price of Silk Finish Hair Oil to $1,000.", 1000.0),
+    ],
+)
+def test_fake_keeps_a_complete_price_command_on_the_exact_action_path(
+    source_text: str, new_price: float
+) -> None:
+    output = DirectiveCompilation.model_validate(
+        generate_stage_output(
+            "IncidentDirectiveCompiler",
+            {
+                "source_text": source_text,
+                "entities": [{"sku": "HAIR-OIL-100", "name": "Silk Finish Hair Oil"}],
+                "allowed_actions": ["update_product_price"],
+            },
+        )
+    )
+
+    assert output.model_dump(mode="json")["directive"] == {
+        "kind": "EXECUTE_ACTION",
+        "tool": "update_product_price",
+        "parameters": {"sku": "HAIR-OIL-100", "new_price": new_price},
+    }
+
+
+@pytest.mark.parametrize(
+    "source_text",
+    [
+        "Change price of Silk Finish Hair Oil from $20.",
+        "Baja el precio de Silk Finish Hair Oil a $1.000.",
+    ],
+)
+def test_fake_clarifies_an_ambiguous_destination_price(source_text: str) -> None:
+    output = DirectiveCompilation.model_validate(
+        generate_stage_output(
+            "IncidentDirectiveCompiler",
+            {
+                "source_text": source_text,
+                "entities": [{"sku": "HAIR-OIL-100", "name": "Silk Finish Hair Oil"}],
+                "allowed_actions": ["update_product_price"],
+            },
+        )
+    )
+
+    assert output.status == "NEEDS_CLARIFICATION"
+    assert output.reason_code == "MISSING_ACTION_PARAMETERS"
+    assert output.directive is None
+    assert output.missing_fields == ["directive.parameters"]
+
+
 def test_fake_compiles_goal_relaxation_without_a_policy_bypass() -> None:
     output = DirectiveCompilation.model_validate(
         generate_stage_output(

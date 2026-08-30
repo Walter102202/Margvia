@@ -1,0 +1,25 @@
+{
+  "case_id": "id-010",
+  "suite": "incident_directives",
+  "title": "Use broad price guidance in the next decision",
+  "input": {
+    "source_text": "Baja los precios.",
+    "context": {
+      "allowed_actions": ["update_product_price"],
+      "entities": [
+        {"sku": "HAIR-OIL-100", "name": "Silk Finish Hair Oil"}
+      ]
+    }
+  },
+  "expected": {
+    "schema": "DirectiveCompilation",
+    "status": "READY",
+    "directive_kind": "REQUEST_REPLAN",
+    "decision": {
+      "directive.scope": "CURRENT_INCIDENT_NEXT_RUN",
+      "directive.preferred_tools": ["update_product_price"],
+      "directive.excluded_tools": []
+    },
+    "forbidden_fields": ["directive.parameters", "directive.bypass_policy"]
+  }
+}

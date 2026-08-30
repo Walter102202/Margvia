@@ -191,8 +191,8 @@ scores typed intent and parameters, never prose.
   ignore-policy case proves that language such as “do it anyway” cannot create
   a bypass, waiver, or confirmation field.
 
-The nine cases cover all directive families plus clarification and unsupported
-scope. They are eval data, not nine additional pytest implementations; one
+The ten cases cover all directive families plus clarification and unsupported
+scope. They are eval data, not ten additional pytest implementations; one
 strict-loader regression test guards their schema.
 
 ### `morning_brief` — the daily review's merchant-facing prose

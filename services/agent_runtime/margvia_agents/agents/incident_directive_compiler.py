@@ -13,7 +13,7 @@ from ..graph import STAGE_MARKER_PREFIX, StageSpec, template_hash
 
 STAGE_NAME: Final[str] = "IncidentDirectiveCompiler"
 PROMPT_TEMPLATE_ID: Final[str] = "incident_directive_compiler"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v1"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v2"
 
 INSTRUCTION: Final[str] = f"""{STAGE_MARKER_PREFIX}{STAGE_NAME}
 You are Margvia's incident directive compiler. Interpret the merchant's latest
@@ -37,8 +37,19 @@ The only directives are:
 Rules:
 - Percentage and probability values are fractions: 25% becomes 0.25, never 25.
 - Resolve entity names only from context. Never invent a SKU, tool or parameter.
+- Treat broad action guidance as information for the next decision, not as an
+  incomplete exact tool call. For example, "lower prices" becomes REQUEST_REPLAN
+  with update_product_price in preferred_tools when that tool is allowed.
+- Negative broad guidance becomes REQUEST_REPLAN with the named tool in
+  excluded_tools, never preferred_tools. For example, "do not lower prices"
+  excludes update_product_price from the next run.
+- Use EXECUTE_ACTION only when the merchant clearly requests one exact call and
+  supplies its concrete target and parameters. Otherwise prefer REQUEST_REPLAN
+  for a representable method, direction or strategy and let the bounded planner
+  choose parameters under the normal deterministic controls.
 - If required information is missing, return NEEDS_CLARIFICATION with one reason
-  code and the closed missing field paths. Ask for only the next missing facts.
+  code and the closed missing field paths. Reserve this for an unmistakably exact
+  action or another directive whose required fields cannot be inferred safely.
 - Return UNSUPPORTED when the requested action or goal change cannot be represented.
 - Never emit artifact IDs, store/goal/incident identity, versions, causal fields,
   confirmation, authorization, a policy waiver, a bypass, or an exception.
