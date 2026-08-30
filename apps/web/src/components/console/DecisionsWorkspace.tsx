@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { useDecision, useDecisions } from "@/lib/api";
+import { formatBusinessStamp } from "@/lib/console";
 
 import BusinessStoryView from "../narrative/BusinessStoryView";
 import DecisionStatus from "../narrative/DecisionStatus";
@@ -89,6 +90,7 @@ export default function DecisionsWorkspace({
             {data.decisions.map((story) => {
               const active = story.decision_id === selected.decision_id;
               const primaryMetric = story.supporting_metrics[0];
+              const openedAt = formatBusinessStamp(story.opened_at);
               return (
                 <button
                   key={story.decision_id}
@@ -102,6 +104,14 @@ export default function DecisionsWorkspace({
                   }`}
                 >
                   <DecisionStatus status={story.status} />
+                  {openedAt && (
+                    <time
+                      dateTime={story.opened_at}
+                      className="mt-1.5 block font-mono text-[10px] uppercase tracking-[0.12em] text-ink/60"
+                    >
+                      {openedAt}
+                    </time>
+                  )}
                   <span className="mt-2 block text-sm font-medium leading-snug text-ink">
                     {story.headline}
                   </span>

@@ -5,6 +5,7 @@ import { describe, expect, it, test } from "vitest";
 import {
   TRACE_STAGE_META,
   attributionToneClass,
+  formatBusinessStamp,
   isPostRollbackRead,
   postRollbackLine,
   rollbackAttribution,
@@ -137,5 +138,22 @@ describe("post-rollback reads", () => {
         span_id: null,
       }),
     ).toBe("after the rollback: conversion_rate · window 100 sessions");
+  });
+});
+
+describe("formatBusinessStamp", () => {
+  test("renders the business clock's own format, in UTC", () => {
+    // Same wording as the BusinessClockStrip: "Sun 06 Sept · 05:15 UTC".
+    expect(formatBusinessStamp("2026-09-06T05:15:00+00:00")).toBe("Sun 06 Sept · 05:15 UTC");
+  });
+
+  test("never converts to the viewer's timezone", () => {
+    expect(formatBusinessStamp("2026-08-19T23:59:00-03:00")).toBe("Thu 20 Aug · 02:59 UTC");
+  });
+
+  test("returns null for a missing or unparsable stamp", () => {
+    expect(formatBusinessStamp(null)).toBeNull();
+    expect(formatBusinessStamp("")).toBeNull();
+    expect(formatBusinessStamp("not-a-date")).toBeNull();
   });
 });

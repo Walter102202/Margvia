@@ -222,6 +222,30 @@ export function formatDateTime(
   });
 }
 
+// The business clock's own wording (see BusinessClockStrip): "Sun 06 Sept · 05:15 UTC".
+// Always UTC — the whole console treats the business day as UTC, and every
+// incident stamp is virtual scenario time, never the viewer's wall clock.
+const BUSINESS_DATE = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "2-digit",
+  month: "short",
+  timeZone: "UTC",
+});
+const BUSINESS_TIME = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: "UTC",
+});
+
+/** A persisted business-time stamp in the clock strip's format, or null if unparsable. */
+export function formatBusinessStamp(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${BUSINESS_DATE.format(date)} · ${BUSINESS_TIME.format(date)} UTC`;
+}
+
 export function formatWindow(
   windowType: string | null | undefined,
   windowValue: number | string | null | undefined,

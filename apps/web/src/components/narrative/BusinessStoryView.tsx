@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { formatBusinessStamp } from "@/lib/console";
 import type { BusinessStory } from "@/lib/types";
 
 import DecisionStatus from "./DecisionStatus";
@@ -31,6 +32,7 @@ export default function BusinessStoryView({
 }) {
   const decision = story.decision;
   const Heading = headingLevel === 1 ? "h1" : "h2";
+  const openedAt = formatBusinessStamp(story.opened_at);
   return (
     <article aria-labelledby={`story-${story.story_id}`}>
       <header>
@@ -39,6 +41,14 @@ export default function BusinessStoryView({
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-moss">
             {story.category}
           </span>
+          {openedAt && (
+            <time
+              dateTime={story.opened_at}
+              className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink/60"
+            >
+              Opened {openedAt}
+            </time>
+          )}
         </div>
         <Heading
           id={`story-${story.story_id}`}
