@@ -98,9 +98,7 @@ export default function RunStory({
   const inFlightCount = situations.filter((decision) =>
     isStoryInFlight(decision.status),
   ).length;
-  const events = run.injected_events
-    .map((eventId) => aggregate.eventsById[eventId])
-    .filter((event) => event !== undefined);
+  const events = Object.values(aggregate.eventsById);
   const activity = aggregateBusinessActivity(events, productNamesBySku, {
     ...(run.scenario_id === "weekly_autopilot"
       ? { bucketByDayFrom: run.virtual_start }

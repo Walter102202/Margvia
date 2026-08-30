@@ -234,6 +234,43 @@ test("keeps repeated purchases, sessions, and checkouts in their virtual day", (
   );
 });
 
+test("shows a live storefront purchase on its business day and time", () => {
+  const purchase: RawEventDoc = {
+    ...event("evt_storefront_purchase", "order.created", 0, {
+      items: [{ sku: "HAIR-CONDITIONER-250", quantity: 1 }],
+    }),
+    occurred_at: "2026-08-23T09:09:00.000Z",
+    source: "storefront",
+    source_context: { surface: "product_detail" },
+  };
+
+  render(
+    <RunStory
+      run={{
+        ...run,
+        scenario_id: "weekly_autopilot",
+        injected_events: [],
+        virtual_start: "2026-08-22T08:00:00.000Z",
+      }}
+      aggregate={aggregate({
+        eventsById: { [purchase.event_id]: purchase },
+      })}
+      decisions={[]}
+      goalSource="Increase revenue while protecting margin."
+      productNamesBySku={{
+        "HAIR-CONDITIONER-250": "Argan Repair Conditioner",
+      }}
+    />,
+  );
+
+  const dayTwo = screen.getByRole("heading", { name: "Day 2" }).closest("section");
+  assert.ok(dayTwo);
+  assert.ok(within(dayTwo).getByText("09:09"));
+  assert.ok(
+    within(dayTwo).getByText("Customers purchased 1 unit of Argan Repair Conditioner."),
+  );
+});
+
 test("keeps post-midnight scenario flow in its authored day and live 04:00 activity visible", () => {
   const lateScenarioOrder: RawEventDoc = {
     ...event("evt_late_scenario", "order.created", 0, {
