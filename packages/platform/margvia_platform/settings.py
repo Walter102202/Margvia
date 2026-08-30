@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     store: Literal["memory", "firestore"] = "memory"
     bus: Literal["local", "pubsub"] = "local"
     tasks: Literal["local", "cloudtasks"] = "local"
-    model_backend: Literal["fake", "vertex", "litellm"] = "fake"
+    model_backend: Literal["vertex", "litellm"] = "litellm"
     # LiteLLM model id, used only when model_backend == "litellm"; the OpenAI key
     # is read by LiteLLM itself from OPENAI_API_KEY, never through Margvia code.
     litellm_model: str = "openai/gpt-5.6-luna"

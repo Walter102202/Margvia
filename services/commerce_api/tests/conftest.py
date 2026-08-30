@@ -79,7 +79,7 @@ def settings() -> Settings:
         store="memory",
         bus="local",
         tasks="local",
-        model_backend="fake",
+        model_backend="litellm",
         telemetry="off",
         # Pinned, not left to the default: Settings also reads the developer's
         # .env, and time_scale now paces Scenario Lab playback as well as the

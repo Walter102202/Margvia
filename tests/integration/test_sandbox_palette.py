@@ -30,6 +30,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from margvia_agents.llm.fake import FakeGeminiLlm
 from margvia_domain.business_clock import business_day_open
 from margvia_platform.local.bus import LocalEventBus
 from margvia_platform.local.store import InMemoryDocumentStore
@@ -85,7 +86,7 @@ async def _build_stack() -> tuple[Platform, httpx.AsyncClient, FastAPI]:
         store="memory",
         bus="local",
         tasks="local",
-        model_backend="fake",
+        model_backend="litellm",
         telemetry="off",
         time_scale=1_000_000.0,
         store_id=STORE_ID,
@@ -104,7 +105,12 @@ async def _build_stack() -> tuple[Platform, httpx.AsyncClient, FastAPI]:
         tasks=LocalTaskQueue(settings, client_factory),
         clock=clock,
     )
-    commerce_app, _signals_app, _agents_app = build_apps(platform, transport, client_factory)
+    commerce_app, _signals_app, _agents_app = build_apps(
+        platform,
+        transport,
+        client_factory,
+        agent_model=FakeGeminiLlm(),
+    )
     client = httpx.AsyncClient(transport=transport, base_url=settings.commerce_api_url)
     return platform, client, commerce_app
 

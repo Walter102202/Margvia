@@ -17,7 +17,8 @@ import httpx
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from margvia_agents.app import create_app
+from margvia_agents.app import _assemble_app
+from margvia_agents.llm.fake import FakeGeminiLlm
 from margvia_commerce.domain.goal_amendment_service import (
     GoalAmendmentConflictError,
     GoalAmendmentService,
@@ -533,7 +534,11 @@ def agent_app(
     def client_factory() -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=transport)
 
-    app = create_app(platform, http_client_factory=client_factory)
+    app = _assemble_app(
+        platform,
+        FakeGeminiLlm(),
+        http_client_factory=client_factory,
+    )
     transport.mount(platform.settings.agent_runtime_url, app)
     return app
 

@@ -4,8 +4,9 @@ Curated evaluation suites for the agent runtime (build plan Task 5.3, PRD §27
 "Agent evaluations"). The runner drives the **real** agent-runtime stages —
 every LLM stage goes through the production ADK `StageInvoker`
 (`margvia_agents.graph` / `margvia_agents.runner`) over a fresh in-memory
-`Platform` per case — so what is scored here is exactly what runs in the
-product; only the model backend swaps.
+`Platform` per case — so schemas, stage code and deterministic controls are the
+same ones the product runs. The fake option is an eval-runner injection, not a
+supported runtime setting.
 
 ## Running
 
@@ -29,13 +30,14 @@ simulation Monte-Carlo seed) is derived from the `case_id`, and the
 
 | Backend   | Model                              | Use                                             |
 | --------- | ---------------------------------- | ----------------------------------------------- |
-| `fake`    | `FakeGeminiLlm` (deterministic)    | Default. Must be fully green (CI smoke test).   |
+| `fake`    | `FakeGeminiLlm` (deterministic)    | Default eval double. Must be fully green in CI. |
 | `vertex`  | `gemini-3.7-flash` via Vertex AI   | GCP-day switch: first real-model eval run.      |
 | `litellm` | OpenAI via ADK's LiteLLM wrapper   | Real-model runs locally, no GCP dependency.     |
 
-`--backend vertex` selects the primary model string through the production
-`margvia_agents.llm.factory.get_model` seam (the locked contract: switching is
-pure configuration, the ADK graph is identical). It requires:
+`--backend fake` constructs the deterministic double directly inside the eval
+runner. It cannot be selected with `MARGVIA_MODEL_BACKEND` and is never returned
+by the production factory. `--backend vertex` selects the primary model string
+through `margvia_agents.llm.factory.get_model`; it requires:
 
 - `gcloud auth application-default login` (Application Default Credentials);
 - `GOOGLE_CLOUD_PROJECT=<project id>` in the environment;

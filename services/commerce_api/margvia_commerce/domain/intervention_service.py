@@ -23,6 +23,8 @@ from margvia_domain.business_clock import business_now
 from margvia_platform.ports import Platform, Txn
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .narrative_service import tool_business_text
+
 INCIDENTS = "incidents"
 GOALS = "goals"
 INTERVENTION_REQUESTS = "intervention_requests"
@@ -31,6 +33,98 @@ MERCHANT_INSTRUCTION_KEYS = "merchant_instruction_keys"
 GOAL_AMENDMENTS = "goal_amendments"
 GOAL_REVISIONS = "goal_revisions"
 PLANS = "plans"
+OPERATIONAL_DIRECTIVES = frozenset({"EXECUTE_ACTION", "REQUEST_REPLAN"})
+
+
+def _instruction_decision_outcome(
+    instruction: dict[str, Any], plans_by_id: dict[str, dict]
+) -> dict[str, Any] | None:
+    directive = instruction.get("directive") or {}
+    workflow_run_id = instruction.get("operation_workflow_run_id")
+    if directive.get("kind") not in OPERATIONAL_DIRECTIVES or not workflow_run_id:
+        return None
+    refs = instruction.get("result_refs") or {}
+    selected_plan_id = refs.get("selected_plan_id")
+    reason_codes = list(
+        dict.fromkeys(
+            [str(code) for code in refs.get("reason_codes") or []]
+            + [
+                str(error.get("code"))
+                for error in instruction.get("validation_errors") or []
+                if error.get("code")
+            ]
+        )
+    )
+    base = {
+        "workflow_run_id": str(workflow_run_id),
+        "selected_plan_id": str(selected_plan_id) if selected_plan_id else None,
+        "selected_tools": [],
+        "reason_codes": reason_codes,
+        "decision_id": str(instruction.get("incident_id")),
+    }
+    status = str(instruction.get("status") or "")
+    if status == "APPLIED" and selected_plan_id:
+        selected_plan = plans_by_id.get(str(selected_plan_id))
+        if selected_plan is None:
+            return {
+                "status": "FAILED",
+                "summary": "Margvia read your instruction, but its decision record is incomplete.",
+                **base,
+            }
+        selected_tools = list(
+            dict.fromkeys(
+                str(step.get("tool"))
+                for step in selected_plan.get("steps") or []
+                if step.get("tool")
+            )
+        )
+        actions = [tool_business_text(tool) for tool in selected_tools]
+        action = ", then ".join(actions) if actions else "make a business change"
+        return {
+            "status": "ACTED",
+            "summary": (
+                "Margvia reconsidered this decision using your instruction and selected "
+                f"a plan to {action}."
+            ),
+            **base,
+            "selected_tools": selected_tools,
+        }
+    if status == "APPLIED":
+        return {
+            "status": "NO_ACTION",
+            "summary": (
+                "Margvia reconsidered this decision and decided that no safe, worthwhile "
+                "change should run now."
+            ),
+            **base,
+        }
+    terminal_copy = {
+        "REJECTED_POLICY": (
+            "BLOCKED_POLICY",
+            "Margvia considered your instruction, but your goal rules stopped the proposed change.",
+        ),
+        "REJECTED_AUDIT": (
+            "BLOCKED_AUDIT",
+            "Margvia considered your instruction, but the safety review stopped the proposed change.",
+        ),
+        "REJECTED_STATE": (
+            "REJECTED_STATE",
+            "Margvia read your instruction, but the situation changed before it could run.",
+        ),
+        "STALE_VERSION": (
+            "STALE",
+            "Margvia read your instruction, but the goal changed before it could run.",
+        ),
+        "FAILED": (
+            "FAILED",
+            "Margvia read your instruction, but the new decision could not finish.",
+        ),
+    }
+    outcome = terminal_copy.get(status)
+    if outcome is None:
+        return None
+    outcome_status, summary = outcome
+    return {"status": outcome_status, "summary": summary, **base}
 
 
 class MerchantMessageCommand(BaseModel):
@@ -366,6 +460,15 @@ class InterventionService:
         instructions.sort(key=lambda item: str(item.get("created_at") or ""))
         amendments.sort(key=lambda item: str(item.get("created_at") or ""))
         revisions.sort(key=lambda item: int(item.get("version", 0)))
+        plans_by_id = {str(plan.get("plan_id")): plan for plan in plans}
+        projected_instructions: list[dict[str, Any]] = []
+        for instruction in instructions:
+            projected = dict(instruction)
+            outcome = _instruction_decision_outcome(instruction, plans_by_id)
+            if outcome is not None:
+                projected["decision_outcome"] = outcome
+            projected_instructions.append(projected)
+        instructions = projected_instructions
 
         turns = [
             {

@@ -28,11 +28,11 @@ flowchart LR
         TL["Telemetry"]
     end
 
-    subgraph LOCAL["Local adapters (default)"]
+    subgraph LOCAL["Local infrastructure adapters (default)"]
         L1["In-memory store<br/>(_version optimistic concurrency)"]
         L2["Local bus: Pub/Sub-push envelope<br/>over HTTP to localhost"]
         L3["asyncio task queue<br/>(delay ÷ time_scale)"]
-        L4["FakeGeminiLlm<br/>(deterministic BaseLlm)"]
+        L4["LiteLLM real provider<br/>(OpenAI by default)"]
         L5["off / console / OTLP exporter"]
     end
 
@@ -189,17 +189,26 @@ The memory the agent does have is the business audit trail, projected determinis
 - **Entity-scoped prior outcomes (PRD §15.4).** LoadContext joins the goal's `actions` with their `verifications` and `rollback_action` records into `prior_outcomes` — the goal's most recent 25 calls, each with the entity ids it acted on, a typed parameter summary, its change direction, the verification verdict (`SUCCESS` / `UNDERPERFORMING` / `HARMFUL` / `INCONCLUSIVE` / `POLICY_BREACH`, `null` while pending), the observed metric delta and whether it was rolled back. All three LLM stages read it (`margvia_agents.memory`).
 - **Code controls the memory too.** The planner is told not to re-propose, and the auditor to flag with `REPEATS_HARMFUL_ACTION`, any call whose `(tool, entity, direction)` already verified HARMFUL or was rolled back within the goal (the opposite direction is a different call). Independently of the model, a deterministic guard in the runner removes such a plan after the policy gate and persists it as `REJECTED_AUDIT` with that flag — the same "can remove, never resurrect" position the RiskAuditor holds. Day 6 cannot repeat day 5's harmful price cut on the same product, from whichever incident it arrives.
 - **The rollback is a natural experiment.** A `HARMFUL` verdict is a before/after comparison with no counterfactual: it cannot tell "the change hurt" from "the change did not stop an ongoing decline". Undoing the change is the "off" switch of that experiment, so every HARMFUL rollback schedules exactly one more verification document (`kind: "post_rollback"`, same metric and window, horizon-bounded the same way, and the HARMFUL verification's own `baseline_value` — the value from *before* the change, never a fresh read). When it fires, code reads the metric with the same deterministic `read_metric` and attributes the harm: `action` if the metric is back within the PRD §9.5 harm tolerance of that baseline (the change was the cause), `environment` if it stayed down (the decline outlived the change), `pending` until the read lands or when it cannot observe the metric. The read never carries an outcome and never rolls back, replans or transitions an incident. It only feeds the memory: `prior_outcomes` rows gain `attribution` and `post_rollback_delta`, and the guard bars a repeat only while the attribution is `action` or `pending` — pending stays conservative. This is the only counterfactual the ledger can supply (no holdout traffic, no A/B split exists in a single store) and it is a natural experiment, not a controlled one: whatever else changes during the read window — traffic quality, a campaign, another action — is confounded with the rollback, which is why only `environment` lifts the bar and `pending`/`action` stay conservative. Scheduling the read is best-effort: the rollback has already executed, so a failed enqueue is recorded on the run and never delays the incident's `ROLLED_BACK` transition or replan. The model still sees every row, so a planner may decline to repeat a call the environment took the blame for. In the weekly demo this is why the day-6 review may reorder the storefront again after day 5's rollback: 170 low-intent sessions, not the layout, had put conversion on the floor.
-- **No cross-goal memory (MVP decision).** Memory ends with the goal: a new GoalContract starts from its own frozen baseline. Agent Engine Sessions / Memory Bank are the natural seam for a longer memory, deliberately not used now — they would put model-managed state between two runs of the same deterministic pipeline, which breaks bit-for-bit reproducibility of the fake backend and the evals, adds a second source of truth next to the Firestore audit trail (PRD §24.2), and costs tokens on every call for context the ledger already holds.
+- **No cross-goal memory (MVP decision).** Memory ends with the goal: a new GoalContract starts from its own frozen baseline. Agent Engine Sessions / Memory Bank are the natural seam for a longer memory, deliberately not used now — they would put model-managed state between two runs of the same deterministic pipeline, which breaks bit-for-bit reproducibility of the deterministic eval double, adds a second source of truth next to the Firestore audit trail (PRD §24.2), and costs tokens on every call for context the ledger already holds.
 - **No learned memory.** Detector thresholds, simulator parameters and ranking weights are never tuned from outcomes. Tuning them would make a detector's decision depend on the store's history rather than on its committed config, which would break detector determinism and scenario reproducibility (every scenario must replay to the same DetectorRuns). Outcomes change what the agent *proposes*, never how the deterministic layer *measures*.
 
-### The FakeGeminiLlm / Vertex switch — an honest note
+### Real runtime providers and the deterministic test double
 
-Locally, the model backend is `margvia_agents.llm.fake.FakeGeminiLlm` — a real subclass of ADK's `BaseLlm` (`model="fake-gemini"`), so **the entire ADK execution path (LlmAgent, Runner, sessions, events, callbacks) is identical locally and on Vertex; only the model swaps**. What it is and is not:
+Every executable runtime resolves a real model during app creation. Local development defaults to
+`MARGVIA_MODEL_BACKEND=litellm`; the submission switches the same ADK graph to
+`MARGVIA_MODEL_BACKEND=vertex`, model `gemini-3.7-flash`, with
+`GOOGLE_GENAI_USE_VERTEXAI=1`. If provider configuration is absent or invalid, startup fails rather than
+silently substituting deterministic behavior.
 
-- It routes on a `MARGVIA_STAGE:` marker embedded in each agent's instruction and returns deterministic, schema-valid JSON derived **only** from the structured context in the request — evidence is echoed or derived, never invented.
-- It fabricates deterministic `usage_metadata` (prompt tokens ≈ chars/4, stage-dependent candidate/thought counts) so the full cost pipeline (ModelCallSummary → AgentRunSummary → goal cost roll-up) genuinely runs locally.
-- It is **not** intelligence. It exists so the deterministic 95% of the system (detectors, simulation, policy, tools, verification, traceability) is testable and demo-able without credentials, and so agent evals have a stable baseline.
-- The switch is `MARGVIA_MODEL_BACKEND=vertex` (`margvia_agents.llm.factory.get_model`): agents then receive the model string `gemini-3.7-flash` and ADK's google-genai client calls Vertex AI (via `GOOGLE_GENAI_USE_VERTEXAI=1` + project/location). Zero code changes; the real-model behavior is validated on GCP-connection day (see the runbook).
+`margvia_agents.llm.fake.FakeGeminiLlm` remains a real ADK `BaseLlm` subclass, but only as a private
+test/eval double. The production factory cannot select it and `Settings` rejects `fake`. Test harnesses inject
+it through the private app-assembly seam; `evals/runner.py --backend fake` constructs it directly. This keeps
+the ADK stages, schemas, sessions, callbacks and cost accounting under deterministic CI coverage without
+allowing a deployed or local product runtime to appear agentic while executing canned decisions.
+
+The double routes on `MARGVIA_STAGE:`, returns schema-valid JSON from structured context, and fabricates
+deterministic usage metadata. Those facts are testing guarantees only, never product behavior or a runtime
+fallback.
 
 ### The placement demand model (seed-enabled simulator flags)
 

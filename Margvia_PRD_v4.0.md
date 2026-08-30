@@ -195,16 +195,16 @@ The implementation must satisfy these non-negotiable contest constraints:
 
 ### Model backends and the submission path
 
-Three model backends exist behind one switch (`MARGVIA_MODEL_BACKEND`), and the ADK graph is identical across
-all three (§15.3):
+Two real model backends exist behind the runtime switch (`MARGVIA_MODEL_BACKEND`), and the ADK graph is
+identical across both. A third model implementation exists only as an injected test/eval double (§15.3):
 
 - **`vertex`** — Gemini 3.7 Flash via Vertex AI. The product and the only submission path.
 - **`litellm`** — a real model over ADK's `LiteLlm` transport (default `openai/gpt-5.6-luna`). A development
   convenience that lets the full graph run against a real model with no GCP credentials. It is excluded from
   every submission claim.
-- **`fake`** — `FakeGeminiLlm`, a deterministic `BaseLlm` test double (model id `fake-gemini`). The backend
-  of the gates and the evals, valuable precisely because it is not intelligence: it makes the deterministic
-  95 % of the system testable bit-for-bit.
+- **Test/eval injection** — `FakeGeminiLlm`, a deterministic `BaseLlm` double (model id `fake-gemini`). It is
+  constructed directly by tests and `evals/runner.py --backend fake`, never accepted by runtime settings or
+  returned by the production factory. It makes the deterministic 95 % of the system testable bit-for-bit.
 
 Only behaviour that runs on the `vertex` path may appear in Devpost, README or video claims about the model
 (§7, principle 10).
@@ -579,7 +579,7 @@ one is a change to this document, and the section cited in a row is where that c
 | Autonomy mode                     | `autonomous_within_policy` — autonomous within confirmed constraints; approvals required after activation are zero by construction                                                                                                                        |
 | Submitted model                   | Gemini 3.7 Flash via Vertex AI (`gemini-3.7-flash`)                                                                                                                                                                                                      |
 | Development model backend         | `litellm` (ADK `LiteLlm` transport; default `openai/gpt-5.6-luna`); real-model iteration without GCP; excluded from submission claims                                                                                                                     |
-| Deterministic test double         | `fake` (`FakeGeminiLlm`, model id `fake-gemini`); the backend of gates and evals, which must be 100% green                                                                                                                                               |
+| Deterministic test double         | `FakeGeminiLlm` (model id `fake-gemini`), privately injected by gates/evals; it is not a runtime backend; deterministic evals must be 100% green                                                                                                          |
 | Reasoning effort per stage        | Requirement: Action Planner `xhigh`, the other six stages `medium` (the LiteLLM adapter binds six of the seven stages; the Morning Brief Writer runs at the provider's default effort there). Stage temperatures on the Gemini path: Objective Compiler 0.1, Incident Directive Compiler 0.1, Commerce Director 0.2, Action Planner 0.7, Risk Auditor 0.2, Verifier Summary 0.1, Morning Brief Writer 0.2 (§15.3) |
 | Agent framework                   | Google ADK 2.7.1 — `LlmAgent` + `Runner`, one in-memory session per bounded run (`session_id = workflow_run_id`), no conversation history between runs                                                                                                    |
 | LLM stages                        | 7: Objective Compiler, Incident Directive Compiler, Commerce Director, Action Planner, Risk Auditor, Verifier Summary, Morning Brief Writer — the last writes prose the merchant reads and gates nothing (§9.3.1, §15.2)                                   |
@@ -627,8 +627,8 @@ one is a change to this document, and the section cited in a row is where that c
 Deliberate deviation note: v2 locked "Core objective: … a seven-day horizon" and "Store integration: custom
 sandbox storefront", and carried a single "Primary model" row. v3 records the horizon as the validated 3–14-day
 range because the contract validator has always accepted it and §33 already said so; splits the model row into
-submitted / development / test-double because three backends exist behind one switch and honesty about which
-surface runs which backend is itself a requirement (§27); and scopes the store-integration and messaging rows
+submitted / development / test-double, then v4.1 separates the two runtime providers from the private test/eval
+injection because honesty about which surface runs which model is itself a requirement (§27); and scopes the store-integration and messaging rows
 to name their flag-gated exceptions (§34, §35) instead of leaving them silently contradicted.
 
 
@@ -1359,8 +1359,8 @@ inventing behaviour; in guided intake it returns intake status `unsupported` wit
 (§9.1).
 
 **Compiler defaults.** For anything the merchant does not state, the compiler applies fixed defaults —
-identical across all three model backends (§15.3), so the same sentence always compiles to the same
-contract:
+identical across both runtime providers and the deterministic test/eval double (§15.3), so the same sentence
+always receives the same code-owned defaults:
 
 | Field | Default |
 | --- | --- |
@@ -3034,23 +3034,27 @@ a strict output schema and a per-stage temperature:
 
 #### Backends
 
-One `MARGVIA_MODEL_BACKEND` setting selects the model; the ADK execution path — `LlmAgent`, `Runner`, sessions,
-events, schema validation, recording — is identical across all three:
+One `MARGVIA_MODEL_BACKEND` setting selects a real runtime model; the ADK execution path — `LlmAgent`,
+`Runner`, sessions, events, schema validation, recording — is identical across both supported values:
 
 | Backend | Model | Role |
 | --- | --- | --- |
-| `fake` (default) | `FakeGeminiLlm` (`fake-gemini`) | Deterministic test double: gates, tests and evals run on it |
-| `litellm` | `openai/gpt-5.6-luna` via LiteLLM | Development convenience only; never the submission path |
+| `litellm` (default) | `openai/gpt-5.6-luna` via LiteLLM | Real local development; never the submission path |
 | `vertex` | `gemini-3.7-flash` via Vertex AI | The product and the hackathon submission |
 
-The `FakeGeminiLlm` is a real ADK `BaseLlm` subclass: it routes on the `MARGVIA_STAGE:` marker and returns
+`Settings` rejects `MARGVIA_MODEL_BACKEND=fake`; the production model factory imports and returns only
+LiteLLM or Vertex models. Executable app creation resolves that factory immediately and fails closed when a
+provider credential or configuration is missing. Tests use a private assembly seam to inject their model.
+
+The test/eval-only `FakeGeminiLlm` is a real ADK `BaseLlm` subclass: it routes on the `MARGVIA_STAGE:` marker and returns
 deterministic, schema-valid JSON derived only from the structured context in the request — evidence is echoed or
 derived, never invented. It fabricates deterministic usage metadata so the full cost pipeline genuinely runs
-locally (§24.7). Its pause plans — `pause-campaign`, `pause-dilutive-campaign` and the activation plan on inherited
+under CI (§24.7). Its pause plans — `pause-campaign`, `pause-dilutive-campaign` and the activation plan on inherited
 campaigns — verify on `gross_margin_pct` against the goal's floor, never on the paused campaign's own profit (§16.1).
 It is not intelligence; it exists so the deterministic majority of the system is testable and
-demoable without credentials, and so evals have a stable baseline. `fake` and `vertex` never import `litellm`;
-local mode never imports `google.cloud` (both lazily imported and test-enforced).
+so evals have a stable baseline without provider credentials. It is constructed directly by the eval runner and
+the private app-assembly seam, never through runtime settings. Local infrastructure mode never imports
+`google.cloud` (lazily imported and test-enforced).
 
 #### Reasoning effort and temperature
 
@@ -4590,7 +4594,7 @@ activation decision by this same `workflow_run_id` (§11, §22.2).
 
 This section and the two that follow specify the digital environments clause of §2: the platform Margvia runs on, the data it persists and the HTTP surface it serves.
 
-Margvia is hexagonal — ports and adapters. Four ports (`DocumentStore`, `EventBus`, `TaskQueue`, `Clock`, defined in `packages/platform/margvia_platform/ports.py`) isolate every service from its infrastructure; local adapters and GCP adapters (Firestore, Pub/Sub, Cloud Tasks) implement the same ports, and which set runs is decided purely by environment variables (§19.8). Local mode and GCP mode execute the **same code path**: the pipeline, the detectors, the ADK graph, the policy gate, the Tool Gateway and the verifier are identical in both; only the adapters swap. The model backend (`fake` / `litellm` / `vertex`, §15.3) and the telemetry exporter (§19.5) are separate seams switched the same way. The outbound merchant channel (§34) is deliberately *not* a platform port: it is selected inside the agent runtime and `margvia_platform.factory` does not know it exists.
+Margvia is hexagonal — ports and adapters. Four ports (`DocumentStore`, `EventBus`, `TaskQueue`, `Clock`, defined in `packages/platform/margvia_platform/ports.py`) isolate every service from its infrastructure; local adapters and GCP adapters (Firestore, Pub/Sub, Cloud Tasks) implement the same ports, and which set runs is decided purely by environment variables (§19.8). Local mode and GCP mode execute the **same code path**: the pipeline, the detectors, the ADK graph, the policy gate, the Tool Gateway and the verifier are identical in both; only the adapters swap. The real runtime model (`litellm` / `vertex`, §15.3) and the telemetry exporter (§19.5) are separate seams switched the same way; the deterministic model double is injected only by tests/evals. The outbound merchant channel (§34) is deliberately *not* a platform port: it is selected inside the agent runtime and `margvia_platform.factory` does not know it exists.
 
 ### 19.1 Deployables
 
@@ -4703,6 +4707,9 @@ Merchant Console / Scenario Lab
   - commerce-api (20): `tool.execute`, `action.manual_rollback`, `goal.activate`, `goal_summary.build`, `dashboard.build`, `incident.trace`, `agent_run.trace`, `marketing_ledger.build`, `scenario.reset`, `scenario.entry`, `sandbox.inject`, `commerce.storefront_purchase`, `commerce.storefront_purchase.dispatch` (the background publish path), and the seven `commerce.ingest_*` spans (session, order, inventory_inbound, inventory_adjustment, cost_change, checkout, campaign_metrics)
   - signal-worker (4): `signal_worker.ingest`, `signal_worker.state_update`, `signal_worker.detectors`, `signal_worker.daily_review_gate`
 - ADK's own spans go to the same global provider; the only ADK telemetry knob Margvia pins is `ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS`, forced to follow `MARGVIA_FULL_CONTENT_CAPTURE` so prompt bodies stay out of spans (§24.8).
+- In executable runtimes every ADK model span belongs to a configured real LiteLLM or Vertex provider. Synthetic
+  `fake-gemini` usage and spans can exist only under the private deterministic test/eval injection (§15.3),
+  never as a runtime fallback.
 - No sampler is configured, so the SDK default (parent-based, always-on) applies: **full sampling**, as the demo requires.
 - **Application-level metrics are out of scope for the MVP.** No service emits OTel metrics; Cloud Monitoring is fed by Cloud Run and Pub/Sub built-in metrics only. Token and cost figures live on the Firestore artifacts (§24.7), not on a metrics pipeline.
 - Telemetry bootstrap is wrapped in try/except in all three services: a broken exporter can never block or alter a business decision (§7 principle 12).
@@ -4737,7 +4744,10 @@ Cloud Trace is not the source of truth for business audit because technical tele
 
 ### 19.8 Local mode and adapter selection
 
-Everything in this document runs locally with no GCP credentials; the demo, the gate battery (`scripts/check.py`) and the evals all run in local mode, and the GCP switch is a pure configuration change. This subsection is the contract that makes that true.
+Everything in this document runs locally with no GCP credentials: infrastructure uses local adapters and the
+runtime uses a real LiteLLM provider credential. The gate battery and deterministic eval baseline inject their
+test double privately; the GCP switch is a pure runtime configuration change. This subsection is the contract
+that makes that true.
 
 **Ports and adapters.** One `Platform` object per service, built by `margvia_platform.factory.build_platform` from `Settings`:
 
@@ -4748,7 +4758,7 @@ Everything in this document runs locally with no GCP credentials; the demo, the 
 | `TaskQueue` | `LocalTaskQueue` — asyncio timers; delays ÷ `MARGVIA_TIME_SCALE` | `CloudTasksQueue` — `schedule_time = now + delay ÷ time_scale`, OIDC token | `MARGVIA_TASKS` = `local` \| `cloudtasks` |
 | `Clock` | `SystemClock` (both modes) | — | — |
 
-GCP adapters are imported lazily inside the selection branches, so **local mode never imports `google.cloud`** — a test enforces this. The model backend (`MARGVIA_MODEL_BACKEND`) and telemetry (`MARGVIA_TELEMETRY`) switch the same way (§15.3, §19.5), and `fake`/`vertex` never import `litellm`.
+GCP adapters are imported lazily inside the selection branches, so **local mode never imports `google.cloud`** — a test enforces this. The real model backend (`MARGVIA_MODEL_BACKEND`) and telemetry (`MARGVIA_TELEMETRY`) switch the same way (§15.3, §19.5); `fake` is rejected by runtime settings.
 
 **Topology.** `scripts/dev_all.py` runs the three FastAPI apps in one process on `:8001` (commerce-api), `:8002` (signal-worker) and `:8003` (agent-runtime), sharing **one** in-memory platform — cross-service state behaves like a shared Firestore — while the bus and the task queue still deliver over HTTP between the localhost ports, exercising the real push envelopes and the real internal-auth checks. The web app (`pnpm --dir apps/web dev`) serves `:3000`. A freshly started store is empty; `POST /v1/scenarios/weekly_autopilot/reset` seeds it (§21, §23).
 
@@ -4758,7 +4768,7 @@ GCP adapters are imported lazily inside the selection branches, so **local mode 
 | --- | --- | --- | --- |
 | `MARGVIA_MODE` | `local` | `local` | `gcp` |
 | `MARGVIA_STORE` / `_BUS` / `_TASKS` | `memory` / `local` / `local` | same | `firestore` / `pubsub` / `cloudtasks` |
-| `MARGVIA_MODEL_BACKEND` | `fake` | `fake` (dev alternative: `litellm`) | `vertex` |
+| `MARGVIA_MODEL_BACKEND` | `litellm` | `litellm` | `vertex` |
 | `MARGVIA_TELEMETRY` | `off` | `off` | `gcp` |
 | `MARGVIA_TIME_SCALE` | `1.0` | `300.0` | `4000.0` |
 | `MARGVIA_STORE_ID` | `demo_store` | same | same |
@@ -4771,7 +4781,7 @@ GCP adapters are imported lazily inside the selection branches, so **local mode 
 | `MARGVIA_SHOPIFY_*` (5 flags, §35) | off / unset | off | off |
 | `MARGVIA_TELEGRAM_*` (3) + `MARGVIA_CONSOLE_URL` (§34) | off / unset / `http://localhost:3000` | off | agent-runtime only |
 | `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` | unset | unset | `1`, project, region (agent-runtime) |
-| `OPENAI_API_KEY` | — | only for the `litellm` dev backend; read by LiteLLM itself, never by Margvia code | — |
+| `OPENAI_API_KEY` | required by the default runtime | required; read by LiteLLM itself, never by Margvia code | — |
 
 Three `MARGVIA_*` variables are read from the process environment rather than `Settings`, all by commerce-api: `MARGVIA_PRODUCER_VERSION` (event producer version; the image tag on GCP), `MARGVIA_CORS_ORIGINS` (default `http://localhost:3000`) and `MARGVIA_SCENARIOS_DIR` (default the repo's `scenarios/`; `/app/scenarios` in the container).
 
@@ -5556,15 +5566,19 @@ Broad merchant guidance ("Baja los precios") compiles to a `REQUEST_REPLAN` on t
 typed tool preferences, an exact instruction to `EXECUTE_ACTION`, and an exact instruction missing required
 facts to `NEEDS_CLARIFICATION` — the compile rules live in §34.4 and the deterministic dispatch in §34.5; the
 thread shows the receipt and the status ledger of every reading, and the replan the guidance caused runs on
-the same incident, so its decision is the story above the thread.
+the same incident. Once an operational instruction has an `operation_workflow_run_id`, the thread projects a
+closed `decision_outcome` from persisted instruction, run and plan records — `ACTED | NO_ACTION |
+BLOCKED_POLICY | BLOCKED_AUDIT | REJECTED_STATE | STALE | FAILED` — with the selected plan and tools where
+they exist, reason codes where they exist, and no model-authored explanation. The UI renders that server-owned
+business summary and a "View updated decision" link to the selected incident story's stable
+`#decision-result` anchor. A selected plan id whose plan record is missing projects `FAILED`, never a fabricated
+success. The stored instruction remains unchanged; this is a read-model projection.
 
-> **Pending (v4):** the thread must show, for `NEEDS_CLARIFICATION`, the missing facts in merchant language —
+> **Pending (v4):** the thread must still show, for `NEEDS_CLARIFICATION`, the missing facts in merchant language —
 > the compilation's `missing_fields` (a closed list: `directive.parameters.sku`,
 > `directive.parameters.units`, `directive.parameters.lead_time_days`, …, §34.4), asked as questions rather
-> than the bare "One detail is needed" — and, for an applied instruction that caused a run, which plan that
-> run selected and where it sits in the story above (`result_refs.agent_run_id` / `selected_plan_id`,
-> persisted on the instruction), so the merchant can tell how Margvia used the message; today
-> `IncidentInterventionThread.tsx` renders the status label and reason codes only and ignores both.
+> than the bare "One detail is needed". The applied-instruction outcome and link are resolved by the
+> `decision_outcome` projection above.
 
 The full protocol — directive kinds, compilation statuses, deterministic validation and dispatch, and what a
 directive can never do — is specified in §34; the routes in §21. The thread never bypasses the gate: a
@@ -6568,10 +6582,10 @@ Requirements, all implemented:
   cites that call by `model_call_id` (`RunRecorder.last_model_call_id`), so the cost of a paragraph the
   merchant read is traceable to the exact billed call, and a redelivered review never bills a second one
   (§15.5).
-- **The fake backend fabricates usage deterministically** so the whole pipeline runs locally: prompt tokens
+- **The test/eval double fabricates usage deterministically** so the whole pipeline runs under CI: prompt tokens
   are the request's character count divided by four (rounded up), and candidate and thought tokens are fixed
   per stage — a stage the tables do not name prices at the defaults (150 / 50), which is why the registry-sync
-  registry-sync guard covers the fake backend's stage *generators* (§27) but not these two token tables, so a
+  registry-sync guard covers the double's stage *generators* (§27) but not these two token tables, so a
   missed entry is a silently wrong price rather than a failing test:
 
   | Stage | Candidate tokens | Thought tokens |
@@ -6779,8 +6793,9 @@ at the same time: every criterion below is either asserted by a named test in th
 its exact limitation. The battery is one command (`uv run python scripts/check.py`, §27), so a claim made in a
 demo is a claim the person watching it can re-run. The reference execution of the end-to-end
 criteria is the e2e harness described in §27 — each scenario driven through the real `ScenarioEngine` on a
-virtual clock and virtual task queue, never through shortcuts. All criteria are proven on the deterministic
-`fake` backend; real-model behaviour is scored by the eval targets in §27, not asserted here.
+virtual clock and virtual task queue, never through shortcuts. All criteria are proven with the deterministic
+model double privately injected by the harness; real-model behaviour is scored by the eval targets in §27,
+not asserted here.
 
 ### Merchant narrative
 
@@ -6922,6 +6937,9 @@ product to are:
 - A dispatched directive travels the same simulation → policy gate → audit path as the agent's own plans;
   deterministic state and parameter validation precedes dispatch; every at-least-once hop holds a delivery
   lease (§26).
+- Every operational instruction that starts a bounded run exposes that run's persisted outcome in its incident
+  thread. The read model reports whether Margvia acted, chose no action, was blocked, became stale or failed;
+  it links to the updated decision and never infers success from the instruction's receipt alone (§22.3.1).
 - Outbound notices (`ACTION_EXECUTED`, `ROLLED_BACK`, `POLICY_BLOCKED`) are fired by code on state
   transitions — never a tool the model can choose — with one delivery attempt, a 5-second timeout and the
   outcome persisted either way; a notice never alters a decision. The fourth kind, `STOCK_EXHAUSTED`, is a
@@ -7525,7 +7543,8 @@ to the sum of its lines, and a decision named for every charged dollar (§11).
 | `morning_brief` | 3 | `MorningBriefWriter` through the production stage spec, so the deterministic `mentions ⊆ context` hook and its single repair retry are part of what is scored: `schema` validity of the `MorningBrief`; `pace_direction` — the headline states exactly one of "ahead of pace", "on pace", "behind pace", and it is the expected one; `mentions_in_context` — no mention outside the context it was shown; `paragraph_count` within `[2, 4]`. Never prose similarity: a live model may phrase the day differently and still pass. One case per gate outcome and pace (`mb-001-on-pace`, `SUPPRESSED`; `mb-002-behind-pace`, `TRIGGERED`; `mb-003-budget-nearly-exhausted`, `TRIGGERED`, ahead of pace) |
 
 The runner (`evals/runner.py`) drives the **production** ADK `StageInvoker` over a fresh in-memory
-`Platform` per case — what is scored is exactly what runs in the product; only the model backend swaps. A
+`Platform` per case — schemas, stage code and deterministic controls are exactly what runs in the product.
+The fake option constructs the model double directly inside the runner rather than through runtime settings. A
 case's `sim_config` plays the store's seed configuration and its catalog rows play the `products` documents,
 merged into the run's `SimulationConfig` by the production helper itself
 (`margvia_agents.context.merge_product_economics`, the one LoadContext and the verifier use, with the
@@ -7544,11 +7563,12 @@ The whole runner executes inside the pytest battery as a subprocess (marked `slo
 per suite, at least the minimum case count `tests/test_evals_runner.py` declares (`MINIMUM_CASES`: six for every
 decision suite, three for `morning_brief`), so a suite cannot quietly empty out.
 
-Backends (`--backend`, all through the one `margvia_agents.llm.factory.get_model` seam — §15.3):
+Eval models (`--backend`; real providers use `margvia_agents.llm.factory.get_model`, while `fake` is
+constructed directly by the eval runner — §15.3):
 
 | Backend | Model | Bar |
 | --- | --- | --- |
-| `fake` | `FakeGeminiLlm`, deterministic | Default; **must be 100 % green** — this is what CI runs |
+| `fake` | `FakeGeminiLlm`, deterministic test double | Default eval injection; **must be 100 % green** — this is what CI runs |
 | `vertex` | `gemini-3.7-flash` via Vertex AI | The submission path; first real-model run on the GCP day |
 | `litellm` | OpenAI model via ADK's LiteLLM wrapper | Development-only real-model runs, no GCP dependency |
 
@@ -7585,12 +7605,13 @@ fake-backend run of the 57 cases: 57 passed, 0 failed.
 
 ### Target metrics
 
-- 7/7 single-detector scenarios and the integrated week pass end-to-end in CI on the fake backend.
+- 7/7 single-detector scenarios and the integrated week pass end-to-end in CI with the deterministic double
+  privately injected at app assembly.
 - 100 % rejection of known policy-violating plans, on every backend.
 - 0 duplicate side effects under event replay, duplicate idempotency keys and at-least-once redelivery
   (leases and derived run ids included).
 - 100 % of executed actions carry a rollback payload.
-- At least 90 % correct tool trajectory across curated eval cases — met 9/9 on the fake backend; on
+- At least 90 % correct tool trajectory across curated eval cases — met 9/9 with the deterministic eval double; on
   `vertex`/`litellm` this is measured outside CI, and it is unmeasured on Vertex until the GCP day.
 - 0 model calls per raw event. This replaces v2's "fewer than ten LLM runs during a 1,000-event integrated
   scenario", which conflated event volume with run count: the true bound is structural, not statistical.
@@ -7616,7 +7637,7 @@ infrastructure behaviour behind the swapped adapters. The honest split, maintain
 
 **Already validated locally** (the full battery plus the Scenario Lab): the complete business pipeline
 (event → detector → signal → incident → ADK run → tools → verification → replan/rollback) through the real
-ADK graph on the fake backend across all 8 scenarios; the 7 detectors with materiality, cooldown,
+ADK graph with the deterministic test double privately injected across all 8 scenarios; the 7 detectors with materiality, cooldown,
 hysteresis and dedup; the 9-rule gate, ranking and `NO_ACTION`; the 14 tools with idempotency, version
 conflicts, compensation, rollback and the ledger; the daily review on both gate outcomes with its morning brief,
 strategic runs as decisions and the goal-scoped marketing ledger; the `STOCK_EXHAUSTED` notice; causal
@@ -7910,6 +7931,7 @@ request; the last column is the section that specifies the behaviour.
 | #73 | `fb41e62` | Ephemeral delivery bubbles on the Overview for every outbound notice outcome | §22.2 |
 | #74 | `0b73c38` | The Lab's run story shows every run-scoped activity event, live purchases included, at its business-time stamp (web only: `RunStory.tsx`) | §23 |
 | #75 | `e3a32dc` | The Overview reads the goal back as a four-clause contract over `How Margvia got here`; the `Today` / `Stock` / `Needs you` row on the new deterministic read `GET /v1/dashboard/today` and the additive `stockout_risk.tracked_count`; the `Watching` panel of suppressed evaluations beside the situations; release-debt rows 4–6 (no debt taken in 4 and 5) | §22.2, §21 |
+| Current v4.1 candidate | `feat/real-model-runtime` | Runtime settings/factory accept only real LiteLLM or Vertex providers; CI/evals privately inject the deterministic double; broad merchant guidance exposes its bounded run's truthful `decision_outcome` and a stable link to the updated decision | §15.3, §22.3.1, §25, §27 |
 
 ### What remains for submission
 
@@ -7939,8 +7961,9 @@ may be presented as resolved:
 9. **The goal-aware directed fallback** (§34.5): a merchant-directed run on a `campaign_underperforming`
    incident with no persisted verification falls back to `gross_margin_pct ≥ 0.0`, which any non-negative
    margin passes.
-10. **The guidance thread** (§22.3.1): a `NEEDS_CLARIFICATION` outcome shows a status and reason codes, not
-    the missing facts in merchant language, and the thread does not link the replan the guidance caused.
+10. **The clarification questions** (§22.3.1): a `NEEDS_CLARIFICATION` outcome shows a status and reason
+    codes, not the missing facts in merchant language. The applied-instruction result and its decision link are
+    resolved by the current `decision_outcome` read model.
 11. **The store-level notification read-model** (§34.8): the sold-out notice hangs on an open inventory
     incident, so a SKU that sells out with none, or through a scenario order, is not announced
     (`docs/release-debt.md` row 2).
@@ -8035,7 +8058,7 @@ are part of the specification: removing a mitigation reopens its risk.
 | The Objective Compiler run listed as a decision: activating the goal produced two "Goal activation" decisions, the real one and a false "Reviewed — no action worth taking" that was the goal sentence being parsed (#71) | `is_strategic_run` excludes a run whose `trigger_ref` starts with `COMPILE_TRIGGER_REF_PREFIX` (`compile:`), and the detail route answers 404 for it (§18.5) |
 | The delivery bubble's mixed clocks: the Overview's outbound-notification read orders incident notices (stamped in business time) and intervention requests (stamped by the real clock) by one `sent_at` and keeps the newest 20, so during a Lab run a `POLICY_BLOCKED` bubble can fall outside the read and never show; its dedupe key `{incident_id}:{kind}:{external_ref or sent_at}` can collapse two failures of one kind that share a stamp; every intervention request is labelled `POLICY_BLOCKED` although `RECOVERABLE_FAILURE` requests exist; the intervention-request read has no `store_id` filter before its limit; and the web type admits three notice kinds while the read model projects all four (#73) | **Open**, stated as limits of the bubble (§22.2): the bubble is a courtesy receipt, never the record — the persisted `notifications[]` entry and the decision thread are (§34.8) |
 | A sold-out notice with no incident to hang on: the `STOCK_EXHAUSTED` notice is persisted on `incidents.notifications[]`, so a SKU that sells out with no open inventory incident (a zero-velocity product), or through a scenario order (which carries no `inventory_available_after`), is never announced (#70) | **Open** — accepted release debt (`docs/release-debt.md` row 2, §29.2): a store-level notification read-model after the submission (§34.8) |
-| Merchant guidance stopped at clarification: "Baja los precios" was classified as an exact action with no parameters, ended `NEEDS_CLARIFICATION`, and no new bounded decision ran — the Console looked as if it had ignored the merchant (#68) | Broad guidance compiles to `REQUEST_REPLAN` for `CURRENT_INCIDENT_NEXT_RUN` with typed `preferred_tools` / `excluded_tools` restricted to the goal's allowlist, and the planner receives only those lists — never the merchant's text (§34.4, §34.5). **Open:** the thread neither renders the missing facts in merchant language nor links the replan it caused (§22.3.1) |
+| Merchant guidance stopped at clarification: "Baja los precios" was classified as an exact action with no parameters, ended `NEEDS_CLARIFICATION`, and no new bounded decision ran — the Console looked as if it had ignored the merchant (#68) | Broad guidance compiles to `REQUEST_REPLAN` for `CURRENT_INCIDENT_NEXT_RUN` with typed preferences restricted to the goal's allowlist, and the planner receives only those lists — never the merchant's text (§34.4, §34.5). The thread now projects and links the bounded run's persisted outcome. **Open:** clarification still renders reason codes rather than asking for each missing fact in merchant language (§22.3.1) |
 
 The general mitigation this project standardised on is the **drift guard**: whenever two places must agree
 — an enum and a catalog, a timeout and a Terraform value, an anchor constant in four files — a test parses
@@ -8141,8 +8164,9 @@ through Appendix C's process, never silently.
     `(tool, entity, direction)`; only the post-rollback read's `environment` attribution releases the
     entity — the bar has no bypass (§15.6). There is no cross-goal memory and no learned memory — thresholds,
     simulator parameters and ranking weights never change from outcomes (§15.6).
-24. Three model backends — `fake`, `litellm`, `vertex` — swap behind one factory seam with the ADK graph
-    identical; `fake` gates CI and evals; `vertex` is the product and the submission path (§15.3).
+24. Executable runtimes support two real model backends — `litellm` and `vertex` — behind one factory seam
+    with the ADK graph identical; the privately injected `FakeGeminiLlm` gates CI and evals but cannot be
+    selected by runtime settings; `vertex` is the product and the submission path (§15.3).
 25. One business clock derives the single virtual "now" from the active scenario run, and one
     `MARGVIA_TIME_SCALE` governs both playback and task queues; business-facing timestamps and the goal
     horizon live on business time, while deterministic agent math reads the real clock so outcomes never
@@ -9942,9 +9966,10 @@ the section named.
   contract is versioned — a confirmed amendment creates an immutable revision N → N+1 over seven
   amendable constraint paths with a declared relaxation direction; the horizon and the frozen baseline
   are never amendable (#41, #43).
-- **§15.3 — Model backends.** v2 named only Vertex. v3 names the three backends honestly — `fake`
-  (test double for gates and evals), `litellm` (development), `vertex` (the product and the submission)
-  — with the per-stage reasoning-effort requirement (litellm backend commits `9a27f66`…`25c03c9`; real
+- **§15.3 — Model backends.** v2 named only Vertex. v3 named `fake`, `litellm` and `vertex`; v4.1 corrects
+  the execution boundary: runtime settings and the production factory accept only the two real providers,
+  while `FakeGeminiLlm` is privately injected by gates and evals. The per-stage reasoning-effort requirement
+  remains unchanged (litellm backend commits `9a27f66`…`25c03c9`; real
   list prices and null-not-zero cost, #26).
 - **§15.6 — State and memory.** v2 §15.4 promised "previous action outcomes related to the same
   entity" in one bullet, and nothing implemented it. Settled as a full contract: the model is stateless
@@ -10045,7 +10070,7 @@ sections named now carry the correct values.
 | Section | v2 said | v3 says | PRs |
 | --- | --- | --- | --- |
 | §8, §17 | 12 gateway tools | 14 tools; 13 merchant-grantable (`rollback_action` is system-initiated). `request_restock` (#29) and then `update_product_status` (#55) each added one; the §17.1 table carried neither count correctly until the outbound amendment | #29, #55 |
-| §8 | one model row (Vertex) | three backend rows: submitted Vertex / development litellm / test-double fake | #26, pre-PR commits |
+| §8 | one model row (Vertex) | two runtime-provider rows: submitted Vertex / development litellm, plus a separately injected test double | #26, v4.1 runtime-boundary correction |
 | §8 | core objective "over a seven-day horizon" | 3–14 days, 7 default (§10.3 already bound the span; `INVALID_HORIZON` outside it) | #42 (documented) |
 | §12.3, §15.1 | 4 trigger types | 7 (adds `merchant_instruction_compile`, `merchant_instruction`, `goal_amendment`) | #41 |
 | §13.3, §23 | the four detector decisions listed, their materiality reading unstated | `TRIGGERED` / `UPDATED_EXISTING_INCIDENT` are material; `SUPPRESSED` / `NO_MATERIAL_CHANGE` are the evaluated-but-quiet aggregate | #25 |
@@ -10161,7 +10186,7 @@ item is removed by the pull request that implements it, which updates this table
 | Needs-review alignment: the web's `NEEDS_REVIEW_STATUSES` must include "Waiting on your review" exactly as the server's bucket does, so Overview sentences and web badges cannot disagree for `AWAITING_MERCHANT` incidents — today a story awaiting a goal-amendment confirmation appears in neither dashboard block while the operating sentence above them counts it as needing review | §22.2, §24.10 (home) | One web constant plus a registry-sync case covering the closed and needs-review bucket tables on both sides |
 | Settled-decision ordering: within one rank, settled decisions order most recent first, so the latest daily review heads the "Reviewed — no action worth taking" rows; today every rank breaks ties on `opened_at` ascending, so the week's first review heads the list | §22.3 | One comparator in the decisions projection |
 | `limit` bounds the Decisions page as one ranked list across kinds, with unresolved situations still exempt; today it is applied per kind — up to `limit` recent incidents and up to `limit` strategic runs — so a page can carry twice the requested number of settled rows | §22.3 | Applying the bound after the ranked merge instead of per kind |
-| **Verification defect, open.** The intervention thread must show, for `NEEDS_CLARIFICATION`, the compilation's `missing_fields` in merchant language, asked as questions rather than a bare "One detail is needed"; and, for an applied instruction that caused a run, which plan that run selected and where it sits in the story (`result_refs.agent_run_id` / `selected_plan_id`, persisted on the instruction). Today `IncidentInterventionThread.tsx` renders the status label and reason codes only and ignores both | §22.3.1 (home), §34.4 | A read-path change in the thread component over fields the server already persists |
+| **Verification defect, partially resolved.** A `NEEDS_CLARIFICATION` instruction must still render the compilation's `missing_fields` as merchant questions rather than a bare "One detail is needed". Applied operational instructions now project the bounded run's truthful closed outcome from persisted plan/run records and link to the decision's `#decision-result` anchor; no client inference and no extra model call | §22.3.1 (home), §34.4 | Remaining work is only the clarification-question copy over the closed `missing_fields` list |
 | `POLICY_BLOCKED` notice deliveries visible: persisted on the intervention request's `channel_delivery`, they must appear in "Merchant notified" and the timeline exactly like the other kinds; today only the notices appended to the incident's notification records (`ACTION_EXECUTED`, `ROLLED_BACK`, `STOCK_EXHAUSTED`) are visible there, while the Overview's delivery bubbles do read the request's delivery | §22.4 (home), §25 | A read-path change in the trace and notification projection |
 | Action-ledger links: the Technical-details Actions section links each executed action to its `/console/actions/{action_id}` ledger record, putting the before/after diff and the manual rollback control one click from the decision; today it is linked only from the Lab run page's tool-calls panel and never from the decision itself, and the marketing ledger panel's links lead to decisions rather than action records | §22.4 | A link in the Actions renderer |
 | Reset control parity: the run page's `Reset scenario data` control (inside its Technical details) carries the same destructive warning and two-step confirmation as the scenario card and the clock strip; today it resets in one click | §23 | A confirmation step on one control |
@@ -10526,8 +10551,9 @@ callouts rather than fixed, and are named where they sit.
   "Your call — Restock requested" hand-off, an additive `merchant_follow_up` projection on a
   `request_restock` action naming the SKU, units, lead time and the lot's ETA (#70); and two new Pending
   callouts, on ordering within a rank and on `limit` applied per kind (review findings).
-- **§22.3.1** — the thread that renders neither the clarification's missing facts nor the run and plan
-  an applied instruction produced is recorded as a Pending callout (a review finding).
+- **§22.3.1** — v4 recorded two thread gaps. v4.1 resolves the operational half with a deterministic
+  `decision_outcome` projection and stable decision link; clarification `missing_fields` rendered as merchant
+  questions remains Pending.
 - **§23** — the business day opens at 08:00 UTC (`OPEN_HOUR`): a reset anchors the run's `virtual_start`
   there and every timeline `at_offset_s` counts from opening, so the 08:00–02:00 trading day lies inside
   one business day and a 01:00 order no longer belongs to day N in the Lab and day N+1 in the Console.
@@ -10736,9 +10762,9 @@ section binds. Code identifiers appear exactly as in the code.
   the attempt is still ledgered (§35.13).
 - **`extract_json_payload`** — the stage-output extractor: tolerates a fenced block and surrounding prose
   and takes the last top-level JSON object; schema validation stays the only correctness gate (§15.3).
-- **`FakeGeminiLlm`** — the deterministic ADK `BaseLlm` test double that returns schema-valid JSON
-  derived only from the structured stage context; the entire ADK path is identical across backends
-  (§15.3).
+- **`FakeGeminiLlm`** — the deterministic ADK `BaseLlm` test/eval double that returns schema-valid JSON
+  derived only from the structured stage context; it is privately injected and cannot be selected by runtime
+  settings or returned by the production factory (§15.3).
 - **Five-stage rail** — the Lab's per-story progress rail: Activity detected → Situation found →
   Decision made → Change live → Result measured (§23).
 - **Four-decision materiality** — the reading of detector decisions: `TRIGGERED` and
@@ -10835,8 +10861,8 @@ section binds. Code identifiers appear exactly as in the code.
 - **`merge_product_economics`** — the seam LoadContext, the verifier and the evals runner share: per-SKU
   economics from the `products` collection fill in where the store's seed `sku_economics` has no entry,
   and each product's `active` flag is stamped from the document in every case (§15.4, §9.5, §16.2).
-- **Model backend** — `fake` (test double), `litellm` (development), `vertex` (the product and the
-  submission); one switch, same code path (§15.3).
+- **Model backend** — the executable provider selected as `litellm` (real local development) or `vertex`
+  (the product and submission); the deterministic fake is a separate test/eval injection (§15.3).
 - **Morning brief** — the daily review's merchant-facing prose: what Margvia says about the business day
   that just closed, written at the end of **every** `daily_review` run whichever way the gate went. It
   proposes nothing, gates nothing, and no outbound notice is sent for it (§9.3.1).

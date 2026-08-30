@@ -894,12 +894,30 @@ export interface InterventionRequest extends VersionedDoc {
   created_at: string;
 }
 
+export interface DecisionOutcome {
+  status:
+    | "ACTED"
+    | "NO_ACTION"
+    | "BLOCKED_POLICY"
+    | "BLOCKED_AUDIT"
+    | "REJECTED_STATE"
+    | "STALE"
+    | "FAILED";
+  summary: string;
+  workflow_run_id: string | null;
+  selected_plan_id: string | null;
+  selected_tools: ToolName[];
+  reason_codes: string[];
+  decision_id: string;
+}
+
 export interface MerchantInstruction extends VersionedDoc {
   merchant_instruction_id: string;
   source_text: string;
   status: MerchantInstructionStatus;
   directive: Record<string, unknown> | null;
   result_refs: Record<string, unknown>;
+  decision_outcome?: DecisionOutcome;
   validation_errors: Array<{
     code: string;
     message: string;

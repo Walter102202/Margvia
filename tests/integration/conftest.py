@@ -22,7 +22,8 @@ The chain itself (session-scoped, driven once, asserted read-only):
    the scenario notes) through the normal commerce endpoints;
 4. ``await tasks.drain()`` so every deferred verification task delivers.
 
-Model backend is the default ``FakeGeminiLlm`` (``model_backend="fake"``).
+The real-valued settings contract is paired with an explicitly injected
+``FakeGeminiLlm`` at the external-model test boundary.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from margvia_agents.llm.fake import FakeGeminiLlm
 from margvia_domain.business_clock import business_day_open
 from margvia_platform.local.bus import LocalEventBus
 from margvia_platform.local.store import InMemoryDocumentStore
@@ -132,7 +134,7 @@ async def _drive_chain() -> Chain:
         store="memory",
         bus="local",
         tasks="local",
-        model_backend="fake",
+        model_backend="litellm",
         telemetry="off",
         # Deferred verification windows (hours) must deliver within the test:
         # the local queue divides delay_seconds by time_scale before sleeping.
@@ -158,7 +160,12 @@ async def _drive_chain() -> Chain:
 
     from margvia_commerce.domain.scenario_engine import SeedLoader
 
-    commerce_app, signals_app, agents_app = build_apps(platform, transport, client_factory)
+    commerce_app, signals_app, agents_app = build_apps(
+        platform,
+        transport,
+        client_factory,
+        agent_model=FakeGeminiLlm(),
+    )
 
     seed_counts = await SeedLoader(SEED_DATA_DIR).load(platform, PRODUCER_VERSION)
 

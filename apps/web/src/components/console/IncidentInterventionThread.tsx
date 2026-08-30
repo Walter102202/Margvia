@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useRef, useState } from "react";
 
 import { api, useIncident, useIncidentThread } from "@/lib/api";
@@ -78,6 +79,20 @@ function InstructionResult({ instruction }: { instruction: MerchantInstruction }
       <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-moss">
         {STATUS_COPY[instruction.status] ?? readable(instruction.status)}
       </p>
+      {instruction.decision_outcome ? (
+        <div className="mt-3 border-l-2 border-brass pl-3">
+          <p className="text-sm leading-relaxed text-ink">
+            {instruction.decision_outcome.summary}
+          </p>
+          <Link
+            href={`/console/decisions/${encodeURIComponent(instruction.decision_outcome.decision_id)}#decision-result`}
+            aria-label="View updated decision"
+            className="mt-2 inline-block font-mono text-[10px] uppercase tracking-[0.12em] text-brass underline underline-offset-4 hover:text-ink"
+          >
+            View updated decision →
+          </Link>
+        </div>
+      ) : null}
       {[...codes].map((code) => (
         <p key={code} className="mt-2 border-l-2 border-[#8a3b2e] pl-3 text-sm text-moss">
           {REASON_COPY[code] ?? readable(code)}

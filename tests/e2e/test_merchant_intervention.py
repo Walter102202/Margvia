@@ -39,7 +39,7 @@ NO_ACTION_PLANNER_OUTPUT = {
 }
 
 
-async def test_hair_oil_no_action_can_be_resumed_by_merchant() -> None:
+async def test_broad_merchant_guidance_reopens_the_decision_and_reports_its_outcome() -> None:
     outcome = await drive_scenario(
         "inventory_risk",
         queued_stage_outputs={"ActionPlanner": [NO_ACTION_PLANNER_OUTPUT]},
@@ -59,10 +59,10 @@ async def test_hair_oil_no_action_can_be_resumed_by_merchant() -> None:
         submitted = await client.post(
             f"/v1/incidents/{incident_id}/messages",
             json={
-                "source_text": "Request 20 Hair Oil units with a two-day lead time.",
+                "source_text": "Baja los precios.",
                 "expected_incident_version": current_incident["_version"],
                 "expected_goal_version": current_goal["version"],
-                "idempotency_key": "e2e-hair-oil-restock",
+                "idempotency_key": "e2e-broad-price-guidance",
                 "channel": "console",
             },
         )
@@ -82,23 +82,41 @@ async def test_hair_oil_no_action_can_be_resumed_by_merchant() -> None:
         if row["merchant_instruction_id"] == instruction_id
     )
     assert applied["status"] == "APPLIED"
+    assert applied["directive"]["kind"] == "REQUEST_REPLAN"
+    assert applied["directive"]["preferred_tools"] == ["update_product_price"]
+    assert applied["operation_workflow_run_id"]
+
+    decision_outcome = applied["decision_outcome"]
+    assert decision_outcome["workflow_run_id"] == applied["operation_workflow_run_id"]
+    assert decision_outcome["decision_id"] == incident_id
+    assert decision_outcome["status"] in {"ACTED", "NO_ACTION"}
+    assert "your instruction" in decision_outcome["summary"]
 
     actions = await outcome.store.query(
-        "actions", [("incident_id", "==", incident_id), ("tool", "==", "request_restock")]
+        "actions", [("incident_id", "==", incident_id)]
     )
-    assert len(actions) == 1
-    action = actions[0]
-    assert action["parameters"] == {
-        "sku": "HAIR-OIL-100",
-        "units": 20,
-        "lead_time_days": 2.0,
-    }
-    assert action["causation_ref"]["artifact_type"] == "plan"
+    replan_actions = [
+        action
+        for action in actions
+        if action.get("workflow_run_id") == applied["operation_workflow_run_id"]
+    ]
+    if decision_outcome["status"] == "ACTED":
+        assert replan_actions
+        assert decision_outcome["selected_tools"] == list(
+            dict.fromkeys(action["tool"] for action in replan_actions)
+        )
+        assert all(
+            action["causation_ref"]["artifact_type"] == "plan" for action in replan_actions
+        )
+    else:
+        assert not replan_actions
 
     verifications = await outcome.store.query(
         "verifications", [("incident_id", "==", incident_id)]
     )
     assert any(row.get("outcome") for row in verifications)
     stages = [entry["stage"] for entry in trace_response.json()["timeline"]]
-    assert stages.index("merchant_instruction") < stages.index("tool_executed")
-    assert stages.index("tool_executed") < stages.index("verification_result")
+    assert "merchant_instruction" in stages
+    if decision_outcome["status"] == "ACTED":
+        assert stages.index("merchant_instruction") < stages.index("tool_executed")
+        assert stages.index("tool_executed") < stages.index("verification_result")

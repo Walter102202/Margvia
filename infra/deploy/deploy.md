@@ -1,6 +1,8 @@
 # Margvia — GCP deployment runbook
 
-Everything in this repo runs end-to-end locally with zero GCP credentials.
+Everything in this repo runs end-to-end locally without GCP credentials, using
+local infrastructure adapters and a real model through LiteLLM. A provider API
+key is still required for executable agent runs.
 This runbook is the "just connect GCP" path: create a project, apply the
 Terraform in `infra/terraform`, build and push four images, and the same code
 runs on Cloud Run with Firestore, Pub/Sub, Cloud Tasks, Cloud Scheduler and
@@ -105,7 +107,8 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 | `MARGVIA_STORE` | `memory` | `firestore` | all — DocumentStore adapter selection |
 | `MARGVIA_BUS` | `local` | `pubsub` | commerce_api, signal_worker — EventBus adapter |
 | `MARGVIA_TASKS` | `local` | `cloudtasks` | agent_runtime — TaskQueue adapter |
-| `MARGVIA_MODEL_BACKEND` | `fake` | `vertex` | agent_runtime — FakeGeminiLlm vs `gemini-3.7-flash` |
+| `MARGVIA_MODEL_BACKEND` | `litellm` | `vertex` | agent_runtime — real local provider vs `gemini-3.7-flash` |
+| `MARGVIA_LITELLM_MODEL` / `OPENAI_API_KEY` | `openai/gpt-5.6-luna` / required | unset | agent_runtime — local real-model transport |
 | `MARGVIA_TELEMETRY` | `off` | `gcp` | all — OTLP/Cloud Trace export |
 | `MARGVIA_TIME_SCALE` | `4000.0` | `4000.0` | both task queues divide delays by it; keeps verification callbacks inside the demo. Set `1.0` for real-time delays |
 | `MARGVIA_STORE_ID` | `demo_store` | `demo_store` | all |

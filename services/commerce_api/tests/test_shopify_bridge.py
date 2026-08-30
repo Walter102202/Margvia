@@ -31,7 +31,7 @@ def settings() -> Settings:
         store="memory",
         bus="local",
         tasks="local",
-        model_backend="fake",
+        model_backend="litellm",
         telemetry="off",
         store_id=STORE_ID,
         internal_token=INTERNAL_TOKEN,

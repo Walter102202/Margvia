@@ -101,7 +101,7 @@ from .graph import SchemaViolationError, StageError, StageInvoker
 from .intervention_verification import resolve_directed_verification
 from .memory import merge_memory_flags, repeated_harmful_flags
 from .notices import announce_decision, build_action_notice, business_occurred_at
-from .recorder import AGENT_RUNS, RunRecorder
+from .recorder import AGENT_RUNS, DETERMINISTIC_MODEL_NAME, RunRecorder
 from .verifier import horizon_bounded_window, read_metric, window_seconds
 
 logger = logging.getLogger(__name__)
@@ -362,6 +362,13 @@ class BoundedRunEngine:
         )
         self.pricing_catalog = pricing_catalog or PricingCatalog.load_default()
         self.model_name = model if isinstance(model, str) else model.model
+        #: True when a real provider drives the stages. Stage contracts that only
+        #: a real model can satisfy (context-bound post-validators) are bound only
+        #: then. This keys on the INJECTED model, never on settings.model_backend:
+        #: Settings no longer accepts "fake" at all, so a settings-based check is
+        #: always true and would silently bind the contract to the deterministic
+        #: double, which does not propose the alternatives the contract demands.
+        self.real_model = self.model_name != DETERMINISTIC_MODEL_NAME
 
     # ------------------------------------------------------------------ utils
 
@@ -966,11 +973,7 @@ class BoundedRunEngine:
             excluded_tools=trigger.excluded_tools,
         )
         plan_set = await self.stage_invoker.invoke(
-            action_planner.spec(
-                planner_stage_context
-                if self._settings.model_backend != "fake"
-                else None
-            ),
+            action_planner.spec(planner_stage_context if self.real_model else None),
             session_id,
             planner_stage_context,
             recorder,

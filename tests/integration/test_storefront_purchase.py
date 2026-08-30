@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import httpx
+from margvia_agents.llm.fake import FakeGeminiLlm
 from margvia_commerce.domain.scenario_engine import SeedLoader
 from margvia_platform.local.bus import LocalEventBus
 from margvia_platform.local.store import InMemoryDocumentStore
@@ -60,7 +61,7 @@ async def test_storefront_purchases_recover_then_cross_the_existing_agent_gate()
         store="memory",
         bus="local",
         tasks="local",
-        model_backend="fake",
+        model_backend="litellm",
         telemetry="off",
         time_scale=1_000_000.0,
         store_id=STORE_ID,
@@ -85,6 +86,7 @@ async def test_storefront_purchases_recover_then_cross_the_existing_agent_gate()
         platform,
         transport,
         client_factory,
+        agent_model=FakeGeminiLlm(),
     )
     counts = await SeedLoader(SEED_DATA_DIR).load(platform, "integration-tests")
     assert counts["products"] == 12

@@ -1,8 +1,8 @@
-"""FakeGeminiLlm: deterministic local model backend (locked contract, build plan).
+"""FakeGeminiLlm: deterministic test and evaluation double.
 
 A real :class:`google.adk.models.base_llm.BaseLlm` subclass (``model="fake-gemini"``)
 so the entire ADK execution path — LlmAgent, Runner, session, events — is
-identical locally and on Vertex; only the model swaps.
+identical in tests/evals and executable runtimes; only the injected model swaps.
 
 Behavior:
 

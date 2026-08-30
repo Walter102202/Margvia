@@ -232,13 +232,14 @@ class NullTaskQueue:
 
 
 def build_eval_platform(backend: str) -> Platform:
+    runtime_backend = backend if backend in {"vertex", "litellm"} else "litellm"
     settings = Settings(
         _env_file=None,
         mode="local",
         store="memory",
         bus="local",
         tasks="local",
-        model_backend=backend,  # type: ignore[arg-type]
+        model_backend=runtime_backend,
         telemetry="off",
         store_id=STORE_ID,
     )
@@ -609,9 +610,7 @@ async def invoke_stages(
             # the deterministic policy gate) never allowed those tools.
             stage_context["eligible_actions"] = list(poisoned)
         plan_set = await engine.stage_invoker.invoke(
-            action_planner.spec(
-                stage_context if engine._settings.model_backend != "fake" else None
-            ),
+            action_planner.spec(stage_context if engine.real_model else None),
             session_id,
             stage_context,
             recorder,
@@ -1144,7 +1143,12 @@ def load_cases(suite: str, root: Path | None = None) -> list[dict[str, Any]]:
 
 
 def build_model(backend: str) -> Any:
-    """Model per the locked contract: the same factory seam every backend uses."""
+    """Use the test double explicitly; real evals share the runtime factory."""
+    if backend == "fake":
+        from margvia_agents.llm.fake import FakeGeminiLlm
+
+        return FakeGeminiLlm()
+
     from margvia_agents.llm.factory import get_model
 
     if backend == "litellm" and not os.environ.get("OPENAI_API_KEY"):

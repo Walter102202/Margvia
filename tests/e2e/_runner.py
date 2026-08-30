@@ -43,6 +43,7 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI
+from margvia_agents.llm.fake import FakeGeminiLlm
 from margvia_domain.business_clock import business_day_open
 from margvia_platform.local.bus import LocalEventBus
 from margvia_platform.local.store import InMemoryDocumentStore
@@ -335,7 +336,7 @@ async def drive_scenario(
         store="memory",
         bus="local",
         tasks="local",
-        model_backend="fake",
+        model_backend="litellm",
         telemetry="off",
         time_scale=float(definition.get("time_scale", 1.0)),
         store_id=STORE_ID,
@@ -356,7 +357,10 @@ async def drive_scenario(
         clock=clock,
     )
     commerce_app, _signals_app, agents_app = build_apps(
-        platform, transport, client_factory
+        platform,
+        transport,
+        client_factory,
+        agent_model=FakeGeminiLlm(),
     )
 
     SPAN_EXPORTER.clear()
@@ -390,7 +394,7 @@ async def drive_scenario(
         for stage, outputs in (queued_stage_outputs or {}).items():
             inject = getattr(agents_app.state.model, "inject_response_text", None)
             if not callable(inject):
-                raise TypeError("queued_stage_outputs requires the fake model backend")
+                raise TypeError("queued_stage_outputs requires the deterministic model double")
             for output in outputs:
                 text = output if isinstance(output, str) else json.dumps(output, sort_keys=True)
                 inject(stage, text)

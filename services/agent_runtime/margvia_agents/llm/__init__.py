@@ -1,6 +1,5 @@
-"""Model backends: deterministic FakeGeminiLlm (local) and the Vertex model string."""
+"""Real model backends used by executable Margvia runtimes."""
 
 from .factory import get_model
-from .fake import FakeGeminiLlm
 
-__all__ = ["FakeGeminiLlm", "get_model"]
+__all__ = ["get_model"]

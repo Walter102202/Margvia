@@ -26,7 +26,7 @@ async def gcp_client(tmp_path):
         store="memory",
         bus="local",
         tasks="local",
-        model_backend="fake",
+        model_backend="litellm",
         telemetry="off",
         store_id=STORE_ID,
         internal_token=INTERNAL_TOKEN,

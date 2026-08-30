@@ -117,7 +117,9 @@ All Python configuration flows through `margvia_platform.settings.Settings` (pyd
 | `MARGVIA_STORE` | `memory` | `firestore` |
 | `MARGVIA_BUS` | `local` | `pubsub` |
 | `MARGVIA_TASKS` | `local` | `cloudtasks` |
-| `MARGVIA_MODEL_BACKEND` | `fake` | `vertex` |
+| `MARGVIA_MODEL_BACKEND` | `litellm` | `vertex` |
+| `MARGVIA_LITELLM_MODEL` | `openai/gpt-5.6-luna` | unset |
+| `OPENAI_API_KEY` | required for local agent execution | unset |
 | `MARGVIA_TELEMETRY` | `off` (dev often uses `console`) | `gcp` |
 | `MARGVIA_TIME_SCALE` | `4000.0` | `4000.0` (`var.time_scale`) — both task-queue adapters divide the delay by it, so a 4-day verification window fires ~86s after execution instead of 4 real days. Set `1.0` for real-time delays |
 | `MARGVIA_STORE_ID` | `demo_store` | `demo_store` (unchanged) |
@@ -154,7 +156,7 @@ Three more `MARGVIA_*` vars are read straight from `os.environ` by commerce_api 
 | --- | --- | --- |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8001` (default) | commerce-api Cloud Run URL (baked at build time — rebuild the web image after the URL is known) |
 
-An intermediate rehearsal that de-risks the flip without deploying anything: run the local stack with only `MARGVIA_STORE=firestore` + `MARGVIA_GOOGLE_CLOUD_PROJECT` (or the emulator) — the store adapter is exercised while bus/tasks/model stay local.
+An intermediate rehearsal that de-risks the flip without deploying anything: run the local stack with only `MARGVIA_STORE=firestore` + `MARGVIA_GOOGLE_CLOUD_PROJECT` (or the emulator) — the store adapter is exercised while bus/tasks stay local and the agent continues through the configured real LiteLLM provider.
 
 ## 6. Seed Firestore and smoke-test Vertex
 
@@ -174,9 +176,9 @@ curl -X POST "$COMMERCE_API_URL/v1/goals/compile" \
   -d '{"source_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts."}'
 ```
 
-Expect a `GoalContract` draft. Then check a `model_calls` document exists in Firestore with real `usage_metadata` tokens and an `estimated_cost_usd` computed from the pricing catalog (not a fabricated FakeGeminiLlm count).
+Expect a `GoalContract` draft. Then check a `model_calls` document exists in Firestore with real `usage_metadata` tokens and an `estimated_cost_usd` computed from the pricing catalog.
 
-Then run the agent eval suites against the real model. `evals/runner.py` drives the **production** ADK stages (`margvia_agents.graph` / `margvia_agents.runner`) over a fresh in-memory `Platform` per case, so only the model backend swaps:
+Then run the agent eval suites against the real model. `evals/runner.py` drives the **production** ADK stages (`margvia_agents.graph` / `margvia_agents.runner`) over a fresh in-memory `Platform` per case. Its fake option is a direct eval-only injection, not a runtime backend:
 
 ```bash
 uv run python evals/runner.py                    # all suites on the fake backend — must be green first
@@ -221,7 +223,7 @@ With `MARGVIA_TELEMETRY=gcp`, all three services export ADK + custom business sp
 
 | Area | How it was validated |
 | --- | --- |
-| Complete business pipeline (event → detector → signal → incident → ADK run → tools → verification → replan/rollback) | All 8 scenarios end-to-end through the real ADK graph with FakeGeminiLlm |
+| Complete business pipeline (event → detector → signal → incident → ADK run → tools → verification → replan/rollback) | All 8 scenarios end-to-end through the real ADK graph with a deterministic test-only model injection |
 | The 7 detectors, materiality gate, cooldown, hysteresis, dedup | Unit + pipeline tests with hand-computed thresholds |
 | Policy gate (9 rules), ranking, NO_ACTION | Unit tests per rule, boundary cases |
 | The 13 tools: idempotency, version conflicts, compensation, rollback, ledger | Unit + service tests |
@@ -230,13 +232,13 @@ With `MARGVIA_TELEMETRY=gcp`, all three services export ADK + custom business sp
 | Vertex model selection (`get_model` returns `gemini-3.7-flash`) | Unit tests |
 | Telemetry: span attributes, W3C propagation, never-raise exporters | Unit tests with in-memory/failing exporters |
 | Web app (storefront, Console, Scenario Lab) | Production build + manual smoke against the local stack |
-| Merchant intervention (message → typed directive → policy/tool → verification; confirmed goal v2 keeps horizon/baseline) | Deterministic fake evals plus one Hair Oil full-path E2E |
+| Merchant intervention (message → typed directive → policy/tool → verification; confirmed goal v2 keeps horizon/baseline) | Deterministic evals plus a full-path E2E for broad guidance and projected decision outcome |
 
 ### Needs first-run-on-GCP validation
 
 | Item | Why it can only be proven on GCP |
 | --- | --- |
-| Real Gemini 3.7 Flash output quality and schema compliance (repair-retry rate) | FakeGeminiLlm is deterministic by design; §6 smoke test + evals on `--backend vertex` |
+| Real Gemini 3.7 Flash output quality and schema compliance (repair-retry rate) | Deterministic CI cannot establish provider quality; §6 smoke test + evals on `--backend vertex` |
 | Real `usage_metadata` token counts and cost figures | Local counts are fabricated deterministically |
 | Firestore behavior at real latency (transactions, composite indexes actually serving the §20 queries) | The in-memory store and mocked clients cannot prove index configuration |
 | Pub/Sub push delivery + OIDC to the internal endpoints | Local bus fakes the push envelope over localhost. Both internal-auth checks — signal_worker's `require_internal` and agent_runtime's `internal_auth` middleware — accept a Cloud Run OIDC bearer when `mode == "gcp"` — Pub/Sub push cannot attach custom headers — and that branch is unit-tested, but only a real push delivery proves the end-to-end IAM + audience wiring |

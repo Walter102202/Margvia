@@ -11,7 +11,7 @@ def test_defaults_are_local_first():
     assert settings.store == "memory"
     assert settings.bus == "local"
     assert settings.tasks == "local"
-    assert settings.model_backend == "fake"
+    assert settings.model_backend == "litellm"
     assert settings.litellm_model == "openai/gpt-5.6-luna"
     assert settings.telemetry == "off"
     assert settings.time_scale == 1.0
@@ -70,6 +70,11 @@ def test_litellm_backend_literal_and_model_override(monkeypatch):
     settings = Settings(_env_file=None)
     assert settings.model_backend == "litellm"
     assert settings.litellm_model == "openai/gpt-4.1-mini"
+
+
+def test_fake_is_not_a_runtime_model_backend():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, model_backend="fake")
 
 
 def test_env_file_with_foreign_keys_is_tolerated(tmp_path):

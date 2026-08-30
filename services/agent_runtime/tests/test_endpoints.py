@@ -2,12 +2,25 @@
 
 import base64
 import json
+from inspect import signature
 
 import httpx
+import margvia_agents.app as app_module
 import pytest
+from margvia_agents.llm.fake import FakeGeminiLlm
 from margvia_platform.ports import Platform
 
 from .conftest import AUTH, GOAL_ID, INCIDENT_ID, SIGNAL_ID, signal_trigger_payload
+
+
+async def test_model_override_exists_only_on_private_app_assembly(platform: Platform) -> None:
+    """A test double can enter the full app only through the private test seam."""
+    assert "model" not in signature(app_module.create_app).parameters
+    assert "model" in signature(app_module._assemble_app).parameters
+
+    application = app_module._assemble_app(platform, FakeGeminiLlm())
+
+    assert application.state.model.model == "fake-gemini"
 
 
 def push_envelope(payload: dict, attributes: dict[str, str] | None = None) -> dict:

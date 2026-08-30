@@ -16,8 +16,9 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI
-from margvia_agents.app import create_app
+from margvia_agents.app import _assemble_app
 from margvia_agents.channels import ChannelDelivery, ConsoleThreadChannel, TelegramChannel
+from margvia_agents.llm.fake import FakeGeminiLlm
 from margvia_domain import DecisionNotice, InterventionRequest
 from margvia_platform.ports import Platform
 from margvia_platform.settings import Settings
@@ -207,6 +208,9 @@ async def test_telegram_settings_select_the_telegram_adapter(platform: Platform)
         telegram_chat_id="-100123",
         console_url="https://console.example",
     )
-    app = create_app(dataclasses.replace(platform, settings=settings))
+    app = _assemble_app(
+        dataclasses.replace(platform, settings=settings),
+        FakeGeminiLlm(),
+    )
     assert isinstance(app.state.engine.channel, TelegramChannel)
     assert app.state.channel is app.state.engine.channel

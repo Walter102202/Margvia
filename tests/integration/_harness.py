@@ -29,6 +29,7 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI
+from google.adk.models.base_llm import BaseLlm
 from margvia_obs import telemetry as obs_telemetry
 from margvia_platform.ports import Platform
 from margvia_platform.settings import Settings
@@ -141,10 +142,11 @@ def build_apps(
     transport: RouterTransport,
     client_factory: Any,
     *,
+    agent_model: BaseLlm | str,
     scenarios_dir: Path = SCENARIOS_DIR,
 ) -> tuple[FastAPI, FastAPI, FastAPI]:
     """Build and mount the three real service apps on one shared platform."""
-    from margvia_agents.app import create_app as create_agents_app
+    from margvia_agents.app import _assemble_app as assemble_agents_app
     from margvia_commerce.app import create_app as create_commerce_app
     from margvia_signals.app import create_app as create_signals_app
 
@@ -153,7 +155,11 @@ def build_apps(
         platform, http_client_factory=client_factory, scenarios_dir=scenarios_dir
     )
     signals_app = create_signals_app(platform)
-    agents_app = create_agents_app(platform, http_client_factory=client_factory)
+    agents_app = assemble_agents_app(
+        platform,
+        agent_model,
+        http_client_factory=client_factory,
+    )
     transport.mount(settings.commerce_api_url, commerce_app)
     transport.mount(settings.signal_worker_url, signals_app)
     transport.mount(settings.agent_runtime_url, agents_app)

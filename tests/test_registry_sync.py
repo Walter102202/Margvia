@@ -125,7 +125,7 @@ def test_outcome_memory_knows_every_plannable_tool():
 
 
 def test_fake_llm_generates_for_every_adk_stage():
-    """A stage the fake backend does not know can only be exercised on Vertex."""
+    """A stage the deterministic double does not know escapes CI coverage."""
     stage_names = {
         module.spec().name
         for module in (
@@ -427,4 +427,3 @@ def test_both_merchant_surfaces_count_a_change_the_same_way():
     assert console_count == brief_count == 2
     assert sentence is not None
     assert sentence.startswith("Since activation Margvia made two changes; latest: ")
-

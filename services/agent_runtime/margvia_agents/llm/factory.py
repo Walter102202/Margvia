@@ -1,10 +1,9 @@
-"""Model backend selection (build plan locked contract).
+"""Real model selection for executable runtimes.
 
-``model_backend="fake"`` yields the deterministic :class:`FakeGeminiLlm`;
 ``"litellm"`` yields :class:`MargviaLiteLlm` over ``settings.litellm_model``
-(OpenAI via LiteLLM, no GCP); any other backend yields the primary Vertex
-model string ``gemini-3.7-flash`` (PRD section 8). Switching is a pure
-configuration change: the ADK graph is identical, only the model swaps.
+(OpenAI via LiteLLM, no GCP); ``"vertex"`` yields the primary Vertex model
+string ``gemini-3.7-flash``. Deterministic CI/evals construct their test model
+directly and never enter this factory.
 """
 
 import os
@@ -13,15 +12,36 @@ from typing import Final
 from google.adk.models.base_llm import BaseLlm
 from margvia_platform.settings import Settings
 
-from .fake import FakeGeminiLlm
-
 PRIMARY_MODEL: Final[str] = "gemini-3.7-flash"
 
 
+def _validate_vertex_startup(settings: Settings) -> None:
+    """Fail before health checks pass when Vertex cannot authenticate."""
+    if os.environ.get("GOOGLE_GENAI_USE_VERTEXAI") != "1":
+        raise RuntimeError(
+            "MARGVIA_MODEL_BACKEND=vertex requires GOOGLE_GENAI_USE_VERTEXAI=1"
+        )
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT") or settings.google_cloud_project
+    if not project:
+        raise RuntimeError(
+            "MARGVIA_MODEL_BACKEND=vertex requires GOOGLE_CLOUD_PROJECT "
+            "or MARGVIA_GOOGLE_CLOUD_PROJECT"
+        )
+    os.environ.setdefault("GOOGLE_CLOUD_PROJECT", project)
+    os.environ.setdefault("GOOGLE_CLOUD_LOCATION", settings.google_cloud_location)
+    try:
+        import google.auth
+        from google.auth.exceptions import DefaultCredentialsError
+
+        google.auth.default()
+    except DefaultCredentialsError as exc:
+        raise RuntimeError(
+            "MARGVIA_MODEL_BACKEND=vertex requires Application Default Credentials"
+        ) from exc
+
+
 def get_model(settings: Settings) -> BaseLlm | str:
-    """Return the model for the configured backend (FakeGeminiLlm or model string)."""
-    if settings.model_backend == "fake":
-        return FakeGeminiLlm()
+    """Return the real model selected for this executable runtime."""
     if settings.model_backend == "litellm":
         if not os.environ.get("OPENAI_API_KEY"):
             # The key conventionally lives in .env (never committed), but LiteLLM
@@ -38,7 +58,7 @@ def get_model(settings: Settings) -> BaseLlm | str:
                     "MARGVIA_MODEL_BACKEND=litellm requires OPENAI_API_KEY "
                     "(environment or .env)"
                 )
-        # Lazy: fake/vertex must never import litellm (mirrors the google.cloud rule).
+        # Lazy: Vertex startup must never import LiteLLM (mirrors the google.cloud rule).
         from .litellm_openai import MargviaLiteLlm
 
         # OpenAI reasoning models reject temperature!=1 (400). drop_params strips
@@ -49,4 +69,5 @@ def get_model(settings: Settings) -> BaseLlm | str:
             drop_params=True,
             additional_drop_params=["temperature"],
         )
+    _validate_vertex_startup(settings)
     return PRIMARY_MODEL

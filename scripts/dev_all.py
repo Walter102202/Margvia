@@ -1,4 +1,7 @@
-"""Run the full Margvia stack locally in ONE process — no GCP credentials needed.
+"""Run the full Margvia stack locally in ONE process.
+
+Local infrastructure needs no GCP credentials; executable agent runs still
+require the configured real model provider credential (LiteLLM by default).
 
 All three services share a single in-memory platform (one store, one local bus,
 one task queue), so cross-service state behaves exactly like Firestore would in

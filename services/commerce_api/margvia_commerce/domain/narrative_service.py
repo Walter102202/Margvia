@@ -294,6 +294,11 @@ _TOOL_BUSINESS_TEXT = {
 }
 
 
+def tool_business_text(tool: str) -> str:
+    """Merchant-facing action phrase shared by deterministic read models."""
+    return _TOOL_BUSINESS_TEXT.get(tool, "make a business change")
+
+
 def _business_text(value: Any, catalog: EntityCatalog) -> str | None:
     """Resolve identifiers embedded in plan hypotheses before merchant display."""
     if value is None:

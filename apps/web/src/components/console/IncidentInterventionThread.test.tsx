@@ -49,6 +49,37 @@ vi.mock("@/lib/api", () => ({
           compiled_at: "2026-08-24T00:01:01Z",
           _version: 3,
         },
+        {
+          merchant_instruction_id: "minst_applied",
+          source_text: "Baja los precios.",
+          status: "APPLIED",
+          directive: {
+            kind: "REQUEST_REPLAN",
+            scope: "CURRENT_INCIDENT_NEXT_RUN",
+            preferred_tools: ["update_product_price"],
+            excluded_tools: [],
+          },
+          result_refs: {
+            agent_run_id: "run_guidance",
+            selected_plan_id: "plan_price",
+            plan_ids: ["plan_price"],
+            reason_codes: [],
+          },
+          decision_outcome: {
+            status: "ACTED",
+            summary:
+              "Margvia reconsidered this decision using your instruction and selected a plan to adjust the product price.",
+            workflow_run_id: "run_guidance",
+            selected_plan_id: "plan_price",
+            selected_tools: ["update_product_price"],
+            reason_codes: [],
+            decision_id: "inc_hair_oil",
+          },
+          validation_errors: [],
+          created_at: "2026-08-24T00:02:00Z",
+          compiled_at: "2026-08-24T00:02:01Z",
+          _version: 6,
+        },
       ],
       amendments: [
         {
@@ -94,6 +125,16 @@ afterEach(() => {
 test("submits an instruction and keeps a goal change behind confirmation", async () => {
   const user = userEvent.setup();
   render(<IncidentInterventionThread incidentId="inc_hair_oil" />);
+
+  assert.ok(
+    screen.getByText(
+      "Margvia reconsidered this decision using your instruction and selected a plan to adjust the product price.",
+    ),
+  );
+  assert.equal(
+    screen.getByRole("link", { name: "View updated decision" }).getAttribute("href"),
+    "/console/decisions/inc_hair_oil#decision-result",
+  );
 
   await user.type(
     screen.getByLabelText("Tell Margvia what to do"),

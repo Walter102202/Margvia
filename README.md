@@ -15,7 +15,7 @@ complete raw proof remains one click away under **Technical details**.
 
 **The LLM proposes; code controls.** Forecasts, detector decisions, policy checks, tool execution, idempotency and rollback are deterministic. No raw event ever invokes Gemini.
 
-The entire product runs **end-to-end on a laptop with zero GCP credentials**: every cloud dependency (Firestore, Pub/Sub, Cloud Tasks, Vertex AI Gemini, Cloud Trace export) sits behind a typed port with a local adapter. Connecting Google Cloud is a pure configuration step — see [docs/gcp-connection.md](docs/gcp-connection.md).
+The entire product runs **end-to-end on a laptop without GCP credentials**: infrastructure uses local adapters while the agent calls a real model through LiteLLM. Local execution therefore requires a provider credential (`OPENAI_API_KEY` by default); connecting Google Cloud and switching the model to Vertex is otherwise a configuration change — see [docs/gcp-connection.md](docs/gcp-connection.md).
 
 **It operates a real store, not a simulation of one.** Behind `MARGVIA_SHOPIFY_ENABLED`,
 Margvia connects to a live Shopify shop: its orders, checkouts and inventory levels arrive
@@ -35,7 +35,7 @@ see whether the agent acts on its own.
 
 ## Local quickstart (no GCP required)
 
-Prerequisites: Python 3.13+, [uv](https://docs.astral.sh/uv/), Node.js + [pnpm](https://pnpm.io/).
+Prerequisites: Python 3.13+, [uv](https://docs.astral.sh/uv/), Node.js + [pnpm](https://pnpm.io/), and a real-model provider credential. Copy `.env.example` to `.env` and set `OPENAI_API_KEY`; runtime startup fails closed if the configured provider cannot be created.
 
 ```bash
 # 1. Install the Python workspace and the web app
@@ -113,7 +113,7 @@ uv run ruff check .                    # lint
 pnpm --dir apps/web lint               # web lint
 pnpm --dir apps/web test               # web unit tests (vitest)
 pnpm --dir apps/web build              # web production build
-uv run python evals/runner.py --backend fake   # agent eval suites (52 cases, must be 100% green)
+uv run python evals/runner.py --backend fake   # deterministic eval double (57 cases, 100% green)
 ```
 
 Evals also accept `--backend vertex` — that is the GCP-connection-day switch (see the runbook).
@@ -138,10 +138,10 @@ margvia/
 ├── services/
 │   ├── commerce_api/    # :8001 — source of truth, §21 API, Scenario Lab engine, tool routes
 │   ├── signal_worker/   # :8002 — event ingestion, state aggregates, detector pipeline
-│   └── agent_runtime/   # :8003 — Google ADK graph, FakeGeminiLlm/Vertex switch, verifier
+│   └── agent_runtime/   # :8003 — Google ADK graph, LiteLLM/Vertex runtime, verifier
 ├── apps/web/            # Next.js app: storefront (/), Merchant Console (/console), Scenario Lab (/lab)
 ├── scenarios/           # seed_store generator + 8 scenario definitions (raw events only)
-├── evals/               # Agent eval suites (5 suites, 52 cases) + runner
+├── evals/               # Agent eval suites (6 suites, 57 cases) + runner
 ├── tests/               # Cross-service integration and scenario E2E tests
 ├── scripts/             # dev_all.py, check.py (the gate battery), new_worktree.py, seed.py
 ├── infra/               # Terraform + Dockerfiles + deploy runbook
@@ -178,7 +178,7 @@ The step-by-step runbook with the exact env flip table is **[docs/gcp-connection
 | Item | Status |
 | --- | --- |
 | New repository created during the submission period | ✅ Done |
-| Gemini 3.7 Flash used through Vertex AI | ⏳ Pending GCP connection (model string + Vertex switch wired; local runs use the deterministic FakeGeminiLlm on the same ADK path) |
+| Gemini 3.7 Flash used through Vertex AI | ⏳ Pending GCP connection (model string + Vertex switch wired; local runtime runs use a real model through LiteLLM on the same ADK path) |
 | Google ADK used in the agent runtime | ✅ Done (google-adk graph is the real execution path locally too) |
 | Cloud Run deployment works | ⏳ Pending GCP connection (Dockerfiles + Terraform in the parallel infra task) |
 | Firestore / Pub/Sub / Cloud Tasks / Scheduler demonstrated | ⏳ Pending GCP connection (adapters implemented and unit-tested with fakes) |

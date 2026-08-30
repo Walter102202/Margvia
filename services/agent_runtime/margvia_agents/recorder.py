@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from margvia_domain import (
     AgentRunSummary,
@@ -41,11 +41,16 @@ logger = logging.getLogger(__name__)
 MODEL_CALLS = "model_calls"
 AGENT_RUNS = "agent_runs"
 
-#: Pricing alias: the local FakeGeminiLlm reports model "fake-gemini", which has
+#: The model name the CI/eval FakeGeminiLlm reports. Production code recognises
+#: the deterministic double by this name rather than importing it, so the double
+#: never enters an executable runtime's import path (PRD 15.3 runtime boundary).
+DETERMINISTIC_MODEL_NAME: Final[str] = "fake-gemini"
+
+#: Pricing alias: the CI/eval FakeGeminiLlm reports model "fake-gemini", which has
 #: no entry in the demo pricing catalog. Pricing it as the primary model string
-#: keeps the entire cost pipeline live locally (build plan FakeGeminiLlm
+#: keeps the entire cost pipeline live in deterministic tests/evals (build plan FakeGeminiLlm
 #: contract); the truthful model name is still persisted on the summary.
-PRICING_MODEL_ALIASES: dict[str, str] = {"fake-gemini": "gemini-3.7-flash"}
+PRICING_MODEL_ALIASES: dict[str, str] = {DETERMINISTIC_MODEL_NAME: "gemini-3.7-flash"}
 
 
 def _usage_from_metadata(metadata: Any) -> tuple[ModelUsage | None, UsageBreakdown | None]:

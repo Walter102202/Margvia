@@ -34,6 +34,7 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from google.adk.models.base_llm import BaseLlm
 from margvia_obs import attrs_extract, setup_json_logging, setup_telemetry
 from margvia_platform import Platform, Settings, build_platform
 from margvia_platform.ports import VersionConflictError
@@ -128,9 +129,23 @@ def create_app(
     *,
     http_client_factory: Callable[[], httpx.AsyncClient] | None = None,
 ) -> FastAPI:
-    """Build the agent_runtime FastAPI app; tests inject an in-memory platform."""
+    """Build the executable runtime with its configured real model."""
     if platform is None:
         platform = build_platform(Settings(), http_client_factory=http_client_factory)
+    return _assemble_app(
+        platform,
+        get_model(platform.settings),
+        http_client_factory=http_client_factory,
+    )
+
+
+def _assemble_app(
+    platform: Platform,
+    model: BaseLlm | str,
+    *,
+    http_client_factory: Callable[[], httpx.AsyncClient] | None = None,
+) -> FastAPI:
+    """Assemble the service around an explicit model; deterministic tests use this seam."""
     settings = platform.settings
 
     # PRD 24.8: prompt/response bodies must never reach trace span attributes
@@ -148,7 +163,6 @@ def create_app(
     except Exception:  # pragma: no cover - defensive by contract
         logger.exception("telemetry setup failed; continuing without it")
 
-    model = get_model(settings)
     channel = build_channel(settings, http_client_factory)
     engine = BoundedRunEngine(
         platform, model, http_client_factory=http_client_factory, channel=channel
@@ -534,7 +548,3 @@ def create_app(
         return JSONResponse(status_code=200, content=result)
 
     return app
-
-
-#: Module-level app for uvicorn (`uvicorn margvia_agents.app:app`).
-app = create_app()

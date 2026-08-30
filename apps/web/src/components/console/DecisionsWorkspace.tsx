@@ -141,17 +141,19 @@ export default function DecisionsWorkspace({
           {selected.morning_brief ? (
             <DecisionMorningBrief brief={selected.morning_brief} />
           ) : null}
-          <BusinessStoryView
-            story={selected}
-            showGoalContext={false}
-            interventionSlot={
-              // The thread is an incident conversation. A strategic run has no
-              // incident to reply to, so asking for one would 404 the panel.
-              isStrategicDecision(selected.kind) ? null : (
-                <IncidentInterventionThread incidentId={selected.decision_id} />
-              )
-            }
-          />
+          <div id="decision-result">
+            <BusinessStoryView
+              story={selected}
+              showGoalContext={false}
+              interventionSlot={
+                // The thread is an incident conversation. A strategic run has no
+                // incident to reply to, so asking for one would 404 the panel.
+                isStrategicDecision(selected.kind) ? null : (
+                  <IncidentInterventionThread incidentId={selected.decision_id} />
+                )
+              }
+            />
+          </div>
         </main>
 
         <div>

@@ -547,7 +547,7 @@ GCP/production path is unchanged.
 ## Stage message protocol
 
 `services/agent_runtime/margvia_agents/graph.py`. Every stage message carries three
-markers, which is how the fake backend (and any log reader) knows what it is looking at:
+markers, which is how the deterministic eval double (and any log reader) knows what it is looking at:
 
 - `MARGVIA_STAGE: <name>` — one of `ObjectiveCompiler`, `IncidentDirectiveCompiler`,
   `CommerceDirector`, `ActionPlanner`, `RiskAuditor`, `VerifierSummary`, `MorningBriefWriter`
@@ -589,16 +589,19 @@ ADK session per run, `include_contents="none"`); the ledger is the memory.
 
 ## Model backends
 
-`margvia_agents.llm.factory.get_model`, switched by `MARGVIA_MODEL_BACKEND`:
+Executable runtimes call `margvia_agents.llm.factory.get_model`, switched by
+`MARGVIA_MODEL_BACKEND`:
 
 | Backend | What runs | Extra env |
 | --- | --- | --- |
-| `fake` (default) | `FakeGeminiLlm`, deterministic, must be 100% green | — |
 | `vertex` | Gemini on Vertex AI (the GCP-day switch) | `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GOOGLE_GENAI_USE_VERTEXAI=1` |
-| `litellm` | Any LiteLLM model via ADK's wrapper (dev convenience only — the submission runs on Vertex) | `MARGVIA_LITELLM_MODEL` (default `openai/gpt-5.6-luna`), `OPENAI_API_KEY` |
+| `litellm` (default) | Any LiteLLM model via ADK's wrapper (real local execution; the submission runs on Vertex) | `MARGVIA_LITELLM_MODEL` (default `openai/gpt-5.6-luna`), `OPENAI_API_KEY` |
 
-`fake` and `vertex` never import `litellm`; local mode never imports `google.cloud`
-(both are lazily imported and test-enforced).
+`FakeGeminiLlm` remains a private deterministic test/eval double. Tests inject it through
+the private app-assembly seam and `evals/runner.py --backend fake` constructs it directly;
+`Settings` rejects `MARGVIA_MODEL_BACKEND=fake`, and the production model factory neither
+imports nor returns it. Vertex and LiteLLM are lazily imported, and local infrastructure
+mode never imports `google.cloud` (test-enforced).
 
 Every stage's output is bounded (`generate_content_config.max_output_tokens`):
 `MARGVIA_MODEL_MAX_OUTPUT_TOKENS` (default 8192) for every stage and

@@ -142,6 +142,8 @@ test("keeps every decision visible while switching the complete story", async ()
   const user = userEvent.setup();
   render(<DecisionsWorkspace />);
 
+  assert.equal(document.querySelectorAll("#decision-result").length, 1);
+
   assert.ok(screen.getByRole("heading", { name: "What Margvia is working on" }));
   assert.ok(screen.getByRole("button", { name: /Hair Oil may sell out/i }));
   assert.ok(screen.getByRole("button", { name: /VIP campaign is losing money/i }));

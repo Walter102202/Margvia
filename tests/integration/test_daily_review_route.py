@@ -11,6 +11,7 @@ consumed by the signal worker's deterministic PRD 9.3 ``daily_review_gate``.
 from __future__ import annotations
 
 import httpx
+from margvia_agents.llm.fake import FakeGeminiLlm
 from margvia_platform.local.bus import LocalEventBus
 from margvia_platform.local.store import InMemoryDocumentStore
 from margvia_platform.local.tasks import LocalTaskQueue
@@ -36,7 +37,7 @@ def _build_stack() -> tuple[Settings, RouterTransport, Platform]:
         store="memory",
         bus="local",
         tasks="local",
-        model_backend="fake",
+        model_backend="litellm",
         telemetry="off",
         time_scale=1_000_000.0,
         store_id=STORE_ID,
@@ -55,7 +56,12 @@ def _build_stack() -> tuple[Settings, RouterTransport, Platform]:
         tasks=LocalTaskQueue(settings, client_factory),
         clock=clock,
     )
-    build_apps(platform, transport, client_factory)
+    build_apps(
+        platform,
+        transport,
+        client_factory,
+        agent_model=FakeGeminiLlm(),
+    )
     return settings, transport, platform
 
 
