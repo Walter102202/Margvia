@@ -17,7 +17,16 @@ Scenario definitions live under the scenarios directory (env var
 
 ``reset`` clears the in-memory store and reloads the seed; ``run`` plays the
 timeline asynchronously honoring the scenario ``time_scale``; ``step`` advances
-exactly one entry; ``pause`` stops an automatic run. The ``scenario_runs``
+exactly one entry; ``pause`` stops an automatic run.
+
+Virtual time is anchored at ``business_day_open`` (08:00 UTC of the reset
+day, the hour the shop opens): every timeline ``at_offset_s`` counts from that
+opening, and the committed scenarios spread each day's events between 08:00
+and 02:00 (see ``scenarios/intraday.py``), so the console shows a trading day
+that lies inside ONE business day — Lab cards, Console daily sales and the
+morning brief all cut days at 08:00 — rather than a burst at whatever hour the
+reset ran. The seed history is shifted to ``utc_day_start`` so it ends the day
+before with its own hours intact. The ``scenario_runs``
 document tracks ``{status, injected_events, current_index, started_at,
 virtual_day}`` plus errors and notes.
 """
@@ -27,18 +36,24 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from margvia_domain.business_clock import business_now_from_run, compute_business_clock
+from margvia_domain.business_clock import (
+    business_day_open,
+    business_now_from_run,
+    compute_business_clock,
+    utc_day_start,
+)
 from margvia_domain.ids import new_id
 from margvia_events.factory import new_root_event
 from margvia_obs import business_span
 from margvia_platform.ports import Platform
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .event_service import (
     PRODUCER_SERVICE,
@@ -63,6 +78,22 @@ _COST_PATH = re.compile(r"^/v1/products/(?P<product_id>[^/]+)/cost$")
 _CAMPAIGN_PATH = re.compile(r"^/v1/campaigns/(?P<campaign_id>[^/]+)/metrics$")
 
 CHECKOUT_EVENT_TYPE_BY_FILE_STATUS = {"started", "completed", "abandoned"}
+
+RUN_ACTIVITY_EVENT_TYPES = frozenset(
+    {
+        "order.created",
+        "order.cancelled",
+        "session.completed",
+        "checkout.started",
+        "checkout.completed",
+        "checkout.abandoned",
+        "inventory.adjusted",
+        "inventory.inbound_confirmed",
+        "product.cost_changed",
+        "campaign.metrics_updated",
+        "goal.daily_review_due",
+    }
+)
 
 # Playing a timeline into a goal-less store "succeeds" while every detector run
 # suppresses with GOAL_NOT_AFFECTED, so no scenario can meet its definition of
@@ -99,12 +130,40 @@ class TimelineEntry(BaseModel):
     at_offset_s: float = Field(default=0.0, ge=0)
     day: int = Field(default=0, ge=0)
     endpoint: str | None = None
+    arrival_profile: str | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
     note: str | None = None
 
     @property
     def offset_seconds(self) -> float:
         return self.day * 86_400.0 + self.at_offset_s
+
+
+class ArrivalProfile(BaseModel):
+    """One fixed-count conditional-Poisson arrival window."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day: int = Field(ge=0)
+    start_offset_s: int = Field(ge=0)
+    end_offset_s: int = Field(gt=0)
+    hourly_rates: list[float] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_window(self) -> ArrivalProfile:
+        if self.end_offset_s <= self.start_offset_s:
+            raise ValueError("arrival profile end must be after start")
+        covered_hours = math.ceil((self.end_offset_s - self.start_offset_s) / 3600)
+        if len(self.hourly_rates) != covered_hours:
+            raise ValueError("arrival profile needs one rate per covered hour")
+        if any(not math.isfinite(rate) or rate < 0 for rate in self.hourly_rates):
+            raise ValueError("arrival profile rates must be non-negative and finite")
+        if sum(self.hourly_rates) <= 0:
+            raise ValueError("arrival profile needs at least one positive rate")
+        return self
+
+
+_ARRIVAL_ENDPOINTS = frozenset({"/v1/orders", "/v1/sessions", "/v1/checkouts"})
 
 
 class ScenarioDefinition(BaseModel):
@@ -114,9 +173,27 @@ class ScenarioDefinition(BaseModel):
     title: str
     description: str = ""
     goal_text: str = ""
+    arrival_profiles: dict[str, ArrivalProfile] = Field(default_factory=dict)
     timeline: list[TimelineEntry] = Field(default_factory=list)
     time_scale: float = Field(default=1.0, gt=0)
     expected: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_arrival_profiles(self) -> ScenarioDefinition:
+        for entry in self.timeline:
+            if entry.arrival_profile is None:
+                continue
+            profile = self.arrival_profiles.get(entry.arrival_profile)
+            if profile is None:
+                raise ValueError(f"unknown arrival profile {entry.arrival_profile!r}")
+            if entry.endpoint not in _ARRIVAL_ENDPOINTS:
+                raise ValueError("arrival profiles are only valid on orders, sessions and checkouts")
+            if entry.day != profile.day:
+                raise ValueError(
+                    f"arrival profile {entry.arrival_profile!r} belongs to day {profile.day}, "
+                    f"not day {entry.day}"
+                )
+        return self
 
 
 class SeedLoader:
@@ -169,7 +246,9 @@ class SeedLoader:
         meta = self._read("seed_meta.json", {})
         seed_anchor = _parse_dt(meta.get("anchor")) if isinstance(meta, dict) else None
         if seed_anchor is not None:
-            runtime_anchor = platform.clock.now().astimezone(UTC)
+            # Day-aligned: the seed's last day ends at 23:59 the day before the
+            # run's day 0, and its 09:00-22:00 order hours stay real hours.
+            runtime_anchor = utc_day_start(platform.clock.now())
             self._time_shift = runtime_anchor - seed_anchor
             self._day_shift = (runtime_anchor.date() - seed_anchor.date()).days
 
@@ -458,11 +537,13 @@ class ScenarioEngine:
             clear()
             counts = await self.load_seed()
             run_id = new_id("scn")
-            now = self._clock.now()
+            # Day 0 opens at 08:00 UTC of today, whatever the wall clock reads
+            # at reset: offsets count from opening (see module docstring).
+            now = business_day_open(self._clock.now())
             offsets = [entry.offset_seconds for entry in definition.timeline]
             last_offset = offsets[-1] if offsets else 0.0
             # The intended day count is the number of advance_day entries: a
-            # closing entry seconds past the final midnight (weekly_autopilot's
+            # closing entry seconds past the final day boundary (weekly_autopilot's
             # last report) must not add a phantom day to "Day N of M".
             advance_days = sum(
                 1 for entry in definition.timeline if entry.kind == "advance_day"
@@ -625,20 +706,16 @@ class ScenarioEngine:
             start = start.replace(tzinfo=UTC)
         end = business_now_from_run(run, self._clock.now())
 
-        # Single equality filter (GCP-compat: no composite index); source,
-        # surface and business-time checks happen in Python.
+        # Single equality filter (GCP-compat: no composite index); event-type
+        # and business-time checks happen in Python. Live API, storefront and
+        # sandbox activity are equally part of the run story.
         for event in await self._store.query(
             "events", [("store_id", "==", self._settings.store_id)]
         ):
             event_id = str(event.get("event_id"))
             if event_id in seen:
                 continue
-            source_context = event.get("source_context") or {}
-            include_source = event.get("source") == "sandbox" or (
-                event.get("source") == "storefront"
-                and source_context.get("surface") == "product_detail"
-            )
-            if not include_source:
+            if event.get("event_type") not in RUN_ACTIVITY_EVENT_TYPES:
                 continue
             try:
                 occurred_at = datetime.fromisoformat(str(event.get("occurred_at")))
@@ -743,8 +820,7 @@ class ScenarioEngine:
         virtual_start = _parse_dt(run.get("virtual_start")) or self._clock.now()
         occurred_at = virtual_start + timedelta(seconds=entry.offset_seconds)
 
-        fields: dict[str, Any] = {
-            "current_index": index + 1,
+        clock_fields: dict[str, Any] = {
             "virtual_now": occurred_at.isoformat(),
             "next_virtual_at": (
                 (
@@ -755,13 +831,25 @@ class ScenarioEngine:
             ),
             "clock_anchor_at": self._clock.now().isoformat(),
         }
+        # Make the entry instant authoritative before ingestion. Detectors,
+        # tools and verification scheduling run synchronously inside the event
+        # handler and read the shared business clock; patching only afterward
+        # would stamp those artifacts at the previous entry (or at midnight in
+        # manual-step mode).
+        await self._store.patch(SCENARIO_RUNS, run_id, clock_fields)
+        fields: dict[str, Any] = {"current_index": index + 1, **clock_fields}
         with business_span(
             "scenario.entry",
             {"scenario_run_id": run_id, "index": index, "kind": entry.kind},
         ):
             try:
                 if entry.kind == "event":
-                    result = await self._inject_event(entry, occurred_at)
+                    result = await self._inject_event(
+                        entry,
+                        occurred_at,
+                        scenario_id=definition.scenario_id,
+                        run_id=run_id,
+                    )
                     injected = list(run.get("injected_events", []))
                     if result.get("event_id"):
                         injected.append(result["event_id"])
@@ -788,12 +876,29 @@ class ScenarioEngine:
             fields["completed_at"] = self._clock.now().isoformat()
         await self._store.patch(SCENARIO_RUNS, run_id, fields)
 
-    async def _inject_event(self, entry: TimelineEntry, occurred_at: datetime) -> dict:
+    async def _inject_event(
+        self,
+        entry: TimelineEntry,
+        occurred_at: datetime,
+        *,
+        scenario_id: str,
+        run_id: str,
+    ) -> dict:
         """Play one raw event through the normal ingestion handlers (PRD 23 core rule)."""
         if not entry.endpoint:
             raise ScenarioError(500, "timeline event entry is missing 'endpoint'")
         payload = dict(entry.payload)
         payload.setdefault("occurred_at", occurred_at.isoformat())
+        source_context = dict(payload.get("source_context") or {})
+        source_context.update(
+            {
+                "scenario": True,
+                "scenario_id": scenario_id,
+                "scenario_run_id": run_id,
+                "scenario_day": entry.day + 1,
+            }
+        )
+        payload["source_context"] = source_context
         endpoint = entry.endpoint
 
         if endpoint == "/v1/orders":

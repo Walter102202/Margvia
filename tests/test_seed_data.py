@@ -15,6 +15,7 @@ from itertools import combinations
 
 from margvia_commerce.domain.scenario_engine import SeedLoader
 from margvia_detectors import DetectorConfig
+from margvia_domain.business_clock import utc_day_start
 from margvia_domain.entities import (
     Campaign,
     Checkout,
@@ -129,7 +130,9 @@ async def test_seed_loader_reanchors_history_to_the_runtime_clock(platform):
     loaded = await platform.store.get("orders", source_order["order_id"])
     assert loaded is not None
     shifted_time = datetime.fromisoformat(loaded["occurred_at"])
-    assert shifted_time - source_time == target - ANCHOR
+    # Scenario history is day-aligned so its original intraday hours are kept
+    # and day 0 begins at midnight, regardless of the wall-clock reset hour.
+    assert shifted_time - source_time == utc_day_start(target) - ANCHOR
 
 
 async def test_store_doc_carries_valid_configs(platform):

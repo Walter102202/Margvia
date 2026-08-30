@@ -19,10 +19,19 @@ Clock bookkeeping on the run doc (maintained by the scenario engine):
 - ``clock_anchor_at``  — REAL instant at which ``virtual_now`` was current;
 - ``total_virtual_days`` — timeline span in whole days (7 for the weekly).
 
-Run status drives the mode: ``running`` interpolates from the anchor at
+Run status drives the mode: ``ready`` freezes at ``virtual_start`` (the
+week has not begun), ``running`` interpolates from the anchor at
 ``time_scale`` speed (capped at the next entry), ``paused``/``failed`` freeze,
 ``completed`` freezes where the engine left it, and ``extended`` — the
 post-week "play" state — advances uncapped with no timeline left.
+
+``virtual_start`` is a business-day boundary: the engine anchors every run at
+:func:`business_day_open` — 08:00 UTC of the real day the reset happened, the
+hour the shop opens (``OPEN_HOUR``) — so timeline offsets count from opening
+(offset 0 is 08:00 on the console, whatever the wall clock said at reset), a
+trading day that runs 08:00–02:00 never straddles a day boundary, and the goal
+activated in ``ready`` starts exactly when day 0 opens. The seed history is
+shifted to :func:`utc_day_start` instead, so its own hours survive the move.
 
 The API payload additionally exposes the interpolation cap as ``until``: for
 mode ``running`` it is the instant clients must not extrapolate past
@@ -69,17 +78,50 @@ def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
+#: Hour (UTC) at which a business day opens: where ``reset`` anchors a run's
+#: ``virtual_start``, the origin of every timeline ``at_offset_s`` (see
+#: ``scenarios/intraday.py``) and the hour the morning brief becomes visible.
+OPEN_HOUR = 8
+
+
+def utc_day_start(real_now: datetime) -> datetime:
+    """00:00 UTC of ``real_now``'s day: the anchor of the seed-history shift.
+
+    Goal horizons carry ``timezone: "UTC"``, so the shifted history, the run
+    and the goal's day boundaries stay on one calendar. This reads the REAL
+    clock; once a run exists, ``business_day_start(run, at)`` answers "which
+    business day is this instant in?" from the run's own anchor.
+    """
+    return _as_utc(real_now).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def business_day_open(real_now: datetime) -> datetime:
+    """``OPEN_HOUR``:00 UTC of ``real_now``'s day: where ``reset`` anchors a run.
+
+    Every business day of the run then opens at this hour, so a scenario's
+    trading day (08:00–02:00) sits inside one business day and every surface
+    that buckets by day — Lab cards, Console daily sales, the morning brief's
+    identity — agrees on which day an order at 01:00 belongs to.
+    """
+    return utc_day_start(real_now) + timedelta(hours=OPEN_HOUR)
+
+
 def business_now_from_run(run: dict | None, real_now: datetime) -> datetime:
     """The current business instant as a datetime (see module docstring)."""
     real_now = _as_utc(real_now)
     if run is None:
         return real_now
     status = str(run.get("status") or "")
-    if status in ("", "ready"):
+    if status == "":
         return real_now
     virtual_now = _parse_dt(run.get("virtual_now")) or _parse_dt(run.get("virtual_start"))
     if virtual_now is None:
         return real_now
+    if status == "ready":
+        # A freshly reset run freezes at virtual_start. Manual stepping keeps
+        # the status ready but advances virtual_now entry by entry, so business
+        # artifacts created while processing a step must see that new instant.
+        return virtual_now
     if status in _FROZEN_STATUSES or status == "completed":
         return virtual_now
     anchor = _parse_dt(run.get("clock_anchor_at"))
@@ -102,10 +144,11 @@ def business_now_from_run(run: dict | None, real_now: datetime) -> datetime:
 def business_day_start(run: dict | None, business_at: datetime) -> datetime:
     """The instant at which the business day containing ``business_at`` began.
 
-    A Scenario Lab day is not a UTC calendar day: playback anchors every day
-    boundary on the run's ``virtual_start`` (a demo reset at 20:00 makes 20:00
-    the start of every business day) and ``compute_business_clock``'s ``day``
-    counts from that same boundary. Anything asking "which business day is
+    A Scenario Lab day is the run's day: playback anchors every day boundary on
+    the run's ``virtual_start`` (``reset`` places it at ``business_day_open``,
+    08:00 UTC of the reset day, so a business day runs 08:00 → 08:00; a run
+    anchored elsewhere would move every boundary with it) and
+    ``compute_business_clock``'s ``day`` counts from that same boundary. Anything asking "which business day is
     this?" — the morning brief's identity, the console's "today" — must ask it
     here; a plain ``.date()`` flips at UTC midnight, in the middle of the day
     the merchant is living. Without a run (production, GCP mode, evals) the

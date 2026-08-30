@@ -4162,7 +4162,7 @@ The Lab and sandbox engine behind these routes is specified in §23. `reset` is 
 | POST | `/v1/scenarios/{scenario_id}/pause` | Freezes the business clock |
 | POST | `/v1/scenarios/{scenario_id}/continue` | Resumes the clock past a completed timeline → run status `extended` (§23) |
 | GET | `/v1/scenarios/runs/{run_id}` | Run document with the live clock block; 404 unknown |
-| GET | `/v1/scenarios/runs/{run_id}/events` | The playback log: injected events merged with sandbox events and storefront purchases from the run's business-time interval |
+| GET | `/v1/scenarios/runs/{run_id}/events` | The playback log: timeline events plus every supported live commerce event inside the run's business-time interval, store-scoped and deduplicated |
 | GET | `/v1/scenarios/runs/{run_id}/causal-feed` | The operations journal: detector runs grouped into causal cycles by `correlation_id`, material cycles told end to end, quiet days collapsed to one vigilance aggregate (§23) |
 | GET | `/v1/sandbox/perturbations` | The palette catalog: 5 recipes, server-composed targets, intensities |
 | POST | `/v1/sandbox/perturbations/{recipe_id}` | Synthesises the recipe's raw events through the ordinary ingestion path; **409 unless the latest scenario run is `running` or `extended`**; ≤ 200 events per injection (§23) |
@@ -4796,6 +4796,15 @@ on the real clock (`clock.now()`), because the interpolated virtual clock varies
 time scale, and outcomes must never depend on machine load (§12.3). Reset — ending the simulation — returns
 every surface to real time and erases the simulation data, the active goal included.
 
+A reset anchors the run at 08:00 UTC, the hour the shop opens: a business day runs 08:00 → 08:00, so the
+08:00–02:00 trading day below lies inside one business day and every surface that buckets by day — Lab day
+cards, the Console's daily sales, the morning brief's identity — cuts at the same boundary; timeline offsets
+count from that opening. A fresh `ready` run freezes there; each manual step advances the
+persisted business clock to the entry's virtual instant **before** the raw event enters the ordinary ingestion
+path, so detectors, tools and live reads observe the event's own business time. The 08:00–02:00 arrival
+profile described below applies only to pre-authored scenario commerce flow. It is not an opening-hours rule:
+a storefront, sandbox or direct commerce event submitted at 04:00 is accepted and remains stamped 04:00.
+
 ### The live run and the week grid
 
 The live run page renders, in order:
@@ -4818,7 +4827,10 @@ The live run page renders, in order:
 5. Aggregated business activity: raw events collapse into merchant facts with their business-time stamps —
    orders per product per day ("Customers purchased N units of X in M minutes."), sessions ("N shopping
    sessions completed; K resulted in a purchase."), checkout waves with the top abandonment reason,
-   inventory, inbound, cost and campaign lines. The merchant never reads an event name.
+   inventory, inbound, cost and campaign lines. Generated scenario flow carries a server-owned
+   `source_context.scenario_day`, so it remains on its authored trading-day card; live activity without
+   that marker is assigned from its actual business timestamp, cut at the run's 08:00 day boundary. The merchant never reads an event
+   name.
 6. The **final goal report** when the week completes: the operating-summary sentence and the §9.6 goal
    summary strip, as the goal's closing account.
 7. Run controls.
@@ -4838,7 +4850,7 @@ nothing material says so: "No material business change was recorded this day."
 
 Each day card also carries a distinct `Daily review` fact: the business-time instant at which
 `goal.daily_review_due` closed that day (the day named by the event's `virtual_day`, since the review fires
-on the next midnight boundary) and the gate's outcome in merchant wording — paired client-side with the
+on the next day boundary — 08:00, the opening of the following day) and the gate's outcome in merchant wording — paired client-side with the
 persisted `daily_review_gate` detector runs and worded by the same five-outcome table as the Console's daily
 pulse (§22.2).
 
@@ -4920,9 +4932,13 @@ disables it outside a live run with the same line the API's 409 carries, shows t
 without a goal, and confirms an injection with its summary at its business-time instant — "watch the feed."
 An injection immediately revalidates the journal and the activity aggregate.
 
-`GET /v1/scenarios/runs/{run_id}/events` merges timeline events with sandbox activity and product-detail
-purchases committed inside the run's business-time interval. Storefront purchases keep
-`source = "storefront"` and are never labeled as merchant sandbox injection.
+`GET /v1/scenarios/runs/{run_id}/events` returns timeline events plus every supported live commerce event
+committed inside the run's business-time interval, regardless of whether it came from the sandbox, the
+product-detail storefront, or a direct commerce API call. The projection is store-scoped, time-bounded and
+deduplicated by `event_id`; seed history predates `virtual_start` and cannot leak into the playback log.
+Source identity is preserved — storefront purchases keep `source = "storefront"` and are never labeled as
+merchant sandbox injection. A live purchase at 04:00 therefore remains visible at 04:00 and traverses the
+same inventory and detector path as one at 14:00.
 
 **Reaction latency is a product requirement, not a demo trick.** With a real model, a `medium` perturbation
 must produce a visible reaction within 10–30 seconds: the detector run and its journal entry appear within
@@ -4963,7 +4979,7 @@ correlation id, one cycle.
   "Does not affect the current goal", `SEVERITY_NOT_INCREASED` → "No worse than already known",
   `THRESHOLD_EXCEEDED` → "Crossed its alert line".
 - Each day carries its `daily_review_gate` outcome pinned to the day it reviewed (the event's
-  `virtual_day`, since the review fires on the next midnight boundary), rendered "Daily review —
+  `virtual_day`, since the review fires on the next day boundary, the following 08:00), rendered "Daily review —
   <outcome>." with the shared wording table; gate rows are kept apart from ordinary cycles.
 - The endpoint is a pure read on business time — it never writes anything, the scenario-run document
   included — days bucket against the run's `virtual_start` (`date = virtual_start + (day − 1)`), and the
@@ -4990,9 +5006,10 @@ Seven scenarios, one per detector (§14) — the directory id need not equal the
 | Overstock risk | `overstock` | 10 |
 | Checkout friction | `checkout_friction` | 103 |
 
-Each detector scenario spans one virtual day (maximum offset 86,400 s) with one `advance_day` and two
-`expect` entries, and declares `time_scale: 4000`. At the declared pace with the fake backend, playback of
-one virtual day is ~22 seconds of real time and each individual scenario completes in under 90 seconds —
+Each detector scenario spans one virtual day with one `advance_day` and two `expect` entries, and declares
+`time_scale: 4000`. Its named commerce flows fall inside the 08:00–02:00 trading window while fixed business
+and verification anchors retain explicit authored instants. At the declared pace with the fake backend,
+playback of one virtual day is ~22 seconds of real time and each individual scenario completes in under 90 seconds —
 that is the pure-playback bound. Under the shipped `MARGVIA_TIME_SCALE=300` with a real model, the same
 virtual day is 288 seconds of playback plus model latency: the honest expectation is minutes, not seconds,
 and it is the price of demonstrating a real model reacting on a live clock (§26).
@@ -5001,11 +5018,19 @@ and it is the price of demonstrating a real model reacting on a live clock (§26
 > configured backend; today it states a fixed "About one minute" for every detector scenario regardless of
 > configuration.
 
-> **Pending (v3):** timeline events spread deterministically over the shop's day — a realistic intraday
-> profile from 08:00 to 02:00, generated per `scenario_id` — with the week's narrative beats (verification
-> windows, daily-review instants, the post-rollback read timing) re-authorised against that profile. Today
-> the committed weekly timeline bunches each day's events into its first ~80 minutes, an e2e convenience
-> from the compressed-clock era.
+Scenario commerce flow is now spread deterministically through named `arrival_profiles` in each committed
+`scenario.json`. The compiler uses a conditional non-homogeneous Poisson process: it distributes the exact
+authored count across hourly rate buckets, then samples each arrival within its bucket, with a stable SHA-256
+seed derived from scenario and profile identity. Only orders, sessions and checkouts carrying
+`arrival_profile` are rescheduled; inventory adjustments, cost changes, campaign syncs, verification reads
+and other narrative anchors keep explicit times. Profile windows are authored as times of day, but every
+compiled `at_offset_s` counts from the day's opening, because the run day is anchored at 08:00: the
+generated profile covers 08:00–02:00, crosses midnight, and still lies inside its authored business day
+(`scenario_day`) on every surface — the Console's daily sales bucket by the same `business_day_date`. It
+never constrains live commerce, which remains accepted and stamped at the actual business time at every
+hour. Daily-review scheduling and attribution are unchanged: the review fires on the next day boundary
+(the following 08:00, exactly when the morning brief's window opens) and its row still uses
+`payload.virtual_day`.
 
 ### Integrated week scenario
 
@@ -8247,7 +8272,6 @@ in the same change.
 | Terraform applied to a real project: the stack is committed and validates, but no GCP resource exists and no real Gemini call has been made | §3, §19.2, §30 | The GCP day (`docs/gcp-connection.md`): apply, deploy, smoke the Vertex backend — the submission's hard eligibility requirement |
 | Billing budget enabled on the submission project (`enable_billing_budget` defaults off) | §26 | Turning the Terraform flag on before the GCP day |
 | Inbound W3C `traceparent` extraction on HTTP hops: outbound propagation is written and tested, but internal HTTP handlers do not yet call the existing `extract_context` | §19.6 (referenced by §24.3) | Wiring `margvia_obs.extract_context` into the internal HTTP handlers the way bus pushes already attach `attrs_extract`; verified against Cloud Trace on the GCP day |
-| Scenario intraday event profile: each committed day's events currently bunch into its first ~80 minutes (an e2e convenience) | §23 | Regenerating the committed weekly timeline so events spread deterministically over the shop's day (08:00–02:00) with the week's narrative beats re-authored |
 | Unclamped `available_inventory(on_hand, reserved)` helper: exported but unused by the live path and missing the `max(…, 0)` clamp | §11 | Aligning the helper with the normative availability projection, or removing it |
 | Evidence map on the `DetectorRun`: suppressed evaluations persist only observed/threshold/impact today | §13.2, §25 | Persisting the same evidence dictionary a triggered evaluation carries, so the Console can show *why not* with full numbers |
 | Hysteresis as a system property: bind the committed `resolve_*` values as the code-enforced minimum `success_threshold` per signal type | §13.4 | A plan-validation floor per signal type, so no model output can weaken the resolution bar |

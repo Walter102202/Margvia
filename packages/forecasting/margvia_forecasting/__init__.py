@@ -6,6 +6,7 @@ here so consumers can import from ``margvia_forecasting`` directly.
 """
 
 from margvia_forecasting.affinity import confidence, lift, support
+from margvia_forecasting.arrivals import conditional_poisson_arrival_offsets
 from margvia_forecasting.forecast import (
     adjusted_forecast,
     forecast_daily_demand,
@@ -34,6 +35,7 @@ __all__ = [
     "checkout_completion_rate",
     "cogs",
     "confidence",
+    "conditional_poisson_arrival_offsets",
     "conversion_rate",
     "days_of_supply",
     "forecast_daily_demand",

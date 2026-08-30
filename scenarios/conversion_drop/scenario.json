@@ -12,7 +12,7 @@
     },
     {
       "kind": "event",
-      "at_offset_s": 0,
+      "at_offset_s": 1164,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_001",
@@ -27,11 +27,12 @@
           "referrer": "coupon-aggregator"
         }
       },
-      "note": "Low-intent burst: 120 sessions in ~30 virtual minutes, only 4 convert (0.033)."
+      "note": "Low-intent burst: 120 sessions through the trading day, only 4 convert (0.033).",
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 15,
+      "at_offset_s": 2436,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_002",
@@ -44,11 +45,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 30,
+      "at_offset_s": 2628,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_003",
@@ -63,11 +65,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 45,
+      "at_offset_s": 3011,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_004",
@@ -81,11 +84,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 60,
+      "at_offset_s": 3871,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_005",
@@ -99,11 +103,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 75,
+      "at_offset_s": 4246,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_006",
@@ -116,11 +121,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 90,
+      "at_offset_s": 4491,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_007",
@@ -134,11 +140,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 105,
+      "at_offset_s": 4669,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_008",
@@ -151,11 +158,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 120,
+      "at_offset_s": 4802,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_009",
@@ -170,11 +178,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 135,
+      "at_offset_s": 5147,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_010",
@@ -188,11 +197,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 150,
+      "at_offset_s": 5583,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_011",
@@ -206,11 +216,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 165,
+      "at_offset_s": 5811,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_012",
@@ -223,11 +234,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 180,
+      "at_offset_s": 5971,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_013",
@@ -241,11 +253,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 195,
+      "at_offset_s": 6347,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_014",
@@ -258,11 +271,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 210,
+      "at_offset_s": 6607,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_015",
@@ -277,11 +291,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 225,
+      "at_offset_s": 6681,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_016",
@@ -295,11 +310,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 240,
+      "at_offset_s": 7223,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_017",
@@ -313,11 +329,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 255,
+      "at_offset_s": 7312,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_018",
@@ -330,11 +347,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 270,
+      "at_offset_s": 7703,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_019",
@@ -348,11 +366,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 285,
+      "at_offset_s": 7740,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_020",
@@ -365,11 +384,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 300,
+      "at_offset_s": 7745,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_021",
@@ -384,11 +404,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 305,
+      "at_offset_s": 7802,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_conv_01",
@@ -399,11 +420,12 @@
           }
         ],
         "session_id": "ses_scn_conv_021"
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 315,
+      "at_offset_s": 7830,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_022",
@@ -417,11 +439,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 330,
+      "at_offset_s": 7978,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_023",
@@ -435,11 +458,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 345,
+      "at_offset_s": 8022,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_024",
@@ -452,11 +476,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 360,
+      "at_offset_s": 8173,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_025",
@@ -470,11 +495,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 375,
+      "at_offset_s": 8185,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_026",
@@ -487,11 +513,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 390,
+      "at_offset_s": 8239,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_027",
@@ -506,11 +533,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 405,
+      "at_offset_s": 8287,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_028",
@@ -524,11 +552,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 420,
+      "at_offset_s": 8854,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_029",
@@ -542,11 +571,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 435,
+      "at_offset_s": 8876,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_030",
@@ -559,11 +589,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 450,
+      "at_offset_s": 8881,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_031",
@@ -577,11 +608,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 465,
+      "at_offset_s": 9066,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_032",
@@ -594,11 +626,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 480,
+      "at_offset_s": 9088,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_033",
@@ -613,11 +646,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 495,
+      "at_offset_s": 9142,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_034",
@@ -631,11 +665,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 510,
+      "at_offset_s": 9181,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_035",
@@ -649,11 +684,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 525,
+      "at_offset_s": 9210,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_036",
@@ -666,11 +702,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 540,
+      "at_offset_s": 9461,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_037",
@@ -684,11 +721,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 555,
+      "at_offset_s": 9528,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_038",
@@ -701,11 +739,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 570,
+      "at_offset_s": 9587,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_039",
@@ -720,11 +759,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 585,
+      "at_offset_s": 9761,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_040",
@@ -738,11 +778,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 600,
+      "at_offset_s": 9783,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_041",
@@ -756,11 +797,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 615,
+      "at_offset_s": 9786,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_042",
@@ -773,11 +815,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 630,
+      "at_offset_s": 10001,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_043",
@@ -791,11 +834,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 645,
+      "at_offset_s": 10155,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_044",
@@ -808,11 +852,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 660,
+      "at_offset_s": 10317,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_045",
@@ -827,11 +872,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 675,
+      "at_offset_s": 10587,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_046",
@@ -845,11 +891,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 690,
+      "at_offset_s": 10659,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_047",
@@ -863,11 +910,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 705,
+      "at_offset_s": 10674,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_048",
@@ -880,11 +928,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 720,
+      "at_offset_s": 10803,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_049",
@@ -898,11 +947,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 735,
+      "at_offset_s": 11188,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_050",
@@ -915,11 +965,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 750,
+      "at_offset_s": 11409,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_051",
@@ -934,11 +985,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 755,
+      "at_offset_s": 11471,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_conv_02",
@@ -949,11 +1001,12 @@
           }
         ],
         "session_id": "ses_scn_conv_051"
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 765,
+      "at_offset_s": 11537,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_052",
@@ -967,11 +1020,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 780,
+      "at_offset_s": 11645,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_053",
@@ -985,11 +1039,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 795,
+      "at_offset_s": 11682,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_054",
@@ -1002,11 +1057,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 810,
+      "at_offset_s": 11835,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_055",
@@ -1020,11 +1076,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 825,
+      "at_offset_s": 11843,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_056",
@@ -1037,11 +1094,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 840,
+      "at_offset_s": 11970,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_057",
@@ -1056,11 +1114,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 855,
+      "at_offset_s": 12042,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_058",
@@ -1074,11 +1133,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 870,
+      "at_offset_s": 12329,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_059",
@@ -1092,11 +1152,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 885,
+      "at_offset_s": 12474,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_060",
@@ -1109,11 +1170,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 900,
+      "at_offset_s": 12630,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_061",
@@ -1127,11 +1189,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 915,
+      "at_offset_s": 12641,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_062",
@@ -1144,11 +1207,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 930,
+      "at_offset_s": 12731,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_063",
@@ -1163,11 +1227,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 945,
+      "at_offset_s": 12761,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_064",
@@ -1181,11 +1246,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 960,
+      "at_offset_s": 12772,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_065",
@@ -1199,11 +1265,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 975,
+      "at_offset_s": 12905,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_066",
@@ -1216,11 +1283,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 990,
+      "at_offset_s": 13007,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_067",
@@ -1234,11 +1302,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1005,
+      "at_offset_s": 13160,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_068",
@@ -1251,11 +1320,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1020,
+      "at_offset_s": 13218,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_069",
@@ -1270,11 +1340,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1035,
+      "at_offset_s": 13437,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_070",
@@ -1288,11 +1359,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1050,
+      "at_offset_s": 14017,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_071",
@@ -1306,11 +1378,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1065,
+      "at_offset_s": 14078,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_072",
@@ -1323,11 +1396,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1080,
+      "at_offset_s": 14189,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_073",
@@ -1341,11 +1415,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1095,
+      "at_offset_s": 14275,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_074",
@@ -1358,11 +1433,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1110,
+      "at_offset_s": 14403,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_075",
@@ -1377,11 +1453,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1125,
+      "at_offset_s": 14436,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_076",
@@ -1395,11 +1472,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1140,
+      "at_offset_s": 14648,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_077",
@@ -1413,11 +1491,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1155,
+      "at_offset_s": 14797,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_078",
@@ -1430,11 +1509,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1170,
+      "at_offset_s": 14930,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_079",
@@ -1448,11 +1528,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1185,
+      "at_offset_s": 15201,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_080",
@@ -1465,11 +1546,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1200,
+      "at_offset_s": 15316,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_081",
@@ -1484,11 +1566,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1205,
+      "at_offset_s": 15364,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_conv_03",
@@ -1499,11 +1582,12 @@
           }
         ],
         "session_id": "ses_scn_conv_081"
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1215,
+      "at_offset_s": 15405,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_082",
@@ -1517,11 +1601,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1230,
+      "at_offset_s": 15422,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_083",
@@ -1535,11 +1620,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1245,
+      "at_offset_s": 15507,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_084",
@@ -1552,11 +1638,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1260,
+      "at_offset_s": 15706,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_085",
@@ -1570,11 +1657,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1275,
+      "at_offset_s": 15775,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_086",
@@ -1587,11 +1675,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1290,
+      "at_offset_s": 15855,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_087",
@@ -1606,11 +1695,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1305,
+      "at_offset_s": 16014,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_088",
@@ -1624,11 +1714,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1320,
+      "at_offset_s": 16111,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_089",
@@ -1642,11 +1733,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1335,
+      "at_offset_s": 16158,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_090",
@@ -1659,11 +1751,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1350,
+      "at_offset_s": 16238,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_091",
@@ -1677,11 +1770,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1365,
+      "at_offset_s": 16350,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_092",
@@ -1694,11 +1788,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1380,
+      "at_offset_s": 16415,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_093",
@@ -1713,11 +1808,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1395,
+      "at_offset_s": 16781,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_094",
@@ -1731,11 +1827,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1410,
+      "at_offset_s": 16866,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_095",
@@ -1749,11 +1846,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1425,
+      "at_offset_s": 16886,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_096",
@@ -1766,11 +1864,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1440,
+      "at_offset_s": 17063,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_097",
@@ -1784,11 +1883,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1455,
+      "at_offset_s": 17122,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_098",
@@ -1801,11 +1901,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1470,
+      "at_offset_s": 17256,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_099",
@@ -1820,11 +1921,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1485,
+      "at_offset_s": 17324,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_100",
@@ -1838,11 +1940,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1500,
+      "at_offset_s": 17862,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_101",
@@ -1856,11 +1959,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1515,
+      "at_offset_s": 18156,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_102",
@@ -1873,11 +1977,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1530,
+      "at_offset_s": 18228,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_103",
@@ -1891,11 +1996,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1545,
+      "at_offset_s": 18251,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_104",
@@ -1908,11 +2014,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1560,
+      "at_offset_s": 18435,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_105",
@@ -1927,11 +2034,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1575,
+      "at_offset_s": 18641,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_106",
@@ -1945,11 +2053,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1580,
+      "at_offset_s": 18852,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_conv_04",
@@ -1960,11 +2069,12 @@
           }
         ],
         "session_id": "ses_scn_conv_106"
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1590,
+      "at_offset_s": 19019,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_107",
@@ -1978,11 +2088,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1605,
+      "at_offset_s": 19131,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_108",
@@ -1995,11 +2106,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1620,
+      "at_offset_s": 19251,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_109",
@@ -2013,11 +2125,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1635,
+      "at_offset_s": 19359,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_110",
@@ -2030,11 +2143,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1650,
+      "at_offset_s": 19490,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_111",
@@ -2049,11 +2163,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1665,
+      "at_offset_s": 19738,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_112",
@@ -2067,11 +2182,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1680,
+      "at_offset_s": 19906,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_113",
@@ -2085,11 +2201,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1695,
+      "at_offset_s": 19975,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_114",
@@ -2102,11 +2219,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1710,
+      "at_offset_s": 20240,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_115",
@@ -2120,11 +2238,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1725,
+      "at_offset_s": 20552,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_116",
@@ -2137,11 +2256,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1740,
+      "at_offset_s": 20785,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_117",
@@ -2156,11 +2276,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1755,
+      "at_offset_s": 21059,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_118",
@@ -2174,11 +2295,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1770,
+      "at_offset_s": 21201,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_119",
@@ -2192,11 +2314,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 1785,
+      "at_offset_s": 21400,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_120",
@@ -2209,16 +2332,12 @@
         "source_context": {
           "referrer": "coupon-aggregator"
         }
-      }
-    },
-    {
-      "kind": "expect",
-      "at_offset_s": 1830,
-      "note": "Trigger arithmetic (PRD 14.2, at the anchor): current 24h window = 46 seed + 120 injected = 166 sessions >= 100; conversion = (7 + 4) / 166 = 0.0663 vs baseline 0.1705 -> relative drop 0.6112 >= 0.25. Estimated impact = (0.1705 - 0.0663) x 166 sessions x $45.96 AOV = $794.90 >= $100 materiality."
+      },
+      "arrival_profile": "d0-low-intent"
     },
     {
       "kind": "event",
-      "at_offset_s": 2100,
+      "at_offset_s": 28896,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r001",
@@ -2233,11 +2352,12 @@
           "referrer": "organic"
         }
       },
-      "note": "Recovery traffic responding to the storefront fix: 150 organic sessions over ~1 virtual hour converting at 25%, so the mitigation's one-day verification window observes conversion back above its success threshold (PRD 9.5 SUCCESS -> incident RESOLVED)."
+      "note": "Recovery traffic responding to the storefront fix: 150 organic sessions over the evening converting at 25%, so the mitigation's one-day verification window observes conversion back above its success threshold (PRD 9.5 SUCCESS -> incident RESOLVED).",
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2124,
+      "at_offset_s": 29147,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r002",
@@ -2251,11 +2371,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2148,
+      "at_offset_s": 29367,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r003",
@@ -2269,11 +2390,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2172,
+      "at_offset_s": 30023,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r004",
@@ -2287,11 +2409,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2196,
+      "at_offset_s": 30322,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r005",
@@ -2305,11 +2428,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2220,
+      "at_offset_s": 30945,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r006",
@@ -2323,11 +2447,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2244,
+      "at_offset_s": 30954,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r007",
@@ -2341,11 +2466,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2268,
+      "at_offset_s": 31078,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r008",
@@ -2359,11 +2485,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2292,
+      "at_offset_s": 31246,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r009",
@@ -2377,11 +2504,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2316,
+      "at_offset_s": 31367,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r010",
@@ -2395,11 +2523,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2340,
+      "at_offset_s": 31819,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r011",
@@ -2413,11 +2542,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2364,
+      "at_offset_s": 31835,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r012",
@@ -2431,11 +2561,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2388,
+      "at_offset_s": 31900,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r013",
@@ -2449,11 +2580,17 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
+    },
+    {
+      "kind": "expect",
+      "at_offset_s": 32133,
+      "note": "Trigger arithmetic (PRD 14.2, at the anchor): current 24h window = 46 seed + 120 injected = 166 sessions >= 100; conversion = (7 + 4) / 166 = 0.0663 vs baseline 0.1705 -> relative drop 0.6112 >= 0.25. Estimated impact = (0.1705 - 0.0663) x 166 sessions x $45.96 AOV = $794.90 >= $100 materiality."
     },
     {
       "kind": "event",
-      "at_offset_s": 2412,
+      "at_offset_s": 32529,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r014",
@@ -2467,11 +2604,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2436,
+      "at_offset_s": 33457,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r015",
@@ -2485,11 +2623,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2460,
+      "at_offset_s": 33746,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r016",
@@ -2503,11 +2642,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2484,
+      "at_offset_s": 33781,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r017",
@@ -2521,11 +2661,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2508,
+      "at_offset_s": 34186,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r018",
@@ -2539,11 +2680,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2532,
+      "at_offset_s": 34336,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r019",
@@ -2557,11 +2699,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2556,
+      "at_offset_s": 34526,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r020",
@@ -2575,11 +2718,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2580,
+      "at_offset_s": 35236,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r021",
@@ -2593,11 +2737,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2604,
+      "at_offset_s": 35445,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r022",
@@ -2611,11 +2756,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2628,
+      "at_offset_s": 35487,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r023",
@@ -2629,11 +2775,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2652,
+      "at_offset_s": 35676,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r024",
@@ -2647,11 +2794,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2676,
+      "at_offset_s": 36056,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r025",
@@ -2665,11 +2813,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2700,
+      "at_offset_s": 36400,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r026",
@@ -2683,11 +2832,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2724,
+      "at_offset_s": 36482,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r027",
@@ -2701,11 +2851,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2748,
+      "at_offset_s": 36768,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r028",
@@ -2719,11 +2870,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2772,
+      "at_offset_s": 36777,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r029",
@@ -2737,11 +2889,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2796,
+      "at_offset_s": 36844,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r030",
@@ -2755,11 +2908,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2820,
+      "at_offset_s": 36910,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r031",
@@ -2773,11 +2927,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2844,
+      "at_offset_s": 37211,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r032",
@@ -2791,11 +2946,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2868,
+      "at_offset_s": 37354,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r033",
@@ -2809,11 +2965,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2892,
+      "at_offset_s": 37747,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r034",
@@ -2827,11 +2984,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2916,
+      "at_offset_s": 39289,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r035",
@@ -2845,11 +3003,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2940,
+      "at_offset_s": 39721,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r036",
@@ -2863,11 +3022,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2964,
+      "at_offset_s": 39797,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r037",
@@ -2881,11 +3041,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 2988,
+      "at_offset_s": 39887,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r038",
@@ -2899,11 +3060,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3012,
+      "at_offset_s": 39969,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r039",
@@ -2917,11 +3079,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3036,
+      "at_offset_s": 40257,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r040",
@@ -2935,11 +3098,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3060,
+      "at_offset_s": 40258,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r041",
@@ -2953,11 +3117,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3084,
+      "at_offset_s": 40299,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r042",
@@ -2971,11 +3136,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3108,
+      "at_offset_s": 40456,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r043",
@@ -2989,11 +3155,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3132,
+      "at_offset_s": 40651,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r044",
@@ -3007,11 +3174,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3156,
+      "at_offset_s": 40692,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r045",
@@ -3025,11 +3193,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3180,
+      "at_offset_s": 40751,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r046",
@@ -3043,11 +3212,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3204,
+      "at_offset_s": 40973,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r047",
@@ -3061,11 +3231,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3228,
+      "at_offset_s": 41228,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r048",
@@ -3079,11 +3250,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3252,
+      "at_offset_s": 41489,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r049",
@@ -3097,11 +3269,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3276,
+      "at_offset_s": 41652,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r050",
@@ -3115,11 +3288,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3300,
+      "at_offset_s": 41766,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r051",
@@ -3133,11 +3307,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3324,
+      "at_offset_s": 41775,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r052",
@@ -3151,11 +3326,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3348,
+      "at_offset_s": 41871,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r053",
@@ -3169,11 +3345,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3372,
+      "at_offset_s": 41954,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r054",
@@ -3187,11 +3364,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3396,
+      "at_offset_s": 42078,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r055",
@@ -3205,11 +3383,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3420,
+      "at_offset_s": 42116,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r056",
@@ -3223,11 +3402,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3444,
+      "at_offset_s": 42228,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r057",
@@ -3241,11 +3421,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3468,
+      "at_offset_s": 42249,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r058",
@@ -3259,11 +3440,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3492,
+      "at_offset_s": 42879,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r059",
@@ -3277,11 +3459,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3516,
+      "at_offset_s": 43163,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r060",
@@ -3295,11 +3478,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3540,
+      "at_offset_s": 43355,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r061",
@@ -3313,11 +3497,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3564,
+      "at_offset_s": 43376,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r062",
@@ -3331,11 +3516,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3588,
+      "at_offset_s": 43401,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r063",
@@ -3349,11 +3535,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3612,
+      "at_offset_s": 43543,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r064",
@@ -3367,11 +3554,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3636,
+      "at_offset_s": 44027,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r065",
@@ -3385,11 +3573,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3660,
+      "at_offset_s": 44087,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r066",
@@ -3403,11 +3592,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3684,
+      "at_offset_s": 44231,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r067",
@@ -3421,11 +3611,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3708,
+      "at_offset_s": 44338,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r068",
@@ -3439,11 +3630,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3732,
+      "at_offset_s": 44397,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r069",
@@ -3457,11 +3649,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3756,
+      "at_offset_s": 44717,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r070",
@@ -3475,11 +3668,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3780,
+      "at_offset_s": 44834,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r071",
@@ -3493,11 +3687,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3804,
+      "at_offset_s": 44889,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r072",
@@ -3511,11 +3706,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3828,
+      "at_offset_s": 44990,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r073",
@@ -3529,11 +3725,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3852,
+      "at_offset_s": 45229,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r074",
@@ -3547,11 +3744,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3876,
+      "at_offset_s": 45275,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r075",
@@ -3565,11 +3763,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3900,
+      "at_offset_s": 45333,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r076",
@@ -3583,11 +3782,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3924,
+      "at_offset_s": 45495,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r077",
@@ -3601,11 +3801,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3948,
+      "at_offset_s": 45521,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r078",
@@ -3619,11 +3820,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3972,
+      "at_offset_s": 45638,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r079",
@@ -3637,11 +3839,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 3996,
+      "at_offset_s": 46221,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r080",
@@ -3655,11 +3858,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4020,
+      "at_offset_s": 46353,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r081",
@@ -3673,11 +3877,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4044,
+      "at_offset_s": 46449,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r082",
@@ -3691,11 +3896,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4068,
+      "at_offset_s": 46523,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r083",
@@ -3709,11 +3915,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4092,
+      "at_offset_s": 46790,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r084",
@@ -3727,11 +3934,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4116,
+      "at_offset_s": 46837,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r085",
@@ -3745,11 +3953,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4140,
+      "at_offset_s": 46865,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r086",
@@ -3763,11 +3972,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4164,
+      "at_offset_s": 46997,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r087",
@@ -3781,11 +3991,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4188,
+      "at_offset_s": 47279,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r088",
@@ -3799,11 +4010,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4212,
+      "at_offset_s": 47558,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r089",
@@ -3817,11 +4029,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4236,
+      "at_offset_s": 47632,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r090",
@@ -3835,11 +4048,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4260,
+      "at_offset_s": 47933,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r091",
@@ -3853,11 +4067,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4284,
+      "at_offset_s": 47941,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r092",
@@ -3871,11 +4086,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4308,
+      "at_offset_s": 47991,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r093",
@@ -3889,11 +4105,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4332,
+      "at_offset_s": 48078,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r094",
@@ -3907,11 +4124,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4356,
+      "at_offset_s": 48083,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r095",
@@ -3925,11 +4143,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4380,
+      "at_offset_s": 48316,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r096",
@@ -3943,11 +4162,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4404,
+      "at_offset_s": 48384,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r097",
@@ -3961,11 +4181,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4428,
+      "at_offset_s": 48914,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r098",
@@ -3979,11 +4200,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4452,
+      "at_offset_s": 49253,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r099",
@@ -3997,11 +4219,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4476,
+      "at_offset_s": 49262,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r100",
@@ -4015,11 +4238,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4500,
+      "at_offset_s": 49436,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r101",
@@ -4033,11 +4257,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4524,
+      "at_offset_s": 49583,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r102",
@@ -4051,11 +4276,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4548,
+      "at_offset_s": 49635,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r103",
@@ -4069,11 +4295,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4572,
+      "at_offset_s": 49764,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r104",
@@ -4087,11 +4314,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4596,
+      "at_offset_s": 49777,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r105",
@@ -4105,11 +4333,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4620,
+      "at_offset_s": 50404,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r106",
@@ -4123,11 +4352,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4644,
+      "at_offset_s": 50614,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r107",
@@ -4141,11 +4371,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4668,
+      "at_offset_s": 50867,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r108",
@@ -4159,11 +4390,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4692,
+      "at_offset_s": 51102,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r109",
@@ -4177,11 +4409,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4716,
+      "at_offset_s": 51160,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r110",
@@ -4195,11 +4428,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4740,
+      "at_offset_s": 51173,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r111",
@@ -4213,11 +4447,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4764,
+      "at_offset_s": 51360,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r112",
@@ -4231,11 +4466,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4788,
+      "at_offset_s": 51701,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r113",
@@ -4249,11 +4485,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4812,
+      "at_offset_s": 51722,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r114",
@@ -4267,11 +4504,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4836,
+      "at_offset_s": 51876,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r115",
@@ -4285,11 +4523,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4860,
+      "at_offset_s": 51883,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r116",
@@ -4303,11 +4542,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4884,
+      "at_offset_s": 51924,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r117",
@@ -4321,11 +4561,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4908,
+      "at_offset_s": 51953,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r118",
@@ -4339,11 +4580,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4932,
+      "at_offset_s": 52418,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r119",
@@ -4357,11 +4599,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4956,
+      "at_offset_s": 52619,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r120",
@@ -4375,11 +4618,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 4980,
+      "at_offset_s": 52662,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r121",
@@ -4393,11 +4637,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5004,
+      "at_offset_s": 52765,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r122",
@@ -4411,11 +4656,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5028,
+      "at_offset_s": 53003,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r123",
@@ -4429,11 +4675,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5052,
+      "at_offset_s": 53658,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r124",
@@ -4447,11 +4694,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5076,
+      "at_offset_s": 53764,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r125",
@@ -4465,11 +4713,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5100,
+      "at_offset_s": 53786,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r126",
@@ -4483,11 +4732,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5124,
+      "at_offset_s": 53893,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r127",
@@ -4501,11 +4751,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5148,
+      "at_offset_s": 53950,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r128",
@@ -4519,11 +4770,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5172,
+      "at_offset_s": 54070,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r129",
@@ -4537,11 +4789,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5196,
+      "at_offset_s": 54096,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r130",
@@ -4555,11 +4808,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5220,
+      "at_offset_s": 54173,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r131",
@@ -4573,11 +4827,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5244,
+      "at_offset_s": 54903,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r132",
@@ -4591,11 +4846,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5268,
+      "at_offset_s": 55012,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r133",
@@ -4609,11 +4865,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5292,
+      "at_offset_s": 55170,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r134",
@@ -4627,11 +4884,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5316,
+      "at_offset_s": 55306,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r135",
@@ -4645,11 +4903,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5340,
+      "at_offset_s": 55410,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r136",
@@ -4663,11 +4922,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5364,
+      "at_offset_s": 55824,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r137",
@@ -4681,11 +4941,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5388,
+      "at_offset_s": 56057,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r138",
@@ -4699,11 +4960,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5412,
+      "at_offset_s": 56648,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r139",
@@ -4717,11 +4979,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5436,
+      "at_offset_s": 56696,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r140",
@@ -4735,11 +4998,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5460,
+      "at_offset_s": 56716,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r141",
@@ -4753,11 +5017,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5484,
+      "at_offset_s": 56942,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r142",
@@ -4771,11 +5036,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5508,
+      "at_offset_s": 57025,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r143",
@@ -4789,11 +5055,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5532,
+      "at_offset_s": 57039,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r144",
@@ -4807,11 +5074,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5556,
+      "at_offset_s": 57097,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r145",
@@ -4825,11 +5093,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5580,
+      "at_offset_s": 57174,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r146",
@@ -4843,11 +5112,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5604,
+      "at_offset_s": 57176,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r147",
@@ -4861,11 +5131,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5628,
+      "at_offset_s": 57273,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r148",
@@ -4879,11 +5150,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5652,
+      "at_offset_s": 57312,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r149",
@@ -4897,11 +5169,12 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 5676,
+      "at_offset_s": 57412,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_conv_r150",
@@ -4915,7 +5188,8 @@
         "source_context": {
           "referrer": "organic"
         }
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "advance_day",
@@ -4934,6 +5208,36 @@
       "metric": "conversion_relative_drop",
       "threshold": 0.25,
       "expected_observed_min": 0.4
+    }
+  },
+  "arrival_profiles": {
+    "d0-low-intent": {
+      "day": 0,
+      "start_offset_s": 28800,
+      "end_offset_s": 50400,
+      "hourly_rates": [
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        6.0
+      ]
+    },
+    "d0-recovery": {
+      "day": 0,
+      "start_offset_s": 57600,
+      "end_offset_s": 86400,
+      "hourly_rates": [
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        9.0,
+        8.0,
+        6.0
+      ]
     }
   }
 }

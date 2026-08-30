@@ -17,7 +17,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from margvia_domain.business_clock import (
+    OPEN_HOUR,
     business_day_date,
+    business_day_start,
     business_now_from_run,
     compute_business_clock,
     latest_scenario_run,
@@ -324,7 +326,7 @@ async def _last_daily_review(store: DocumentStore, store_id: str) -> dict[str, A
 #: 20:00 — whatever real instant the demo was reset at), never UTC midnight, so
 #: the window is anchored on the brief's own business date and never on an
 #: assumed midnight boundary.
-MORNING_BRIEF_OPENS_AT = time(8, 0)
+MORNING_BRIEF_OPENS_AT = time(OPEN_HOUR, 0)  # the shop's opening hour: a run day starts here
 MORNING_BRIEF_BUSINESS_WINDOW = timedelta(minutes=30)
 #: Real-time floor. At ``MARGVIA_TIME_SCALE=300`` a business half hour is six
 #: real seconds — the brief would flash past before it could be read — so the
@@ -417,7 +419,7 @@ def _to_cents(value: Decimal) -> int:
     return int(quantized * 100)
 
 
-def _order_date(order: dict) -> date | None:
+def _order_business_day(run: dict | None, order: dict) -> date | None:
     raw = order.get("occurred_at")
     if not raw:
         return None
@@ -425,20 +427,36 @@ def _order_date(order: dict) -> date | None:
         occurred_at = datetime.fromisoformat(str(raw))
     except ValueError:
         return None
-    if occurred_at.tzinfo is None:
-        occurred_at = occurred_at.replace(tzinfo=UTC)
-    return occurred_at.astimezone(UTC).date()
+    return date.fromisoformat(business_day_date(run, occurred_at))
+
+
+def business_day_opening(run: dict | None, day: date) -> datetime:
+    """The instant the business day labelled ``day`` opens.
+
+    During a run that is the run's own boundary (08:00 for a reset run, see
+    ``business_clock.business_day_open``); without one, UTC midnight — the same
+    rule ``business_day_date`` applies when labelling an instant, inverted.
+    """
+    midnight = datetime.combine(day, time.min, tzinfo=UTC)
+    start = business_day_start(run, midnight)
+    return start if start.date() == day else start + timedelta(days=1)
 
 
 async def build_daily_sales(
     platform: Platform, start_date: date, end_date: date
 ) -> dict[str, Any]:
-    """Aggregate order revenue by UTC day and product category."""
+    """Aggregate order revenue by business day and product category.
+
+    Days are cut where the run cuts them (``business_day_date``), so an order
+    at 01:00 lands on the trading day it belongs to — the same day the Lab's
+    cards and the morning brief count it in — not on the next calendar date.
+    """
     store = platform.store
     store_id = platform.settings.store_id
+    run = await latest_scenario_run(store, store_id)
     end_exclusive = end_date + timedelta(days=1)
-    start_iso = datetime.combine(start_date, time.min, tzinfo=UTC).isoformat()
-    end_iso = datetime.combine(end_exclusive, time.min, tzinfo=UTC).isoformat()
+    start_iso = business_day_opening(run, start_date).isoformat()
+    end_iso = business_day_opening(run, end_exclusive).isoformat()
 
     products = await store.query(PRODUCTS, [("store_id", "==", store_id)])
     category_by_sku = {
@@ -467,7 +485,7 @@ async def build_daily_sales(
     for order in orders:
         if order.get("store_id") != store_id or order.get("status") == "cancelled":
             continue
-        day = _order_date(order)
+        day = _order_business_day(run, order)
         if day is None or day not in buckets:
             continue
         for item in order.get("items") or []:

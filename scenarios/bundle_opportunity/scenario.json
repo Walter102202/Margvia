@@ -12,7 +12,7 @@
     },
     {
       "kind": "event",
-      "at_offset_s": 0,
+      "at_offset_s": 9737,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_01",
@@ -27,11 +27,12 @@
           }
         ]
       },
-      "note": "Co-purchase burst: 20 orders, each 2x HAIR-SHAMPOO-250 + 1x HAIR-CONDITIONER-250, within ~20 virtual minutes."
+      "note": "Co-purchase burst: 20 orders, each 2x HAIR-SHAMPOO-250 + 1x HAIR-CONDITIONER-250, spread across the trading day (08:00-02:00 UTC, scenarios/intraday.py).",
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 60,
+      "at_offset_s": 14649,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_02",
@@ -45,11 +46,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 120,
+      "at_offset_s": 15086,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_03",
@@ -63,11 +65,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 180,
+      "at_offset_s": 21018,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_04",
@@ -81,11 +84,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 240,
+      "at_offset_s": 22491,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_05",
@@ -99,11 +103,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 300,
+      "at_offset_s": 26427,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_06",
@@ -117,11 +122,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 360,
+      "at_offset_s": 26525,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_07",
@@ -135,11 +141,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 420,
+      "at_offset_s": 37763,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_08",
@@ -153,11 +160,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 480,
+      "at_offset_s": 41833,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_09",
@@ -171,11 +179,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 540,
+      "at_offset_s": 42186,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_10",
@@ -189,11 +198,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 600,
+      "at_offset_s": 44284,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_11",
@@ -207,11 +217,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 660,
+      "at_offset_s": 45204,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_12",
@@ -225,11 +236,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 720,
+      "at_offset_s": 45632,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_13",
@@ -243,11 +255,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 780,
+      "at_offset_s": 46251,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_14",
@@ -261,11 +274,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 840,
+      "at_offset_s": 47087,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_15",
@@ -279,11 +293,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 900,
+      "at_offset_s": 47783,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_16",
@@ -297,11 +312,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 960,
+      "at_offset_s": 51131,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_17",
@@ -315,11 +331,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 1020,
+      "at_offset_s": 53424,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_18",
@@ -333,11 +350,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 1080,
+      "at_offset_s": 56851,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_19",
@@ -351,11 +369,12 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "event",
-      "at_offset_s": 1140,
+      "at_offset_s": 57244,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_bnd_20",
@@ -369,12 +388,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-copurchases"
     },
     {
       "kind": "expect",
-      "at_offset_s": 1230,
-      "note": "Trigger arithmetic (PRD 14.5, at the anchor): after the burst, co-orders = 41 + 20 = 61 of 551 -> support 0.1107 >= 0.05, confidence 0.5041 >= 0.20, lift 2.8637 >= 1.5. Shampoo adjusted velocity = 0.70 x (9 + 40) / 7 + 0.30 x 1.8750 = 5.4625/day. Impact = 38.24 weekly shampoo units x (confidence - conditioner share) 0.3281 x discounted conditioner price $17.10 = $214.52 >= $100 materiality. Both SKUs hold >= 7 days of supply and a 10% bundle discount keeps margin ~0.60 >= the 0.30 goal minimum."
+      "at_offset_s": 57599,
+      "note": "Trigger arithmetic (PRD 14.5, at the final Poisson arrival): after the burst, support and confidence clear their 0.05 / 0.20 thresholds and lift = 2.9058 >= 1.5. Shampoo adjusted velocity and the conditioner attach gap keep estimated impact above the $100 materiality gate. Both SKUs hold >= 7 days of supply and a 10% bundle discount keeps margin ~0.60 >= the 0.30 goal minimum."
     },
     {
       "kind": "advance_day",
@@ -393,7 +413,31 @@
     "trigger": {
       "metric": "lift",
       "threshold": 1.5,
-      "expected_observed": 2.8637
+      "expected_observed": 2.9058
+    }
+  },
+  "arrival_profiles": {
+    "d0-copurchases": {
+      "day": 0,
+      "start_offset_s": 32400,
+      "end_offset_s": 86400,
+      "hourly_rates": [
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        6.0,
+        5.0,
+        5.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        9.0,
+        8.0,
+        6.0
+      ]
     }
   }
 }

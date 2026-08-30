@@ -30,6 +30,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from margvia_domain.business_clock import business_day_open
 from margvia_platform.local.bus import LocalEventBus
 from margvia_platform.local.store import InMemoryDocumentStore
 from margvia_platform.local.tasks import LocalTaskQueue
@@ -207,7 +208,8 @@ async def test_injected_events_are_marked_and_business_time_stamped(
 ):
     injection = ambient_drive.injections["checkout_errors"]
     assert injection["injected_events"] == 60
-    assert _parse_dt(injection["business_time"]) == ANCHOR
+    # The run opens at 08:00 (business_day_open), and so does its first injection.
+    assert _parse_dt(injection["business_time"]) == business_day_open(ANCHOR)
     for event_id in injection["event_ids"]:
         event = await ambient_drive.store.get("events", event_id)
         assert event is not None
@@ -215,7 +217,7 @@ async def test_injected_events_are_marked_and_business_time_stamped(
         assert event["source_context"]["sandbox"] is True
         assert event["source_context"]["recipe_id"] == "checkout_errors"
         # Business clock (frozen at the anchor here), never the wall clock path.
-        assert _parse_dt(event["occurred_at"]) == ANCHOR
+        assert _parse_dt(event["occurred_at"]) == business_day_open(ANCHOR)
 
 
 # --- acceptance: medium reliably trips the target detector -----------------------------

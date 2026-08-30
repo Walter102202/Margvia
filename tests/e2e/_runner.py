@@ -43,6 +43,7 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI
+from margvia_domain.business_clock import business_day_open
 from margvia_platform.local.bus import LocalEventBus
 from margvia_platform.local.store import InMemoryDocumentStore
 from margvia_platform.ports import Platform
@@ -402,7 +403,9 @@ async def drive_scenario(
                 limit is None or entry_offset_seconds(pending_extra[0]) <= limit
             ):
                 extra = pending_extra.pop(0)
-                occurred_at = ANCHOR + timedelta(seconds=entry_offset_seconds(extra))
+                occurred_at = business_day_open(ANCHOR) + timedelta(
+                    seconds=entry_offset_seconds(extra)
+                )
                 await tasks.deliver_due(occurred_at)
                 clock.advance_to(occurred_at)
                 payload = {"occurred_at": occurred_at.isoformat(), **dict(extra["payload"])}
@@ -414,10 +417,13 @@ async def drive_scenario(
 
         # Timeline playback through the engine's own step control, on virtual
         # time: deliver due deferred tasks, advance the clock, step one entry.
+        # Offsets count from the day's opening, exactly where the engine anchors
+        # the run (business_clock.business_day_open), so the driver's clock and
+        # the engine's business time never drift apart.
         for entry in definition.get("timeline") or []:
             offset = entry_offset_seconds(entry)
             await post_extra_due(offset)
-            target = ANCHOR + timedelta(seconds=offset)
+            target = business_day_open(ANCHOR) + timedelta(seconds=offset)
             await tasks.deliver_due(target)
             clock.advance_to(target)
             stepped = await client.post(f"/v1/scenarios/{scenario_id}/step")

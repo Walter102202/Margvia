@@ -36,6 +36,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from margvia_domain.business_clock import business_day_open
 from margvia_platform.local.bus import LocalEventBus
 from margvia_platform.local.store import InMemoryDocumentStore
 from margvia_platform.local.tasks import LocalTaskQueue
@@ -188,9 +189,16 @@ async def _drive_chain() -> Chain:
             if entry.get("kind") != "event":
                 continue
             payload = dict(entry["payload"])
-            payload["occurred_at"] = (
-                ANCHOR + timedelta(seconds=float(entry.get("at_offset_s", 0.0)))
-            ).isoformat()
+            # Offsets count from the day's opening, exactly as the engine
+            # anchors a run (business_clock.business_day_open).
+            occurred_at = business_day_open(ANCHOR) + timedelta(
+                seconds=float(entry.get("at_offset_s", 0.0))
+            )
+            # The real scenario engine publishes each entry's virtual instant
+            # before ingestion. Mirror that clock contract here so LoadContext,
+            # simulation and tools do not evaluate a 15:00 event at midnight.
+            clock.advance_to(occurred_at)
+            payload["occurred_at"] = occurred_at.isoformat()
             response = await client.post(entry["endpoint"], json=payload)
             assert response.status_code == 200, f"{entry['endpoint']}: {response.text}"
             body = response.json()

@@ -349,3 +349,40 @@ async def test_sales_total_cents_equals_the_sum_of_fractional_category_lines(
     assert day["by_category_cents"] == {"hair": 1, "skin": 1}
     assert day["total_cents"] == 2
     assert day["total_cents"] == sum(day["by_category_cents"].values())
+
+
+async def test_sales_days_are_cut_where_the_run_cuts_them(platform):
+    """A run anchored at 08:00 makes 01:00 orders part of the previous trading day —
+    the same day the Lab's cards and the morning brief count them in."""
+    store_id = platform.settings.store_id
+    await platform.store.put(
+        "scenario_runs",
+        "scn_open",
+        {
+            "scenario_run_id": "scn_open",
+            "store_id": store_id,
+            "status": "running",
+            "virtual_start": "2026-08-19T08:00:00+00:00",
+        },
+    )
+    for order_id, occurred_at in (
+        ("ord_morning", "2026-08-19T09:00:00+00:00"),
+        ("ord_after_midnight", "2026-08-20T01:00:00+00:00"),
+        ("ord_next_day", "2026-08-20T08:30:00+00:00"),
+    ):
+        await platform.store.put(
+            "orders",
+            order_id,
+            {
+                "order_id": order_id,
+                "store_id": store_id,
+                "status": "created",
+                "occurred_at": occurred_at,
+                "items": [{"sku": "X", "quantity": 1, "unit_price": 10.0, "item_discount": 0.0}],
+            },
+        )
+
+    sales = await build_daily_sales(platform, date(2026, 8, 19), date(2026, 8, 20))
+
+    totals = {row["date"]: row["total_cents"] for row in sales["days"]}
+    assert totals == {"2026-08-19": 2000, "2026-08-20": 1000}

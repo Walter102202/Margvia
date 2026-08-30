@@ -704,6 +704,44 @@ async def test_triggered_daily_review_also_makes_a_material_cycle(client, platfo
     }
 
 
+# --- authored scenario-day attribution -----------------------------------------------------------
+
+
+async def test_post_midnight_timeline_cycle_keeps_its_authored_scenario_day(
+    client, platform
+):
+    store = platform.store
+    await store.put("scenario_runs", RUN_ID, _run_doc())
+    occurred = T0 + timedelta(days=1, hours=1)
+    await store.put(
+        "events",
+        "e_late",
+        _event(
+            "e_late",
+            "c_late",
+            occurred,
+            source_context={"scenario": True, "scenario_day": 1},
+        ),
+    )
+    await store.put(
+        "detector_runs",
+        "dr_late",
+        _detector_run(
+            "dr_late",
+            "c_late",
+            "e_late",
+            "inventory_plan_at_risk",
+            "SUPPRESSED",
+            "BELOW_THRESHOLD",
+            occurred,
+        ),
+    )
+
+    body = await _feed(client)
+
+    assert [day["day"] for day in body["days"]] == [1]
+
+
 # --- no virtual_start ----------------------------------------------------------------------------
 
 

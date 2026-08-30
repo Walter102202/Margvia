@@ -7,14 +7,17 @@ clock, so commerce_api, signal_worker and agent_runtime all compute the exact
 same instant from the shared store.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 from margvia_domain.business_clock import (
+    OPEN_HOUR,
     business_day_date,
     business_day_index,
+    business_day_open,
     business_day_start,
     business_now_from_run,
     compute_business_clock,
+    utc_day_start,
 )
 
 REAL_NOW = datetime(2026, 8, 22, 17, 0, 0, tzinfo=UTC)
@@ -48,10 +51,13 @@ def test_no_run_is_real_time():
     assert clock["scenario_run_id"] is None
 
 
-def test_ready_run_stays_on_real_time_but_announces_the_scale():
+def test_ready_run_freezes_at_virtual_start_and_announces_the_scale():
+    """Before play, business time IS day 0 00:00: the goal activated here starts
+    where the timeline starts, not hours "after" the morning's events."""
     clock = compute_business_clock(_run(status="ready"), REAL_NOW)
     assert clock["mode"] == "ready"
-    assert clock["now"] == REAL_NOW.isoformat()
+    assert clock["now"] == VIRTUAL_START.isoformat()
+    assert business_now_from_run(_run(status="ready"), REAL_NOW) == VIRTUAL_START
     assert clock["day"] is None
     assert clock["total_days"] == 7
     assert clock["speed"] == 100.0
@@ -147,6 +153,14 @@ def test_until_is_null_for_every_non_running_mode():
     assert compute_business_clock(None, REAL_NOW)["until"] is None
 
 
+def test_ready_clock_uses_virtual_now_advanced_by_manual_step():
+    stepped = VIRTUAL_START + timedelta(hours=15)
+    run = _run(status="ready", virtual_now=stepped.isoformat())
+
+    assert business_now_from_run(run, REAL_NOW) == stepped
+    assert compute_business_clock(run, REAL_NOW)["now"] == stepped.isoformat()
+
+
 def test_day_is_clamped_to_total_days_for_non_extended_modes():
     beyond = VIRTUAL_START + timedelta(days=9)
     clock = compute_business_clock(
@@ -179,6 +193,16 @@ def test_business_now_from_run_returns_the_same_instant_as_datetime():
     now = business_now_from_run(run, REAL_NOW)
     assert now == VIRTUAL_START + timedelta(seconds=1000)
     assert business_now_from_run(None, REAL_NOW) == REAL_NOW
+
+
+def test_utc_day_start_is_midnight_utc_of_the_real_day():
+    assert utc_day_start(REAL_NOW) == datetime(2026, 8, 22, tzinfo=UTC)
+    # A run is anchored where the shop opens, so a business day runs 08:00 -> 08:00.
+    assert business_day_open(REAL_NOW) == datetime(2026, 8, 22, OPEN_HOUR, tzinfo=UTC)
+    # Naive datetimes are read as UTC; aware ones are converted first.
+    assert utc_day_start(datetime(2026, 8, 22, 23, 59)) == datetime(2026, 8, 22, tzinfo=UTC)
+    minus_three = datetime(2026, 8, 22, 22, 30, tzinfo=timezone(timedelta(hours=-3)))
+    assert utc_day_start(minus_three) == datetime(2026, 8, 23, tzinfo=UTC)
 
 
 # --- business days (not UTC calendar days) ----------------------------------------------------

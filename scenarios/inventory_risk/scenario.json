@@ -12,7 +12,7 @@
     },
     {
       "kind": "event",
-      "at_offset_s": 0,
+      "at_offset_s": 6533,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_inv_01",
@@ -23,11 +23,12 @@
           }
         ]
       },
-      "note": "Demand spike: 6 orders totaling 26 units of HAIR-OIL-100 within ~12 virtual minutes."
+      "note": "Demand spike: 6 orders totaling 26 units of HAIR-OIL-100 through the trading day.",
+      "arrival_profile": "d0-demand-spike"
     },
     {
       "kind": "event",
-      "at_offset_s": 120,
+      "at_offset_s": 9192,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_inv_02",
@@ -37,11 +38,12 @@
             "quantity": 5
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-demand-spike"
     },
     {
       "kind": "event",
-      "at_offset_s": 240,
+      "at_offset_s": 12717,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_inv_03",
@@ -51,11 +53,12 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-demand-spike"
     },
     {
       "kind": "event",
-      "at_offset_s": 360,
+      "at_offset_s": 16323,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_inv_04",
@@ -65,11 +68,12 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-demand-spike"
     },
     {
       "kind": "event",
-      "at_offset_s": 480,
+      "at_offset_s": 20068,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_inv_05",
@@ -79,11 +83,12 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-demand-spike"
     },
     {
       "kind": "event",
-      "at_offset_s": 600,
+      "at_offset_s": 21036,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_inv_06",
@@ -93,11 +98,12 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-demand-spike"
     },
     {
       "kind": "event",
-      "at_offset_s": 780,
+      "at_offset_s": 25200,
       "endpoint": "/v1/inventory/adjustments",
       "payload": {
         "sku": "HAIR-OIL-100",
@@ -108,7 +114,7 @@
     },
     {
       "kind": "expect",
-      "at_offset_s": 900,
+      "at_offset_s": 25200,
       "note": "Expected: inventory_plan_at_risk signal on HAIR-OIL-100 with stockout_probability ~0.99, an incident, and a mitigation plan (pause exposure / raise price within limits / promote a substitute)."
     },
     {
@@ -129,6 +135,21 @@
       "metric": "stockout_probability",
       "threshold": 0.65,
       "expected_observed": 0.988
+    }
+  },
+  "arrival_profiles": {
+    "d0-demand-spike": {
+      "day": 0,
+      "start_offset_s": 28800,
+      "end_offset_s": 50400,
+      "hourly_rates": [
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        6.0
+      ]
     }
   }
 }

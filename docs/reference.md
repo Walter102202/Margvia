@@ -280,11 +280,22 @@ per-day quiet aggregate; the `daily_review_gate` outcome is pinned to the day
 it reviewed (the event's `payload.virtual_day`, not its midnight `occurred_at`).
 Sandbox-injected cycles are labeled merchant-caused. A pure read model over the
 audit collections (single-equality store queries, aggregated in memory) — the
-route that bypasses the 500-row cap of `/v1/detector-runs`. The sibling `/events` read
-additionally merges `source == "sandbox"` events and
-`source_context.surface == "product_detail"` storefront purchases from the run's business-time
-interval into the playback log. Purchases retain `source == "storefront"` and are not labeled as
-sandbox injection.
+route that bypasses the 500-row cap of `/v1/detector-runs`. The sibling `/events`
+read includes every supported raw commerce event in the run's business-time
+interval, regardless of whether it came from the timeline, sandbox,
+product-detail storefront, or a direct commerce API call. The projection is
+store-scoped, time-bounded, and deduplicated by `event_id`; seed history predates
+`virtual_start` and is excluded. Source identity and the actual business
+timestamp are preserved, so a live 04:00 purchase remains a 04:00 storefront
+event rather than becoming sandbox or generated scenario flow.
+
+Committed scenarios declare named `arrival_profiles`; orders, sessions, and checkouts opt into a profile
+with `TimelineEntry.arrival_profile`. `scenarios/intraday.py` deterministically compiles each fixed authored
+count through a conditional non-homogeneous Poisson process over the profile's hourly rates. Stable
+scenario/profile seeds make the committed JSON reproducible. Fixed operational anchors do not opt in and
+retain their explicit offsets. Generated arrivals between 00:00 and 02:00 carry the server-owned authored
+`source_context.scenario_day`, which the activity grid and causal feed prefer; live events without that
+marker continue to bucket from their actual business time.
 
 `POST /internal/reviews/daily-due` is Cloud Scheduler's daily-review entry
 point (PRD 9.3): it emits the `goal.daily_review_due` root event through the
@@ -478,7 +489,10 @@ status drives the mode (`running` advances capped at the next entry, `paused`/`f
 `until` — while `running` it is the ISO instant clients must not extrapolate past
 (`next_virtual_at`, falling back to `virtual_end_at`), so a ticking display can never
 overshoot the server clock and jump backwards on the next poll; every other mode
-carries `until: null`. Business time stamps tool-gateway
+carries `until: null`. A fresh `ready` run freezes at `virtual_start`, but a manual
+step first publishes that entry's virtual instant into `virtual_now` and only then
+injects the event, so downstream reads observe the current entry rather than the
+previous one. Business time stamps tool-gateway
 effect events, commerce-event defaults, `goal.activated` and replan triggers, and sets
 the compiled goal horizon; it also determines inbound-lot maturity for storefront, detector,
 sandbox, agent-context and tool stock reads. Agent artifacts additionally carry merchant-facing
@@ -487,12 +501,16 @@ sandbox, agent-context and tool stock reads. Agent artifacts additionally carry 
 incident trace prefers, while their real-clock twins stay untouched.
 `GET /v1/dashboard` returns the clock as `business_clock` and
 computes `next_daily_review` on it (during a run: the next `virtual_start + N days`
-review instant of the timeline, not a midnight). A business *day* follows the same
-boundary: `business_day_start` / `business_day_date` / `business_day_index` answer
-"which day is this?" from `virtual_start`, so anything keyed on a day (the morning
-brief's identity, the dashboard's "today") stops flipping at a UTC midnight that means
-nothing to the run. Without a run the business day is the UTC calendar day — identity,
-again. Deliberately NOT on business time: LoadContext's
+review instant of the timeline — 08:00 UTC, the opening of the next business day, since
+`reset` anchors `virtual_start` at `business_day_open(clock.now())` and every timeline
+`at_offset_s` counts from that opening). A business *day* follows the same boundary:
+`business_day_start` / `business_day_date` / `business_day_index` answer "which day is this?"
+from `virtual_start`, so anything keyed on a day (the morning brief's identity, the
+dashboard's "today") never disagrees with the run. Without a run the business day is the
+UTC calendar day — identity, again. The scenario compiler's 08:00–02:00 Poisson window
+applies only to pre-authored commerce flow; it does not restrict ingestion. A live
+storefront, sandbox, or direct commerce event at 04:00 is accepted, stamped 04:00, and
+contributes normally to inventory and detector state. Deliberately NOT on business time: LoadContext's
 `now` and the verifier's remaining-horizon read stay on the real clock — the
 interpolated virtual clock varies with real scheduling jitter × time_scale, and
 deterministic simulation/verification outcomes must never depend on machine load.
@@ -596,4 +614,9 @@ authority; this list is what the next revision has to absorb, in section order.
   business_date)`, id derived from that pair so a redelivered review is never written or
   billed twice. Like every mutable document it carries `store_id`, `_version`, `_updated_at`.
 - **§17 (tools)** — unchanged; no tool was added.
+- **§23 (business clock) / §34 (Scenario Lab)** — a run day opens at 08:00 UTC
+  (`business_clock.OPEN_HOUR`, `business_day_open`): `reset` anchors `virtual_start` there,
+  timeline `at_offset_s` counts from opening, the daily review and the morning brief fall on
+  the 08:00 boundary, and Console daily sales bucket by `business_day_date` — one day boundary
+  for Lab, Console and brief. The seed history still shifts to UTC midnight (`utc_day_start`).
 

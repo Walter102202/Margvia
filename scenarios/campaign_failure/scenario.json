@@ -12,7 +12,7 @@
     },
     {
       "kind": "event",
-      "at_offset_s": 60,
+      "at_offset_s": 46631,
       "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
       "payload": {
         "recipients": 120,
@@ -24,7 +24,7 @@
     },
     {
       "kind": "event",
-      "at_offset_s": 600,
+      "at_offset_s": 55204,
       "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
       "payload": {
         "recipients": 235,
@@ -36,7 +36,7 @@
     },
     {
       "kind": "expect",
-      "at_offset_s": 700,
+      "at_offset_s": 55204,
       "note": "Expected: campaign_underperforming signal, an incident, and a plan that pauses or restructures the campaign before more budget burns."
     },
     {

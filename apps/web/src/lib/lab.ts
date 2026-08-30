@@ -295,6 +295,19 @@ function money(value: unknown): string | null {
     : null;
 }
 
+function authoredScenarioDay(event: RawEventDoc): number | undefined {
+  const value = Number(event.source_context?.scenario_day);
+  return Number.isInteger(value) && value >= 1 ? value : undefined;
+}
+
+function firstAuthoredScenarioDay(events: RawEventDoc[]): number | undefined {
+  for (const event of events) {
+    const day = authoredScenarioDay(event);
+    if (day !== undefined) return day;
+  }
+  return undefined;
+}
+
 /** Collapse noisy raw events into chronological, merchant-readable activity. */
 export function aggregateBusinessActivity(
   events: RawEventDoc[],
@@ -311,6 +324,7 @@ export function aggregateBusinessActivity(
       timestamps: number[];
       eventIds: string[];
       occurredAt: string;
+      day?: number;
     }
   >();
   const sessions = new Map<string, RawEventDoc[]>();
@@ -320,6 +334,8 @@ export function aggregateBusinessActivity(
     : null;
 
   function eventBucket(event: RawEventDoc): string {
+    const authoredDay = authoredScenarioDay(event);
+    if (authoredDay !== undefined) return `day-${authoredDay - 1}`;
     if (bucketStart === null || !Number.isFinite(bucketStart)) return "all";
     const occurredAt = new Date(event.occurred_at).getTime();
     if (!Number.isFinite(occurredAt)) return "all";
@@ -344,6 +360,7 @@ export function aggregateBusinessActivity(
           timestamps: [],
           eventIds: [],
           occurredAt: event.occurred_at,
+          day: authoredScenarioDay(event),
         };
         current.units += quantity;
         current.timestamps.push(new Date(event.occurred_at).getTime());
@@ -366,6 +383,9 @@ export function aggregateBusinessActivity(
             ? `${units} ${units === 1 ? "unit was" : "units were"} removed ${reasonPhrase(event.payload.reason)}.`
             : `${units} ${units === 1 ? "unit of" : "units of"} ${product} ${units === 1 ? "was" : "were"} added to inventory.`,
         sourceEventIds: [event.event_id],
+        ...(authoredScenarioDay(event) !== undefined
+          ? { day: authoredScenarioDay(event) }
+          : {}),
       });
       continue;
     }
@@ -378,6 +398,9 @@ export function aggregateBusinessActivity(
         occurredAt: event.occurred_at,
         text: `${quantity} units of ${product} were confirmed as incoming inventory.`,
         sourceEventIds: [event.event_id],
+        ...(authoredScenarioDay(event) !== undefined
+          ? { day: authoredScenarioDay(event) }
+          : {}),
       });
       continue;
     }
@@ -394,6 +417,9 @@ export function aggregateBusinessActivity(
             ? `${product}'s supplier cost changed from ${before} to ${after}.`
             : `${product}'s supplier cost changed.`,
         sourceEventIds: [event.event_id],
+        ...(authoredScenarioDay(event) !== undefined
+          ? { day: authoredScenarioDay(event) }
+          : {}),
       });
       continue;
     }
@@ -417,6 +443,9 @@ export function aggregateBusinessActivity(
             ? `The active campaign spent ${spend} and generated ${revenue} in attributable revenue.`
             : "The active campaign reported new performance results.",
         sourceEventIds: [event.event_id],
+        ...(authoredScenarioDay(event) !== undefined
+          ? { day: authoredScenarioDay(event) }
+          : {}),
       });
       continue;
     }
@@ -445,17 +474,20 @@ export function aggregateBusinessActivity(
       occurredAt: purchase.occurredAt,
       text: `Customers purchased ${purchase.units} ${purchase.units === 1 ? "unit" : "units"} of ${product}${duration}.`,
       sourceEventIds: purchase.eventIds,
+      ...(purchase.day !== undefined ? { day: purchase.day } : {}),
     });
   }
 
   for (const [bucket, bucketSessions] of sessions) {
     const converted = bucketSessions.filter((event) => event.payload.converted === true).length;
     const sessionLabel = bucketSessions.length === 1 ? "shopping session" : "shopping sessions";
+    const day = firstAuthoredScenarioDay(bucketSessions);
     rows.push({
       activityId: `sessions:${bucket}`,
       occurredAt: bucketSessions[0].occurred_at,
       text: `${bucketSessions.length} ${sessionLabel} completed; ${converted} resulted in a purchase.`,
       sourceEventIds: bucketSessions.map((event) => event.event_id),
+      ...(day !== undefined ? { day } : {}),
     });
   }
 
@@ -474,11 +506,13 @@ export function aggregateBusinessActivity(
     const topReason = [...reasons].sort((a, b) => b[1] - a[1])[0]?.[0];
     const completedLabel = completed === 1 ? "checkout" : "checkouts";
     const abandonedLabel = abandoned.length === 1 ? "checkout was" : "checkouts were";
+    const day = firstAuthoredScenarioDay(bucketCheckout);
     rows.push({
       activityId: `checkout:${bucket}`,
       occurredAt: bucketCheckout[0].occurred_at,
       text: `${completed} ${completedLabel} completed and ${abandoned.length} ${abandonedLabel} abandoned${topReason ? `, most often because of ${topReason}` : ""}.`,
       sourceEventIds: bucketCheckout.map((event) => event.event_id),
+      ...(day !== undefined ? { day } : {}),
     });
   }
 

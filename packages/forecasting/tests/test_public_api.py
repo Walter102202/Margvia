@@ -18,6 +18,7 @@ FROZEN_NAMES = [
     "checkout_completion_rate",
     "days_of_supply",
     "campaign_incremental_profit",
+    "conditional_poisson_arrival_offsets",
     "support",
     "confidence",
     "lift",

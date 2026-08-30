@@ -10,6 +10,7 @@ from margvia_commerce.domain.scenario_engine import (
     SeedLoader,
     default_scenarios_dir,
 )
+from margvia_domain.business_clock import OPEN_HOUR, business_day_open, business_now_from_run
 
 from .conftest import SCENARIO_ID, STORE_ID, make_contract, write_json
 
@@ -256,6 +257,59 @@ async def test_step_stamps_virtual_offset(client, platform, scenario_files):
     assert occurred == virtual_start + timedelta(seconds=5)
 
 
+async def test_late_timeline_event_persists_its_authored_scenario_day(
+    app, client, monkeypatch, platform, scenario_files
+):
+    write_json(
+        scenario_files / SCENARIO_ID / "scenario.json",
+        {
+            "scenario_id": SCENARIO_ID,
+            "title": "Late flow",
+            "goal_text": "Maximize revenue this week.",
+            "time_scale": 100000,
+            "timeline": [
+                {
+                    "kind": "event",
+                    "day": 0,
+                    "at_offset_s": 25 * 3600,
+                    "endpoint": "/v1/orders",
+                    "payload": {
+                        "order_id": "ord_late",
+                        "items": [{"sku": "SKU-1", "quantity": 1}],
+                        "source_context": {"scenario_day": 99, "kept": "yes"},
+                    },
+                }
+            ],
+        },
+    )
+    run = await _reset(client)
+    await _activate_goal(client)
+    observed_business_time: list[datetime] = []
+    original_ingest = app.state.event_service.ingest_order
+
+    async def ingest_while_observing_clock(body):
+        run_doc = await platform.store.get("scenario_runs", run["scenario_run_id"])
+        observed_business_time.append(business_now_from_run(run_doc, platform.clock.now()))
+        return await original_ingest(body)
+
+    monkeypatch.setattr(app.state.event_service, "ingest_order", ingest_while_observing_clock)
+
+    stepped = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")).json()
+    event = await platform.store.get("events", stepped["injected_events"][0])
+
+    assert datetime.fromisoformat(event["occurred_at"]) == (
+        datetime.fromisoformat(run["virtual_start"]) + timedelta(hours=25)
+    )
+    assert observed_business_time == [datetime.fromisoformat(event["occurred_at"])]
+    assert event["source_context"] == {
+        "kept": "yes",
+        "scenario": True,
+        "scenario_id": SCENARIO_ID,
+        "scenario_run_id": run["scenario_run_id"],
+        "scenario_day": 1,
+    }
+
+
 async def test_advance_day_emits_daily_review_root_event(client, platform, scenario_files):
     await _reset(client)
     # Activate a goal after the reset so the review references it.
@@ -385,6 +439,77 @@ async def test_run_events_include_product_detail_purchase_without_sandbox_label(
     assert clicked["source_context"].get("sandbox") is not True
 
 
+async def test_run_events_include_a_live_api_order_at_04_00(
+    client, platform, scenario_files
+):
+    run = await _reset(client)
+    start = datetime.fromisoformat(run["virtual_start"])
+    four_am = start + timedelta(hours=4)
+    await platform.store.patch(
+        "scenario_runs",
+        run["scenario_run_id"],
+        {
+            "status": "running",
+            "virtual_now": four_am.isoformat(),
+            "next_virtual_at": (four_am + timedelta(hours=1)).isoformat(),
+            "clock_anchor_at": platform.clock.now().isoformat(),
+            "time_scale": 1.0,
+        },
+    )
+    order = await client.post(
+        "/v1/orders",
+        json={"order_id": "ord_live_04", "items": [{"sku": "SKU-1", "quantity": 1}]},
+    )
+    assert order.status_code == 200
+
+    response = await client.get(f"/v1/scenarios/runs/{run['scenario_run_id']}/events")
+
+    assert response.status_code == 200
+    events = response.json()["events"]
+    live = next(event for event in events if event["event_id"] == order.json()["event_id"])
+    assert live["source"] == "storefront"
+    assert abs((datetime.fromisoformat(live["occurred_at"]) - four_am).total_seconds()) < 2
+    assert all(event["source"] != "seed_store" for event in events)
+
+
+async def test_running_scenario_accepts_a_live_purchase_at_04_00_business_time(
+    client, platform, scenario_files
+):
+    run = await _reset(client)
+    start = datetime.fromisoformat(run["virtual_start"])
+    four_am = start + timedelta(hours=4)
+    await platform.store.patch(
+        "scenario_runs",
+        run["scenario_run_id"],
+        {
+            "status": "running",
+            "virtual_now": four_am.isoformat(),
+            "next_virtual_at": (four_am + timedelta(hours=1)).isoformat(),
+            "clock_anchor_at": platform.clock.now().isoformat(),
+            "time_scale": 1.0,
+        },
+    )
+
+    purchase = await client.post(
+        "/v1/storefront/purchases",
+        json={
+            "purchase_id": "9664b9e4-2a85-4c66-a1eb-3427146b0565",
+            "product_id": "p_s1",
+            "quantity": 1,
+        },
+    )
+
+    assert purchase.status_code == 201
+    event = await platform.store.get("events", purchase.json()["event_id"])
+    occurred = datetime.fromisoformat(event["occurred_at"])
+    assert abs((occurred - four_am).total_seconds()) < 2
+    assert event["source_context"]["surface"] == "product_detail"
+    assert "scenario_day" not in event["source_context"]
+    assert "arrival_profile" not in event["source_context"]
+    inventory = await platform.store.get("inventory", "SKU-1")
+    assert inventory["on_hand"] == 39
+
+
 async def test_unknown_run_events_404(client, scenario_files):
     response = await client.get("/v1/scenarios/runs/scn_missing/events")
     assert response.status_code == 404
@@ -442,6 +567,33 @@ async def test_reset_persists_clock_bookkeeping(client, scenario_files):
     assert datetime.fromisoformat(run["clock_anchor_at"]) == start
 
 
+async def test_reset_anchors_day_zero_at_the_opening_hour(client, scenario_files):
+    """Timeline offsets count from opening: a reset at 15:37 must put the
+    scenario's first minute at 08:00 on the console, not at 23:37 — and every
+    day boundary at 08:00, so a 01:00 order stays on its trading day."""
+    before = business_day_open(datetime.now(UTC))
+    run = await _reset(client)
+    after = business_day_open(datetime.now(UTC))
+    start = datetime.fromisoformat(run["virtual_start"])
+    assert start in (before, after)  # equal unless the test straddles midnight
+    assert (start.hour, start.minute, start.second) == (OPEN_HOUR, 0, 0)
+
+
+async def test_ready_clock_and_goal_activation_sit_at_day_zero(client, platform, scenario_files):
+    """Before play the business clock is frozen at virtual_start, so the goal the
+    merchant activates starts where the timeline starts — never hours after the
+    morning's events."""
+    run = await _reset(client)
+    start = datetime.fromisoformat(run["virtual_start"])
+    clock = (await client.get(f"/v1/scenarios/runs/{run['scenario_run_id']}")).json()
+    assert clock["business_clock"]["mode"] == "ready"
+    assert datetime.fromisoformat(clock["business_clock"]["now"]) == start
+
+    activated = await _activate_goal(client)
+    event = await platform.store.get("events", activated["activation_event_id"])
+    assert datetime.fromisoformat(event["occurred_at"]) == start
+
+
 async def test_step_advances_the_clock_bookkeeping(client, scenario_files):
     initial = await _reset(client)
     await _activate_goal(client)
@@ -454,6 +606,8 @@ async def test_step_advances_the_clock_bookkeeping(client, scenario_files):
     second = (await client.post(f"/v1/scenarios/{SCENARIO_ID}/step")).json()
     assert datetime.fromisoformat(second["virtual_now"]) == start + timedelta(seconds=5)
     assert datetime.fromisoformat(second["next_virtual_at"]) == start + timedelta(days=1)
+    read = (await client.get(f"/v1/scenarios/runs/{initial['scenario_run_id']}")).json()
+    assert datetime.fromisoformat(read["business_clock"]["now"]) == start + timedelta(seconds=5)
 
 
 async def test_run_reads_include_the_business_clock(client, scenario_files):

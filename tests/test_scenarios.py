@@ -9,11 +9,12 @@ models the commerce API uses (PRD 23 core rule: raw events only).
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timedelta
 
 import pytest
 from margvia_commerce.domain.event_service import EventService
-from margvia_commerce.domain.scenario_engine import ScenarioEngine
+from margvia_commerce.domain.scenario_engine import ScenarioDefinition, ScenarioEngine
 from margvia_detectors import DetectorConfig
 from margvia_forecasting import (
     confidence,
@@ -32,6 +33,9 @@ from .conftest import (
     load_seed_file,
 )
 from .test_seed_data import _affinity_counts
+
+sys.path.insert(0, str(SCENARIOS_DIR))
+from intraday import CLOSE_HOUR, OPEN_HOUR, compile_definition  # noqa: E402
 
 EXPECTED_SIGNAL_BY_SCENARIO = {
     "inventory_risk": "inventory_plan_at_risk",
@@ -52,6 +56,7 @@ SUPPORTED_EVENT_ENDPOINT_PREFIXES = (
     "/v1/products/",  # /v1/products/{product_id}/cost
     "/v1/campaigns/",  # /v1/campaigns/{campaign_id}/metrics
 )
+ARRIVAL_ENDPOINTS = {"/v1/orders", "/v1/sessions", "/v1/checkouts"}
 
 
 @pytest.fixture
@@ -86,6 +91,115 @@ def test_scenario_parses_via_engine_loader(engine, scenario_id):
         if entry.kind == "event":
             assert entry.endpoint is not None
             assert entry.endpoint.startswith(SUPPORTED_EVENT_ENDPOINT_PREFIXES), entry.endpoint
+
+
+@pytest.mark.parametrize("scenario_id", SCENARIO_IDS)
+def test_scenario_events_span_the_trading_day(scenario_id):
+    """Each day's events are spread 08:00-02:00 UTC (scenarios/intraday.py), so the
+    console shows a trading day instead of a burst in the first hour after reset.
+    Offsets count from the day's opening (the engine anchors day N at 08:00), so
+    the whole trading day lies inside one business day: 0 <= offset < 18h."""
+    definition = load_scenario_file(scenario_id)
+    by_day: dict[int, list[float]] = {}
+    for entry in definition["timeline"]:
+        if entry["kind"] == "event":
+            by_day.setdefault(entry.get("day", 0), []).append(entry.get("at_offset_s", 0))
+    assert by_day
+    for day, offsets in by_day.items():
+        assert min(offsets) >= 0, (scenario_id, day, "before opening")
+        assert max(offsets) < (CLOSE_HOUR - OPEN_HOUR) * 3600, (scenario_id, day, "after 02:00")
+        if len(offsets) >= 20:
+            assert max(offsets) - min(offsets) >= 12 * 3600, (scenario_id, day, "too dense")
+    # Re-stamping is idempotent: the committed file IS the script's output.
+    assert compile_definition(definition) == definition
+
+
+@pytest.mark.parametrize("scenario_id", SCENARIO_IDS)
+def test_every_committed_commerce_flow_names_a_valid_arrival_profile(scenario_id):
+    definition = load_scenario_file(scenario_id)
+    profiles = definition.get("arrival_profiles") or {}
+    for entry in definition["timeline"]:
+        if entry.get("endpoint") not in ARRIVAL_ENDPOINTS:
+            assert entry.get("arrival_profile") is None
+            continue
+        profile_id = entry.get("arrival_profile")
+        assert profile_id in profiles, (scenario_id, entry.get("endpoint"), profile_id)
+        assert profiles[profile_id]["day"] == entry.get("day", 0)
+
+
+def _profiled_definition(
+    *,
+    endpoint: str = "/v1/orders",
+    entry_day: int = 0,
+    profile_day: int = 0,
+    profile_id: str = "morning-orders",
+) -> dict:
+    return {
+        "scenario_id": "profiled",
+        "title": "Profiled flow",
+        "arrival_profiles": {
+            "morning-orders": {
+                "day": profile_day,
+                "start_offset_s": 8 * 3600,
+                "end_offset_s": 10 * 3600,
+                "hourly_rates": [1.0, 2.0],
+            }
+        },
+        "timeline": [
+            {
+                "kind": "event",
+                "day": entry_day,
+                "at_offset_s": 0,
+                "endpoint": endpoint,
+                "arrival_profile": profile_id,
+                "payload": {"order_id": "ord_1", "items": []},
+            },
+            {
+                "kind": "event",
+                "day": entry_day,
+                "at_offset_s": 1,
+                "endpoint": endpoint,
+                "arrival_profile": profile_id,
+                "payload": {"order_id": "ord_2", "items": []},
+            },
+        ],
+        "time_scale": 300,
+        "expected": {},
+    }
+
+
+def test_arrival_profile_compiler_moves_only_named_flow_events():
+    definition = _profiled_definition()
+    definition["timeline"].append(
+        {
+            "kind": "event",
+            "day": 0,
+            "at_offset_s": 20 * 3600,
+            "endpoint": "/v1/inventory/adjustments",
+            "payload": {"sku": "SKU-1", "delta": -1},
+        }
+    )
+
+    compiled = compile_definition(definition)
+    flow_offsets = [entry["at_offset_s"] for entry in compiled["timeline"][:2]]
+
+    assert flow_offsets == sorted(flow_offsets)
+    # The profile window is 08:00-10:00 as a time of day; compiled offsets count from opening.
+    assert all(0 <= offset < 2 * 3600 for offset in flow_offsets)
+    assert compiled["timeline"][2]["at_offset_s"] == 20 * 3600
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        _profiled_definition(profile_id="missing"),
+        _profiled_definition(entry_day=1),
+        _profiled_definition(endpoint="/v1/inventory/adjustments"),
+    ],
+)
+def test_arrival_profile_schema_rejects_invalid_references(definition):
+    with pytest.raises(ValueError):
+        ScenarioDefinition.model_validate(definition)
 
 
 @pytest.mark.parametrize("scenario_id", sorted(EXPECTED_SIGNAL_BY_SCENARIO))

@@ -234,6 +234,38 @@ test("keeps repeated purchases, sessions, and checkouts in their virtual day", (
   );
 });
 
+test("keeps post-midnight scenario flow in its authored day and live 04:00 activity visible", () => {
+  const lateScenarioOrder: RawEventDoc = {
+    ...event("evt_late_scenario", "order.created", 0, {
+      items: [{ sku: "HAIR-OIL-100", quantity: 2 }],
+    }),
+    occurred_at: "2026-08-23T01:00:00.000Z",
+    source_context: { scenario: true, scenario_day: 1 },
+  };
+  const liveOrder: RawEventDoc = {
+    ...event("evt_live_04", "order.created", 0, {
+      items: [{ sku: "HAIR-OIL-100", quantity: 1 }],
+    }),
+    occurred_at: "2026-08-23T04:00:00.000Z",
+    source_context: { surface: "product_detail" },
+  };
+
+  const activity = aggregateBusinessActivity(
+    [lateScenarioOrder, liveOrder],
+    { "HAIR-OIL-100": "Silk Finish Hair Oil" },
+    { bucketByDayFrom: "2026-08-22T00:00:00.000Z" },
+  );
+  const purchases = activity.filter((item) => item.activityId.startsWith("purchases:"));
+
+  assert.deepEqual(
+    purchases.map((item) => ({ occurredAt: item.occurredAt, day: item.day })),
+    [
+      { occurredAt: "2026-08-23T01:00:00.000Z", day: 1 },
+      { occurredAt: "2026-08-23T04:00:00.000Z", day: undefined },
+    ],
+  );
+});
+
 test("weekly activity keeps all seven day chapters and places reversals in their day", () => {
   render(
     <BusinessActivity

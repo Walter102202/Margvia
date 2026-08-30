@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from margvia_domain.business_clock import business_day_date, latest_scenario_run
 from margvia_platform.ports import Platform
 
 from ..deps import get_goal_service, get_platform
@@ -59,6 +60,11 @@ async def dashboard_sales(
         snapshot = await platform.store.get(
             SNAPSHOTS, f"current_{platform.settings.store_id}"
         ) or {}
-        range_end = business_as_of(snapshot, platform.clock.now()).date()
+        # "Today" is the business day containing the clock, not its calendar
+        # date: at 01:00 of a run day the chart must still end on that day.
+        run = await latest_scenario_run(platform.store, platform.settings.store_id)
+        range_end = date.fromisoformat(
+            business_day_date(run, business_as_of(snapshot, platform.clock.now()))
+        )
         range_start = range_end - timedelta(days=days - 1)
     return await build_daily_sales(platform, range_start, range_end)

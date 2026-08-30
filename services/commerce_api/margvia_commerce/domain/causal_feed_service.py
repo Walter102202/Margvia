@@ -166,6 +166,13 @@ def _day_of(business_at: datetime | None, virtual_start: datetime | None) -> int
     return max(1, bucket)
 
 
+def _authored_scenario_day(event: dict | None) -> int | None:
+    """Server-authored trading day for a committed timeline event, if present."""
+    context = (event or {}).get("source_context") or {}
+    day = context.get("scenario_day")
+    return day if isinstance(day, int) and day >= 1 else None
+
+
 def _reviewed_day(event: dict | None, virtual_start: datetime | None) -> int:
     """The day a ``goal.daily_review_due`` event reviewed.
 
@@ -325,7 +332,9 @@ async def assemble_causal_feed(platform: Platform, run: dict) -> dict[str, Any]:
         ):
             day = _reviewed_day(trigger_event, virtual_start)
         else:
-            day = _day_of(_parse_dt(business_at), virtual_start)
+            day = _authored_scenario_day(trigger_event) or _day_of(
+                _parse_dt(business_at), virtual_start
+            )
 
         if not material:
             _day_bucket(day)["_quiet_cycles"].append(

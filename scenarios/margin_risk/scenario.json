@@ -12,7 +12,7 @@
     },
     {
       "kind": "event",
-      "at_offset_s": 0,
+      "at_offset_s": 109,
       "endpoint": "/v1/products/prod_skin_serum/cost",
       "payload": {
         "new_unit_cost": 33.0
@@ -21,7 +21,7 @@
     },
     {
       "kind": "event",
-      "at_offset_s": 60,
+      "at_offset_s": 1303,
       "endpoint": "/v1/products/prod_skin_cream/cost",
       "payload": {
         "new_unit_cost": 31.0
@@ -30,7 +30,7 @@
     },
     {
       "kind": "event",
-      "at_offset_s": 120,
+      "at_offset_s": 7766,
       "endpoint": "/v1/products/prod_body_scrub/cost",
       "payload": {
         "new_unit_cost": 22.0
@@ -39,19 +39,7 @@
     },
     {
       "kind": "event",
-      "at_offset_s": 180,
-      "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
-      "payload": {
-        "recipients": 260,
-        "conversions": 33,
-        "spend": 40.0,
-        "attributable_revenue": 260.0
-      },
-      "note": "Campaign sync: the VIP preview campaign now feeds the clearance funnel - conversion 33/260 = 0.1269 is 25.6% below the 0.1705 baseline (under the 30% campaign_underperforming gate) and incremental profit stays positive, so no campaign signal fires. This is the PRD 14.3 'campaign tied to a margin-destructive offer' the margin plan pauses: recipients converting below baseline revert to organic behavior, making the pause revenue-positive under the seed's incremental attribution."
-    },
-    {
-      "kind": "event",
-      "at_offset_s": 240,
+      "at_offset_s": 8455,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_01",
@@ -64,11 +52,12 @@
         ],
         "source": "clearance_promo"
       },
-      "note": "Clearance promo honored: 6 orders x 6 units of SKIN-SERUM-30 at $30.00, below the new $33.00 unit cost."
+      "note": "Clearance promo honored: 6 orders x 6 units of SKIN-SERUM-30 at $30.00, below the new $33.00 unit cost.",
+      "arrival_profile": "d0-serum-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 300,
+      "at_offset_s": 8713,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_02",
@@ -80,11 +69,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-serum-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 360,
+      "at_offset_s": 9261,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_03",
@@ -96,11 +86,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-serum-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 420,
+      "at_offset_s": 9883,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_04",
@@ -112,11 +103,24 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-serum-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 480,
+      "at_offset_s": 10867,
+      "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
+      "payload": {
+        "recipients": 260,
+        "conversions": 33,
+        "spend": 40.0,
+        "attributable_revenue": 260.0
+      },
+      "note": "Campaign sync: the VIP preview campaign now feeds the clearance funnel - conversion 33/260 = 0.1269 is 25.6% below the 0.1705 baseline (under the 30% campaign_underperforming gate) and incremental profit stays positive, so no campaign signal fires. This is the PRD 14.3 'campaign tied to a margin-destructive offer' the margin plan pauses: recipients converting below baseline revert to organic behavior, making the pause revenue-positive under the seed's incremental attribution."
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 12791,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_05",
@@ -128,11 +132,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-serum-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 540,
+      "at_offset_s": 13193,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_06",
@@ -144,11 +149,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-serum-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 600,
+      "at_offset_s": 16651,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_07",
@@ -161,11 +167,12 @@
         ],
         "source": "clearance_promo"
       },
-      "note": "Clearance promo honored: 6 orders x 6 units of SKIN-CREAM-50 at $28.00, below the new $31.00 unit cost."
+      "note": "Clearance promo honored: 6 orders x 6 units of SKIN-CREAM-50 at $28.00, below the new $31.00 unit cost.",
+      "arrival_profile": "d0-cream-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 660,
+      "at_offset_s": 17426,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_08",
@@ -177,11 +184,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-cream-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 720,
+      "at_offset_s": 18432,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_09",
@@ -193,11 +201,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-cream-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 780,
+      "at_offset_s": 18586,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_10",
@@ -209,11 +218,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-cream-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 840,
+      "at_offset_s": 19720,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_11",
@@ -225,11 +235,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-cream-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 900,
+      "at_offset_s": 20055,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_12",
@@ -241,11 +252,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-cream-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 960,
+      "at_offset_s": 26393,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_13",
@@ -258,11 +270,12 @@
         ],
         "source": "clearance_promo"
       },
-      "note": "Clearance promo honored: 8 orders x 5 units of BODY-SCRUB-250 at $20.00, below the new $22.00 unit cost."
+      "note": "Clearance promo honored: 8 orders x 5 units of BODY-SCRUB-250 at $20.00, below the new $22.00 unit cost.",
+      "arrival_profile": "d0-scrub-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 1020,
+      "at_offset_s": 29916,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_14",
@@ -274,11 +287,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-scrub-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 1080,
+      "at_offset_s": 30049,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_15",
@@ -290,11 +304,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-scrub-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 1140,
+      "at_offset_s": 31817,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_16",
@@ -306,11 +321,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-scrub-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 1200,
+      "at_offset_s": 32051,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_17",
@@ -322,11 +338,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-scrub-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 1260,
+      "at_offset_s": 32746,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_18",
@@ -338,11 +355,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-scrub-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 1320,
+      "at_offset_s": 33609,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_19",
@@ -354,11 +372,43 @@
           }
         ],
         "source": "clearance_promo"
-      }
+      },
+      "arrival_profile": "d0-scrub-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 1380,
+      "at_offset_s": 34679,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r01",
+        "items": [
+          {
+            "sku": "BODY-LOTION-300",
+            "quantity": 4
+          }
+        ]
+      },
+      "note": "Sales mix responds once the dilutive campaign is paused: 18 single-product orders of healthy-margin lotion/mask/butter ($1668 revenue at ~0.65 margin) lift the rolling-7d gross margin to ~0.34, above the 0.32 verification threshold (goal floor 0.30 + 0.02 hysteresis buffer), inside the 6-hour verification window (PRD 9.5 SUCCESS -> incident RESOLVED). Single-SKU baskets on non-affinity SKUs keep the seeded shampoo/conditioner and cleanser/toner pairs below the bundle_opportunity materiality gate, so no side signal fires.",
+      "arrival_profile": "d0-recovery"
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 34869,
+      "endpoint": "/v1/orders",
+      "payload": {
+        "order_id": "ord_scn_mgn_r02",
+        "items": [
+          {
+            "sku": "HAIR-MASK-200",
+            "quantity": 3
+          }
+        ]
+      },
+      "arrival_profile": "d0-recovery"
+    },
+    {
+      "kind": "event",
+      "at_offset_s": 35304,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_20",
@@ -370,45 +420,12 @@
           }
         ],
         "source": "clearance_promo"
-      }
-    },
-    {
-      "kind": "expect",
-      "at_offset_s": 1440,
-      "note": "Trigger arithmetic (PRD 14.3, at the anchor): injected promo revenue = $2888.00 with COGS $3184.00 (sold below the raised costs). Rolling-7d margin = ((2661.00 + 2888.00) - (991.60 + 3184.00)) / (2661.00 + 2888.00) = 0.2475 < 0.31 = 0.30 goal minimum + 0.01 buffer. Impact = margin shortfall x projected weekly revenue, well above the $100 materiality gate."
-    },
-    {
-      "kind": "event",
-      "at_offset_s": 3600,
-      "endpoint": "/v1/orders",
-      "payload": {
-        "order_id": "ord_scn_mgn_r01",
-        "items": [
-          {
-            "sku": "BODY-LOTION-300",
-            "quantity": 4
-          }
-        ]
       },
-      "note": "Sales mix responds once the dilutive campaign is paused: 18 single-product orders of healthy-margin lotion/mask/butter ($1668 revenue at ~0.65 margin) lift the rolling-7d gross margin to ~0.34, above the 0.32 verification threshold (goal floor 0.30 + 0.02 hysteresis buffer), inside the 6-hour verification window (PRD 9.5 SUCCESS -> incident RESOLVED). Single-SKU baskets on non-affinity SKUs keep the seeded shampoo/conditioner and cleanser/toner pairs below the bundle_opportunity materiality gate, so no side signal fires."
+      "arrival_profile": "d0-scrub-loss"
     },
     {
       "kind": "event",
-      "at_offset_s": 4560,
-      "endpoint": "/v1/orders",
-      "payload": {
-        "order_id": "ord_scn_mgn_r02",
-        "items": [
-          {
-            "sku": "HAIR-MASK-200",
-            "quantity": 3
-          }
-        ]
-      }
-    },
-    {
-      "kind": "event",
-      "at_offset_s": 5520,
+      "at_offset_s": 36738,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r03",
@@ -418,11 +435,12 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 6480,
+      "at_offset_s": 36821,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r04",
@@ -432,11 +450,12 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 7440,
+      "at_offset_s": 36825,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r05",
@@ -446,11 +465,12 @@
             "quantity": 3
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 8400,
+      "at_offset_s": 37836,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r06",
@@ -460,11 +480,12 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 9360,
+      "at_offset_s": 37965,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r07",
@@ -474,11 +495,12 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 10320,
+      "at_offset_s": 38991,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r08",
@@ -488,11 +510,12 @@
             "quantity": 3
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 11280,
+      "at_offset_s": 39339,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r09",
@@ -502,11 +525,12 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 12240,
+      "at_offset_s": 40460,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r10",
@@ -516,11 +540,17 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
+    },
+    {
+      "kind": "expect",
+      "at_offset_s": 40899,
+      "note": "Trigger arithmetic (PRD 14.3, at the anchor): injected promo revenue = $2888.00 with COGS $3184.00 (sold below the raised costs). Rolling-7d margin = ((2661.00 + 2888.00) - (991.60 + 3184.00)) / (2661.00 + 2888.00) = 0.2475 < 0.31 = 0.30 goal minimum + 0.01 buffer. Impact = margin shortfall x projected weekly revenue, well above the $100 materiality gate."
     },
     {
       "kind": "event",
-      "at_offset_s": 13200,
+      "at_offset_s": 41385,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r11",
@@ -530,11 +560,12 @@
             "quantity": 3
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 14160,
+      "at_offset_s": 41417,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r12",
@@ -544,11 +575,12 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 15120,
+      "at_offset_s": 42383,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r13",
@@ -558,11 +590,12 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 16080,
+      "at_offset_s": 42963,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r14",
@@ -572,11 +605,12 @@
             "quantity": 3
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 17040,
+      "at_offset_s": 43563,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r15",
@@ -586,11 +620,12 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 18000,
+      "at_offset_s": 44105,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r16",
@@ -600,11 +635,12 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 18960,
+      "at_offset_s": 44538,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r17",
@@ -614,11 +650,12 @@
             "quantity": 3
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "event",
-      "at_offset_s": 19920,
+      "at_offset_s": 44732,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_mgn_r18",
@@ -628,7 +665,8 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-recovery"
     },
     {
       "kind": "advance_day",
@@ -647,6 +685,47 @@
       "metric": "projected_gross_margin_pct",
       "threshold": 0.31,
       "expected_observed_max": 0.2475
+    }
+  },
+  "arrival_profiles": {
+    "d0-serum-loss": {
+      "day": 0,
+      "start_offset_s": 36000,
+      "end_offset_s": 43200,
+      "hourly_rates": [
+        4.0,
+        5.0
+      ]
+    },
+    "d0-cream-loss": {
+      "day": 0,
+      "start_offset_s": 43200,
+      "end_offset_s": 50400,
+      "hourly_rates": [
+        6.0,
+        6.0
+      ]
+    },
+    "d0-scrub-loss": {
+      "day": 0,
+      "start_offset_s": 50400,
+      "end_offset_s": 64800,
+      "hourly_rates": [
+        5.0,
+        5.0,
+        5.0,
+        6.0
+      ]
+    },
+    "d0-recovery": {
+      "day": 0,
+      "start_offset_s": 63000,
+      "end_offset_s": 73800,
+      "hourly_rates": [
+        6.0,
+        7.0,
+        8.0
+      ]
     }
   }
 }

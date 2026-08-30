@@ -14,7 +14,7 @@
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 600,
+      "at_offset_s": 6063,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_001",
@@ -29,12 +29,13 @@
           }
         ]
       },
-      "note": "Day 0 baseline demand: steady sales across all three categories (hair oil intentionally untouched until the day-2 shock)."
+      "note": "Day 0 baseline demand: steady sales across all three categories (hair oil intentionally untouched until the day-2 shock).",
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 660,
+      "at_offset_s": 12139,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_002",
@@ -44,12 +45,13 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 720,
+      "at_offset_s": 13393,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_003",
@@ -63,12 +65,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 780,
+      "at_offset_s": 19497,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_004",
@@ -82,12 +85,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 840,
+      "at_offset_s": 21445,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_005",
@@ -97,12 +101,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 900,
+      "at_offset_s": 21716,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_006",
@@ -116,12 +121,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1200,
+      "at_offset_s": 26652,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_001",
@@ -131,12 +137,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1245,
+      "at_offset_s": 30912,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_002",
@@ -145,12 +152,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1290,
+      "at_offset_s": 32789,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_003",
@@ -161,12 +169,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1335,
+      "at_offset_s": 32791,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_004",
@@ -176,12 +185,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1380,
+      "at_offset_s": 33944,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_005",
@@ -191,12 +201,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1425,
+      "at_offset_s": 39436,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_006",
@@ -205,12 +216,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1470,
+      "at_offset_s": 41320,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_007",
@@ -220,12 +232,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1515,
+      "at_offset_s": 45977,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_008",
@@ -234,12 +247,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1560,
+      "at_offset_s": 46059,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_009",
@@ -250,12 +264,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1605,
+      "at_offset_s": 51648,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_010",
@@ -265,12 +280,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1650,
+      "at_offset_s": 51677,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_011",
@@ -280,12 +296,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1695,
+      "at_offset_s": 54010,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_012",
@@ -294,63 +311,69 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1900,
+      "at_offset_s": 54510,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_001",
         "status": "completed",
         "cart_value": 48.0
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 1950,
+      "at_offset_s": 57319,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_002",
         "status": "completed",
         "cart_value": 51.0
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 2000,
+      "at_offset_s": 58360,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_003",
         "status": "completed",
         "cart_value": 54.0
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 2050,
+      "at_offset_s": 59026,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_004",
         "status": "abandoned",
         "abandon_reason": "changed_mind",
         "cart_value": 41.5
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "event",
       "day": 0,
-      "at_offset_s": 2100,
+      "at_offset_s": 60579,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_005",
         "status": "completed",
         "cart_value": 60.0
-      }
+      },
+      "arrival_profile": "d0-baseline"
     },
     {
       "kind": "advance_day",
@@ -361,7 +384,7 @@
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 600,
+      "at_offset_s": 4170,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_007",
@@ -375,12 +398,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d1-before-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 660,
+      "at_offset_s": 5783,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_008",
@@ -390,12 +414,13 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d1-before-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 720,
+      "at_offset_s": 9331,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_009",
@@ -409,12 +434,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d1-before-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 780,
+      "at_offset_s": 10434,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_010",
@@ -428,12 +454,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d1-before-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 840,
+      "at_offset_s": 14272,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_011",
@@ -443,12 +470,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d1-before-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 900,
+      "at_offset_s": 17661,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_012",
@@ -462,12 +490,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d1-before-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1100,
+      "at_offset_s": 21627,
       "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
       "payload": {
         "recipients": 120,
@@ -480,7 +509,7 @@
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1300,
+      "at_offset_s": 31344,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_013",
@@ -490,12 +519,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1345,
+      "at_offset_s": 41428,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_014",
@@ -504,12 +534,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1390,
+      "at_offset_s": 44585,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_015",
@@ -520,12 +551,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1435,
+      "at_offset_s": 44624,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_016",
@@ -535,12 +567,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1480,
+      "at_offset_s": 45051,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_017",
@@ -550,12 +583,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1525,
+      "at_offset_s": 45306,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_018",
@@ -564,12 +598,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1570,
+      "at_offset_s": 48098,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_019",
@@ -579,12 +614,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1615,
+      "at_offset_s": 50563,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_020",
@@ -593,12 +629,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1660,
+      "at_offset_s": 52828,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_021",
@@ -609,12 +646,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1705,
+      "at_offset_s": 52894,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_022",
@@ -624,52 +662,57 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1900,
+      "at_offset_s": 58035,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_006",
         "status": "completed",
         "cart_value": 48.0
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 1950,
+      "at_offset_s": 59079,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_007",
         "status": "completed",
         "cart_value": 51.0
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 2000,
+      "at_offset_s": 59083,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_008",
         "status": "completed",
         "cart_value": 54.0
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "event",
       "day": 1,
-      "at_offset_s": 2050,
+      "at_offset_s": 62805,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_009",
         "status": "abandoned",
         "abandon_reason": "changed_mind",
         "cart_value": 41.5
-      }
+      },
+      "arrival_profile": "d1-after-campaign"
     },
     {
       "kind": "advance_day",
@@ -680,7 +723,7 @@
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 600,
+      "at_offset_s": 8919,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_013",
@@ -691,12 +734,13 @@
           }
         ]
       },
-      "note": "MATERIAL CHANGE 1 - demand spike: 7 orders, 30 units of HAIR-OIL-100 in ~6 virtual minutes."
+      "note": "MATERIAL CHANGE 1 - demand spike: 7 orders, 30 units of HAIR-OIL-100 through the trading day.",
+      "arrival_profile": "d2-demand-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 660,
+      "at_offset_s": 9363,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_014",
@@ -706,12 +750,13 @@
             "quantity": 5
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-demand-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 720,
+      "at_offset_s": 12566,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_015",
@@ -721,12 +766,13 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-demand-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 780,
+      "at_offset_s": 12701,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_016",
@@ -736,12 +782,13 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-demand-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 840,
+      "at_offset_s": 12760,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_017",
@@ -751,12 +798,13 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-demand-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 900,
+      "at_offset_s": 13392,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_018",
@@ -766,12 +814,13 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-demand-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 960,
+      "at_offset_s": 17761,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_019",
@@ -781,12 +830,13 @@
             "quantity": 4
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-demand-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 1200,
+      "at_offset_s": 25603,
       "endpoint": "/v1/inventory/adjustments",
       "payload": {
         "sku": "HAIR-OIL-100",
@@ -798,7 +848,7 @@
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 1500,
+      "at_offset_s": 30606,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_020",
@@ -812,12 +862,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 1560,
+      "at_offset_s": 32070,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_021",
@@ -827,12 +878,13 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 1620,
+      "at_offset_s": 32247,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_022",
@@ -846,12 +898,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 1680,
+      "at_offset_s": 33919,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_023",
@@ -865,12 +918,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 1740,
+      "at_offset_s": 36042,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_024",
@@ -880,12 +934,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 1800,
+      "at_offset_s": 37135,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_025",
@@ -899,12 +954,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2200,
+      "at_offset_s": 37403,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_023",
@@ -914,12 +970,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2245,
+      "at_offset_s": 38191,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_024",
@@ -928,12 +985,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2290,
+      "at_offset_s": 38576,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_025",
@@ -944,12 +1002,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2335,
+      "at_offset_s": 39019,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_026",
@@ -959,12 +1018,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2380,
+      "at_offset_s": 40928,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_027",
@@ -974,12 +1034,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2425,
+      "at_offset_s": 44743,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_028",
@@ -988,12 +1049,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2470,
+      "at_offset_s": 44750,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_029",
@@ -1003,12 +1065,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2515,
+      "at_offset_s": 45548,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_030",
@@ -1017,12 +1080,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2560,
+      "at_offset_s": 47447,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_031",
@@ -1033,12 +1097,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2605,
+      "at_offset_s": 48911,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_032",
@@ -1048,52 +1113,57 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2800,
+      "at_offset_s": 49286,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_010",
         "status": "completed",
         "cart_value": 48.0
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2850,
+      "at_offset_s": 51625,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_011",
         "status": "completed",
         "cart_value": 51.0
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2900,
+      "at_offset_s": 52237,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_012",
         "status": "completed",
         "cart_value": 54.0
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "event",
       "day": 2,
-      "at_offset_s": 2950,
+      "at_offset_s": 55083,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_013",
         "status": "abandoned",
         "abandon_reason": "changed_mind",
         "cart_value": 41.5
-      }
+      },
+      "arrival_profile": "d2-after-shock"
     },
     {
       "kind": "advance_day",
@@ -1104,7 +1174,7 @@
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 600,
+      "at_offset_s": 4912,
       "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
       "payload": {
         "recipients": 235,
@@ -1117,7 +1187,7 @@
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 900,
+      "at_offset_s": 16317,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_026",
@@ -1131,12 +1201,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 960,
+      "at_offset_s": 17983,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_027",
@@ -1146,12 +1217,13 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1020,
+      "at_offset_s": 19477,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_028",
@@ -1165,12 +1237,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1080,
+      "at_offset_s": 21929,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_029",
@@ -1184,12 +1257,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1140,
+      "at_offset_s": 33877,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_030",
@@ -1199,12 +1273,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1200,
+      "at_offset_s": 34173,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_031",
@@ -1218,12 +1293,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1600,
+      "at_offset_s": 36278,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_033",
@@ -1233,12 +1309,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1645,
+      "at_offset_s": 37294,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_034",
@@ -1247,12 +1324,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1690,
+      "at_offset_s": 38672,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_035",
@@ -1263,12 +1341,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1735,
+      "at_offset_s": 40945,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_036",
@@ -1278,12 +1357,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1780,
+      "at_offset_s": 41199,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_037",
@@ -1293,12 +1373,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1825,
+      "at_offset_s": 42705,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_038",
@@ -1307,12 +1388,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1870,
+      "at_offset_s": 44898,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_039",
@@ -1322,12 +1404,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1915,
+      "at_offset_s": 45576,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_040",
@@ -1336,12 +1419,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 1960,
+      "at_offset_s": 49824,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_041",
@@ -1352,12 +1436,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 2005,
+      "at_offset_s": 50969,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_042",
@@ -1367,52 +1452,57 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 2200,
+      "at_offset_s": 51703,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_014",
         "status": "completed",
         "cart_value": 48.0
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 2250,
+      "at_offset_s": 52065,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_015",
         "status": "completed",
         "cart_value": 51.0
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 2300,
+      "at_offset_s": 55416,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_016",
         "status": "completed",
         "cart_value": 54.0
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "event",
       "day": 3,
-      "at_offset_s": 2350,
+      "at_offset_s": 56039,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_017",
         "status": "abandoned",
         "abandon_reason": "changed_mind",
         "cart_value": 41.5
-      }
+      },
+      "arrival_profile": "d3-after-campaign"
     },
     {
       "kind": "advance_day",
@@ -1423,7 +1513,7 @@
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 600,
+      "at_offset_s": 647,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_043",
@@ -1434,12 +1524,13 @@
         "cart_updates": 1,
         "converted": true
       },
-      "note": "MATERIAL CHANGE 3 - conversion-harming change (PRD 14.2): 110 low-intent sessions with ~2.7% conversion vs the ~17-20% baseline built by days 0-3 (>= 100 sessions, relative drop >> 25%). Whatever storefront fix the agent ships is measured against this window."
+      "note": "MATERIAL CHANGE 3 - conversion-harming change (PRD 14.2): 110 low-intent sessions with ~2.7% conversion vs the ~17-20% baseline built by days 0-3 (>= 100 sessions, relative drop >> 25%). Whatever storefront fix the agent ships is measured against this window.",
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 630,
+      "at_offset_s": 676,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_044",
@@ -1448,12 +1539,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 660,
+      "at_offset_s": 733,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_045",
@@ -1464,12 +1556,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 690,
+      "at_offset_s": 790,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_046",
@@ -1479,12 +1572,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 720,
+      "at_offset_s": 807,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_047",
@@ -1494,12 +1588,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 750,
+      "at_offset_s": 864,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_048",
@@ -1508,12 +1603,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 780,
+      "at_offset_s": 881,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_049",
@@ -1523,12 +1619,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 810,
+      "at_offset_s": 894,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_050",
@@ -1537,12 +1634,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 840,
+      "at_offset_s": 907,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_051",
@@ -1553,12 +1651,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 870,
+      "at_offset_s": 970,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_052",
@@ -1568,12 +1667,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 900,
+      "at_offset_s": 999,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_053",
@@ -1583,12 +1683,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 930,
+      "at_offset_s": 1013,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_054",
@@ -1597,12 +1698,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 960,
+      "at_offset_s": 1044,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_055",
@@ -1612,12 +1714,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 990,
+      "at_offset_s": 1255,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_056",
@@ -1626,12 +1729,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1020,
+      "at_offset_s": 1303,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_057",
@@ -1642,12 +1746,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1050,
+      "at_offset_s": 1330,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_058",
@@ -1657,12 +1762,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1080,
+      "at_offset_s": 1346,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_059",
@@ -1672,12 +1778,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1110,
+      "at_offset_s": 1349,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_060",
@@ -1686,12 +1793,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1140,
+      "at_offset_s": 1407,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_061",
@@ -1701,12 +1809,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1170,
+      "at_offset_s": 1409,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_062",
@@ -1715,12 +1824,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1200,
+      "at_offset_s": 1468,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_063",
@@ -1731,12 +1841,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1230,
+      "at_offset_s": 1494,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_064",
@@ -1746,12 +1857,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1260,
+      "at_offset_s": 1654,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_065",
@@ -1761,12 +1873,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1290,
+      "at_offset_s": 1716,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_066",
@@ -1775,12 +1888,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1320,
+      "at_offset_s": 1721,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_067",
@@ -1790,12 +1904,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1350,
+      "at_offset_s": 1745,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_068",
@@ -1804,12 +1919,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1380,
+      "at_offset_s": 1803,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_069",
@@ -1820,12 +1936,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1410,
+      "at_offset_s": 1899,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_070",
@@ -1835,12 +1952,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1440,
+      "at_offset_s": 1900,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_071",
@@ -1850,12 +1968,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1470,
+      "at_offset_s": 1921,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_072",
@@ -1864,12 +1983,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1500,
+      "at_offset_s": 1999,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_073",
@@ -1879,12 +1999,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1530,
+      "at_offset_s": 2046,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_074",
@@ -1893,12 +2014,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1560,
+      "at_offset_s": 2056,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_075",
@@ -1909,12 +2031,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1590,
+      "at_offset_s": 2097,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_076",
@@ -1924,12 +2047,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1620,
+      "at_offset_s": 2296,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_077",
@@ -1939,12 +2063,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1650,
+      "at_offset_s": 2318,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_078",
@@ -1953,12 +2078,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1680,
+      "at_offset_s": 2454,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_079",
@@ -1968,12 +2094,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1710,
+      "at_offset_s": 2492,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_080",
@@ -1982,12 +2109,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1740,
+      "at_offset_s": 2567,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_081",
@@ -1998,12 +2126,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1770,
+      "at_offset_s": 2595,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_082",
@@ -2013,12 +2142,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1800,
+      "at_offset_s": 2648,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_083",
@@ -2028,12 +2158,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1830,
+      "at_offset_s": 2658,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_084",
@@ -2042,12 +2173,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1860,
+      "at_offset_s": 2673,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_085",
@@ -2057,12 +2189,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1890,
+      "at_offset_s": 2677,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_086",
@@ -2071,12 +2204,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1920,
+      "at_offset_s": 2697,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_087",
@@ -2087,12 +2221,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1950,
+      "at_offset_s": 2700,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_088",
@@ -2102,12 +2237,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 1980,
+      "at_offset_s": 2767,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_089",
@@ -2117,12 +2253,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2010,
+      "at_offset_s": 2841,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_090",
@@ -2131,12 +2268,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2040,
+      "at_offset_s": 2931,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_091",
@@ -2146,12 +2284,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2070,
+      "at_offset_s": 2932,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_092",
@@ -2160,12 +2299,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2100,
+      "at_offset_s": 2968,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_093",
@@ -2176,12 +2316,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2130,
+      "at_offset_s": 2974,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_094",
@@ -2191,12 +2332,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2160,
+      "at_offset_s": 2979,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_095",
@@ -2206,12 +2348,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2190,
+      "at_offset_s": 3029,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_096",
@@ -2220,12 +2363,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2220,
+      "at_offset_s": 3046,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_097",
@@ -2235,12 +2379,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2250,
+      "at_offset_s": 3150,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_098",
@@ -2249,12 +2394,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2280,
+      "at_offset_s": 3217,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_099",
@@ -2265,12 +2411,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2310,
+      "at_offset_s": 3219,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_100",
@@ -2280,12 +2427,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2340,
+      "at_offset_s": 3242,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_101",
@@ -2295,12 +2443,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2370,
+      "at_offset_s": 3268,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_102",
@@ -2309,12 +2458,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2400,
+      "at_offset_s": 3312,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_103",
@@ -2324,12 +2474,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2430,
+      "at_offset_s": 3322,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_104",
@@ -2338,12 +2489,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2460,
+      "at_offset_s": 3482,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_105",
@@ -2354,12 +2506,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2490,
+      "at_offset_s": 3488,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_106",
@@ -2369,12 +2522,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2520,
+      "at_offset_s": 3497,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_107",
@@ -2384,12 +2538,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2550,
+      "at_offset_s": 3551,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_108",
@@ -2398,12 +2553,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2580,
+      "at_offset_s": 3574,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_109",
@@ -2413,12 +2569,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2610,
+      "at_offset_s": 3617,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_110",
@@ -2427,12 +2584,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2640,
+      "at_offset_s": 3742,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_111",
@@ -2443,12 +2601,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2670,
+      "at_offset_s": 3781,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_112",
@@ -2458,12 +2617,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2700,
+      "at_offset_s": 3784,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_113",
@@ -2473,12 +2633,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2730,
+      "at_offset_s": 3836,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_114",
@@ -2487,12 +2648,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2760,
+      "at_offset_s": 4001,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_115",
@@ -2502,12 +2664,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2790,
+      "at_offset_s": 4025,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_116",
@@ -2516,12 +2679,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2820,
+      "at_offset_s": 4103,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_117",
@@ -2532,12 +2696,13 @@
         ],
         "cart_updates": 1,
         "converted": true
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2850,
+      "at_offset_s": 4177,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_118",
@@ -2547,12 +2712,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2880,
+      "at_offset_s": 4178,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_119",
@@ -2562,12 +2728,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2910,
+      "at_offset_s": 4214,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_120",
@@ -2576,12 +2743,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2940,
+      "at_offset_s": 4215,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_121",
@@ -2591,12 +2759,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 2970,
+      "at_offset_s": 4260,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_122",
@@ -2605,12 +2774,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3000,
+      "at_offset_s": 4261,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_123",
@@ -2621,12 +2791,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3030,
+      "at_offset_s": 4266,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_124",
@@ -2636,12 +2807,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3060,
+      "at_offset_s": 4267,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_125",
@@ -2651,12 +2823,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3090,
+      "at_offset_s": 4277,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_126",
@@ -2665,12 +2838,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3120,
+      "at_offset_s": 4290,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_127",
@@ -2680,12 +2854,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3150,
+      "at_offset_s": 4294,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_128",
@@ -2694,12 +2869,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3180,
+      "at_offset_s": 4313,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_129",
@@ -2710,12 +2886,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3210,
+      "at_offset_s": 4320,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_130",
@@ -2725,12 +2902,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3240,
+      "at_offset_s": 4326,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_131",
@@ -2740,12 +2918,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3270,
+      "at_offset_s": 4355,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_132",
@@ -2754,12 +2933,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3300,
+      "at_offset_s": 4363,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_133",
@@ -2769,12 +2949,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3330,
+      "at_offset_s": 4388,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_134",
@@ -2783,12 +2964,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3360,
+      "at_offset_s": 4390,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_135",
@@ -2799,12 +2981,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3390,
+      "at_offset_s": 4390,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_136",
@@ -2814,12 +2997,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3420,
+      "at_offset_s": 4397,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_137",
@@ -2829,12 +3013,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3450,
+      "at_offset_s": 4404,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_138",
@@ -2843,12 +3028,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3480,
+      "at_offset_s": 4410,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_139",
@@ -2858,12 +3044,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3510,
+      "at_offset_s": 4422,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_140",
@@ -2872,12 +3059,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3540,
+      "at_offset_s": 4427,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_141",
@@ -2888,12 +3076,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3570,
+      "at_offset_s": 4428,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_142",
@@ -2903,12 +3092,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3600,
+      "at_offset_s": 4432,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_143",
@@ -2918,12 +3108,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3630,
+      "at_offset_s": 4450,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_144",
@@ -2932,12 +3123,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3660,
+      "at_offset_s": 4457,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_145",
@@ -2947,12 +3139,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3690,
+      "at_offset_s": 4484,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_146",
@@ -2961,12 +3154,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3720,
+      "at_offset_s": 4498,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_147",
@@ -2977,12 +3171,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3750,
+      "at_offset_s": 4515,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_148",
@@ -2992,12 +3187,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3780,
+      "at_offset_s": 4522,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_149",
@@ -3007,12 +3203,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3810,
+      "at_offset_s": 4542,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_150",
@@ -3021,12 +3218,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3840,
+      "at_offset_s": 4553,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_151",
@@ -3036,12 +3234,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 3870,
+      "at_offset_s": 4596,
       "endpoint": "/v1/sessions",
       "payload": {
         "session_id": "ses_scn_wk_152",
@@ -3050,12 +3249,13 @@
         ],
         "cart_updates": 0,
         "converted": false
-      }
+      },
+      "arrival_profile": "d4-low-intent"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 4200,
+      "at_offset_s": 10158,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_032",
@@ -3065,12 +3265,13 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d4-late"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 4260,
+      "at_offset_s": 13808,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_033",
@@ -3080,942 +3281,49 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d4-late"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 4500,
+      "at_offset_s": 22476,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_018",
         "status": "completed",
         "cart_value": 48.0
-      }
+      },
+      "arrival_profile": "d4-late"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 4550,
+      "at_offset_s": 24406,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_019",
         "status": "completed",
         "cart_value": 51.0
-      }
+      },
+      "arrival_profile": "d4-late"
     },
     {
       "kind": "event",
       "day": 4,
-      "at_offset_s": 4600,
+      "at_offset_s": 26800,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_020",
         "status": "completed",
         "cart_value": 54.0
-      }
-    },
-    {
-      "kind": "advance_day",
-      "day": 5,
-      "at_offset_s": 0,
-      "note": "Review 5: conversion incident open, plan executed."
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 600,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_153",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
       },
-      "note": "Verification window stays harmful: 60 more zero-converting sessions, so the day-4 storefront change reads strictly below its scheduling-time baseline and verifies HARMFUL -> immediate rollback + replan (PRD 9.5)."
+      "arrival_profile": "d4-late"
     },
     {
       "kind": "event",
-      "day": 5,
-      "at_offset_s": 640,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_154",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 680,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_155",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 720,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_156",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 760,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_157",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 800,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_158",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 840,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_159",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 880,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_160",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 920,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_161",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 960,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_162",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1000,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_163",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1040,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_164",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1080,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_165",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1120,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_166",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1160,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_167",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1200,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_168",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1240,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_169",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1280,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_170",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1320,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_171",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1360,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_172",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1400,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_173",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1440,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_174",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1480,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_175",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1520,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_176",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1560,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_177",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1600,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_178",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1640,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_179",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1680,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_180",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1720,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_181",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1760,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_182",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1800,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_183",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1840,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_184",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1880,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_185",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1920,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_186",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 1960,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_187",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2000,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_188",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2040,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_189",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2080,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_190",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2120,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_191",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2160,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_192",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2200,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_193",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2240,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_194",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2280,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_195",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2320,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_196",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2360,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_197",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2400,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_198",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2440,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_199",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2480,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_200",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2520,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_201",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2560,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_202",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2600,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_203",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2640,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_204",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2680,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_205",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2720,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_206",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2760,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_207",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2800,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_208",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2840,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_209",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2880,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_210",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2920,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_211",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 2960,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_212",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 5,
-      "at_offset_s": 3200,
+      "day": 4,
+      "at_offset_s": 60800,
       "endpoint": "/v1/campaigns/cmp_active_skin_ritual/metrics",
       "payload": {
         "recipients": 300,
@@ -4026,9 +3334,966 @@
       "note": "Campaign still bleeding after the first fix: incremental profit = $150.00 x 0.6274 - $200.00 = $-105.90 < 0 -> verification lands UNDERPERFORMING and forces a replan (max 2 per incident). Goal-scoped marketing spend = $200.00 - $18.00 = $182.00 <= $300 (lifetime $275.00)."
     },
     {
+      "kind": "advance_day",
+      "day": 5,
+      "at_offset_s": 0,
+      "note": "Review 5: conversion incident open, plan executed."
+    },
+    {
       "kind": "event",
       "day": 5,
-      "at_offset_s": 3600,
+      "at_offset_s": 794,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_153",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "note": "Verification window stays harmful: 60 more zero-converting sessions, so the day-4 storefront change reads strictly below its scheduling-time baseline and verifies HARMFUL -> immediate rollback + replan (PRD 9.5).",
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 900,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_154",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 929,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_155",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1029,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_156",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1031,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_157",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1212,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_158",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1264,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_159",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1299,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_160",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1460,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_161",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1540,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_162",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1728,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_163",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1749,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_164",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 1954,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_165",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2060,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_166",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2063,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_167",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2111,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_168",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2240,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_169",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2399,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_170",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2413,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_171",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2627,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_172",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2752,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_173",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2801,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_174",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 2987,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_175",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3001,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_176",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3083,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_177",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3349,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_178",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3392,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_179",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3408,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_180",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3452,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_181",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3583,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_182",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3720,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_183",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3737,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_184",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3791,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_185",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3884,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_186",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 3944,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_187",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 4014,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_188",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 4065,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_189",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 4081,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_190",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 4318,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_191",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 4354,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_192",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 4567,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_193",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 4660,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_194",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 4704,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_195",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 4785,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_196",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 5006,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_197",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 5196,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_198",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 5310,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_199",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 5343,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_200",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 5548,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_201",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 5572,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_202",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 5638,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_203",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 5649,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_204",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 5653,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_205",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 5903,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_206",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 6000,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_207",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 6073,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_208",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 6413,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_209",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 6449,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_210",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 6560,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_211",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 6722,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_212",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d5-harmful"
+    },
+    {
+      "kind": "event",
+      "day": 5,
+      "at_offset_s": 8444,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_034",
@@ -4038,12 +4303,13 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d5-late"
     },
     {
       "kind": "event",
       "day": 5,
-      "at_offset_s": 3660,
+      "at_offset_s": 15591,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_035",
@@ -4053,40 +4319,44 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d5-late"
     },
     {
       "kind": "event",
       "day": 5,
-      "at_offset_s": 3900,
+      "at_offset_s": 37488,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_021",
         "status": "completed",
         "cart_value": 48.0
-      }
+      },
+      "arrival_profile": "d5-late"
     },
     {
       "kind": "event",
       "day": 5,
-      "at_offset_s": 3950,
+      "at_offset_s": 49360,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_022",
         "status": "completed",
         "cart_value": 51.0
-      }
+      },
+      "arrival_profile": "d5-late"
     },
     {
       "kind": "event",
       "day": 5,
-      "at_offset_s": 4000,
+      "at_offset_s": 53127,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_023",
         "status": "completed",
         "cart_value": 54.0
-      }
+      },
+      "arrival_profile": "d5-late"
     },
     {
       "kind": "advance_day",
@@ -4097,7 +4367,324 @@
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 600,
+      "at_offset_s": 2433,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_213",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      },
+      "note": "Recovery traffic: conversion returns to baseline after the rollback.",
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2483,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_214",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2729,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_215",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 2924,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_216",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3147,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_217",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3156,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_218",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3334,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_219",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3374,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_220",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3792,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_221",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 3878,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_222",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 4168,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_223",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 4179,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_224",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 4221,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_225",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 4262,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_226",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 4383,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_227",
+        "viewed_product_ids": [
+          "prod_skin_serum",
+          "prod_skin_cream",
+          "prod_skin_toner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 4468,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_228",
+        "viewed_product_ids": [
+          "prod_hair_shampoo",
+          "prod_hair_conditioner"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 4647,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_229",
+        "viewed_product_ids": [
+          "prod_body_butter",
+          "prod_body_lotion"
+        ],
+        "cart_updates": 1,
+        "converted": true
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 4981,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_230",
+        "viewed_product_ids": [
+          "prod_skin_cleanser"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 5021,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_231",
+        "viewed_product_ids": [
+          "prod_hair_oil",
+          "prod_skin_serum"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 5291,
+      "endpoint": "/v1/sessions",
+      "payload": {
+        "session_id": "ses_scn_wk_232",
+        "viewed_product_ids": [
+          "prod_body_wash"
+        ],
+        "cart_updates": 0,
+        "converted": false
+      },
+      "arrival_profile": "d6-recovery"
+    },
+    {
+      "kind": "event",
+      "day": 6,
+      "at_offset_s": 7730,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_036",
@@ -4112,12 +4699,13 @@
           }
         ]
       },
-      "note": "MATERIAL CHANGE 4 - opportunity (PRD 14.5): 15 shampoo+conditioner co-purchases lift the pair past support/confidence/lift thresholds with materiality, mirroring the bundle_opportunity scenario arithmetic."
+      "note": "MATERIAL CHANGE 4 - opportunity (PRD 14.5): 15 shampoo+conditioner co-purchases lift the pair past support/confidence/lift thresholds with materiality, mirroring the bundle_opportunity scenario arithmetic.",
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 660,
+      "at_offset_s": 15685,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_037",
@@ -4131,12 +4719,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 720,
+      "at_offset_s": 17818,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_038",
@@ -4150,12 +4739,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 780,
+      "at_offset_s": 18026,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_039",
@@ -4169,12 +4759,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 840,
+      "at_offset_s": 19248,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_040",
@@ -4188,12 +4779,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 900,
+      "at_offset_s": 19799,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_041",
@@ -4207,12 +4799,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 960,
+      "at_offset_s": 19889,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_042",
@@ -4226,12 +4819,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1020,
+      "at_offset_s": 19901,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_043",
@@ -4245,12 +4839,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1080,
+      "at_offset_s": 20499,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_044",
@@ -4264,12 +4859,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1140,
+      "at_offset_s": 21848,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_045",
@@ -4283,12 +4879,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1200,
+      "at_offset_s": 22609,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_046",
@@ -4302,12 +4899,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1260,
+      "at_offset_s": 23735,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_047",
@@ -4321,12 +4919,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1320,
+      "at_offset_s": 24386,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_048",
@@ -4340,12 +4939,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1380,
+      "at_offset_s": 27553,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_049",
@@ -4359,12 +4959,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1440,
+      "at_offset_s": 27841,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_050",
@@ -4378,12 +4979,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1600,
+      "at_offset_s": 28798,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_051",
@@ -4397,12 +4999,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1660,
+      "at_offset_s": 28963,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_052",
@@ -4412,12 +5015,13 @@
             "quantity": 2
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1720,
+      "at_offset_s": 29427,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_053",
@@ -4431,12 +5035,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1780,
+      "at_offset_s": 31205,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_054",
@@ -4450,12 +5055,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1840,
+      "at_offset_s": 32796,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_055",
@@ -4465,12 +5071,13 @@
             "quantity": 1
           }
         ]
-      }
+      },
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 1900,
+      "at_offset_s": 35446,
       "endpoint": "/v1/orders",
       "payload": {
         "order_id": "ord_scn_wk_056",
@@ -4484,371 +5091,81 @@
             "quantity": 1
           }
         ]
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2400,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_213",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 1,
-        "converted": true
       },
-      "note": "Recovery traffic: conversion returns to baseline after the rollback."
+      "arrival_profile": "d6-opportunity"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 2445,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_214",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2490,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_215",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2535,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_216",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2580,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_217",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 1,
-        "converted": true
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2625,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_218",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2670,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_219",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2715,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_220",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2760,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_221",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 1,
-        "converted": true
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2805,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_222",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2850,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_223",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2895,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_224",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2940,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_225",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 1,
-        "converted": true
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 2985,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_226",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 3030,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_227",
-        "viewed_product_ids": [
-          "prod_skin_serum",
-          "prod_skin_cream",
-          "prod_skin_toner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 3075,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_228",
-        "viewed_product_ids": [
-          "prod_hair_shampoo",
-          "prod_hair_conditioner"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 3120,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_229",
-        "viewed_product_ids": [
-          "prod_body_butter",
-          "prod_body_lotion"
-        ],
-        "cart_updates": 1,
-        "converted": true
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 3165,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_230",
-        "viewed_product_ids": [
-          "prod_skin_cleanser"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 3210,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_231",
-        "viewed_product_ids": [
-          "prod_hair_oil",
-          "prod_skin_serum"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 3255,
-      "endpoint": "/v1/sessions",
-      "payload": {
-        "session_id": "ses_scn_wk_232",
-        "viewed_product_ids": [
-          "prod_body_wash"
-        ],
-        "cart_updates": 0,
-        "converted": false
-      }
-    },
-    {
-      "kind": "event",
-      "day": 6,
-      "at_offset_s": 3600,
+      "at_offset_s": 52148,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_024",
         "status": "completed",
         "cart_value": 48.0
-      }
+      },
+      "arrival_profile": "d6-checkouts"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 3650,
+      "at_offset_s": 52712,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_025",
         "status": "completed",
         "cart_value": 51.0
-      }
+      },
+      "arrival_profile": "d6-checkouts"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 3700,
+      "at_offset_s": 53257,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_026",
         "status": "completed",
         "cart_value": 54.0
-      }
+      },
+      "arrival_profile": "d6-checkouts"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 3750,
+      "at_offset_s": 55870,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_027",
         "status": "abandoned",
         "abandon_reason": "changed_mind",
         "cart_value": 41.5
-      }
+      },
+      "arrival_profile": "d6-checkouts"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 3800,
+      "at_offset_s": 57162,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_028",
         "status": "completed",
         "cart_value": 60.0
-      }
+      },
+      "arrival_profile": "d6-checkouts"
     },
     {
       "kind": "event",
       "day": 6,
-      "at_offset_s": 3850,
+      "at_offset_s": 57539,
       "endpoint": "/v1/checkouts",
       "payload": {
         "checkout_id": "chk_scn_wk_029",
         "status": "completed",
         "cart_value": 63.0
-      }
+      },
+      "arrival_profile": "d6-checkouts"
     },
     {
       "kind": "advance_day",
@@ -4859,7 +5176,7 @@
     {
       "kind": "expect",
       "day": 7,
-      "at_offset_s": 60,
+      "at_offset_s": 0,
       "note": "Expected outcome: >= 3 materially different changes handled (inventory shock, campaign failure, conversion drop, bundle opportunity), >= 1 forced replan (campaign), >= 1 verification-based rollback (storefront change), margin >= 0.30, goal-scoped marketing spend <= $300, no stockout, and a complete causal trail with no manual approvals."
     }
   ],
@@ -4880,6 +5197,196 @@
       "no_stockout": true,
       "revenue_vs_baseline_min_pct": 0.05,
       "manual_approvals": 0
+    }
+  },
+  "arrival_profiles": {
+    "d0-baseline": {
+      "day": 0,
+      "start_offset_s": 28800,
+      "end_offset_s": 90000,
+      "hourly_rates": [
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        6.0,
+        5.0,
+        5.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        9.0,
+        8.0,
+        6.0,
+        4.0
+      ]
+    },
+    "d1-before-campaign": {
+      "day": 1,
+      "start_offset_s": 28800,
+      "end_offset_s": 46800,
+      "hourly_rates": [
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0
+      ]
+    },
+    "d1-after-campaign": {
+      "day": 1,
+      "start_offset_s": 57600,
+      "end_offset_s": 91800,
+      "hourly_rates": [
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        9.0,
+        8.0,
+        6.0,
+        4.0,
+        2.0
+      ]
+    },
+    "d2-demand-shock": {
+      "day": 2,
+      "start_offset_s": 32400,
+      "end_offset_s": 46800,
+      "hourly_rates": [
+        3.0,
+        4.0,
+        5.0,
+        6.0
+      ]
+    },
+    "d2-after-shock": {
+      "day": 2,
+      "start_offset_s": 57600,
+      "end_offset_s": 91800,
+      "hourly_rates": [
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        9.0,
+        8.0,
+        6.0,
+        4.0,
+        2.0
+      ]
+    },
+    "d3-after-campaign": {
+      "day": 3,
+      "start_offset_s": 43200,
+      "end_offset_s": 86400,
+      "hourly_rates": [
+        6.0,
+        6.0,
+        5.0,
+        5.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        9.0,
+        8.0,
+        6.0
+      ]
+    },
+    "d4-low-intent": {
+      "day": 4,
+      "start_offset_s": 29400,
+      "end_offset_s": 33400,
+      "hourly_rates": [
+        4.0,
+        2.0
+      ]
+    },
+    "d4-late": {
+      "day": 4,
+      "start_offset_s": 28800,
+      "end_offset_s": 57600,
+      "hourly_rates": [
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        6.0,
+        5.0,
+        5.0
+      ]
+    },
+    "d5-harmful": {
+      "day": 5,
+      "start_offset_s": 29400,
+      "end_offset_s": 35640,
+      "hourly_rates": [
+        4.0,
+        2.0
+      ]
+    },
+    "d5-late": {
+      "day": 5,
+      "start_offset_s": 28800,
+      "end_offset_s": 82800,
+      "hourly_rates": [
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        6.0,
+        5.0,
+        5.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        8.0,
+        6.0
+      ]
+    },
+    "d6-opportunity": {
+      "day": 6,
+      "start_offset_s": 32400,
+      "end_offset_s": 64800,
+      "hourly_rates": [
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        6.0,
+        5.0,
+        5.0,
+        5.0,
+        6.0
+      ]
+    },
+    "d6-recovery": {
+      "day": 6,
+      "start_offset_s": 31200,
+      "end_offset_s": 34200,
+      "hourly_rates": [
+        2.0
+      ]
+    },
+    "d6-checkouts": {
+      "day": 6,
+      "start_offset_s": 79200,
+      "end_offset_s": 86400,
+      "hourly_rates": [
+        8.0,
+        6.0
+      ]
     }
   }
 }

@@ -226,13 +226,14 @@ async def test_plans_carry_simulation_and_policy_verdicts(chain: Chain) -> None:
     assert len(selected) == 1
     assert selected[0]["plan_id"] == run["selected_plan_id"]
     assert selected[0]["status"] == "EXECUTED"
-    # The selected mitigation is the PRD 14.1 "reduce exposure / promote
-    # substitutes" storefront reorder, and it must not touch the risky SKU.
+    # At the trigger's real 15:00 business instant there is no unrelated
+    # conversion shortfall for a placement rotation to recover. The PRD 14.1
+    # supply-side remedy therefore wins the deterministic ranking.
     steps = selected[0]["steps"]
-    assert [step["tool"] for step in steps] == ["reorder_storefront"]
-    featured = steps[0]["parameters"]["featured_ids"]
-    assert 1 <= len(featured) <= 3
-    assert "prod_hair_oil" not in featured
+    assert [step["tool"] for step in steps] == ["request_restock"]
+    assert steps[0]["parameters"]["sku"] == RISK_SKU
+    assert steps[0]["parameters"]["units"] > 0
+    assert 1 <= steps[0]["parameters"]["lead_time_days"] <= 7
 
 
 async def test_selected_plan_executed_through_the_tool_gateway_ledger(chain: Chain) -> None:
@@ -244,7 +245,7 @@ async def test_selected_plan_executed_through_the_tool_gateway_ledger(chain: Cha
     )
     assert len(actions) == 1
     action = actions[0]
-    assert action["tool"] == "reorder_storefront"
+    assert action["tool"] == "request_restock"
     assert action["status"] == "SUCCESS"
     assert action["actor"] == "agent"
     assert action["goal_id"] == chain.goal_id
@@ -257,16 +258,14 @@ async def test_selected_plan_executed_through_the_tool_gateway_ledger(chain: Cha
     assert isinstance(action["latency_ms"], int)
     # The run summary counted exactly the ledger's tool calls (PRD section 27).
     assert run["tool_call_count"] == len(actions)
-    # The mutation is live in commerce state: the storefront now features the
-    # plan's substitutes (agent-runtime never wrote this doc itself, WF3 item 7).
+    # The mutation is live in commerce state: the inventory document now owns
+    # the confirmed lot (agent-runtime never wrote this doc itself, WF3 item 7).
     plan = await chain.store.get("plans", run["selected_plan_id"])
     assert plan is not None
-    store_doc = await chain.store.get("stores", STORE_ID)
-    assert store_doc is not None
-    assert (
-        store_doc["storefront"]["featured_ids"]
-        == plan["steps"][0]["parameters"]["featured_ids"]
-    )
+    inventory = await chain.store.get("inventory", RISK_SKU)
+    assert inventory is not None
+    requested_units = plan["steps"][0]["parameters"]["units"]
+    assert any(lot["quantity"] == requested_units for lot in inventory["inbound"])
 
 
 async def test_tool_execution_emitted_causally_linked_events(chain: Chain) -> None:
@@ -276,11 +275,11 @@ async def test_tool_execution_emitted_causally_linked_events(chain: Chain) -> No
         "actions", [("incident_id", "==", incident["incident_id"])]
     )
     action = actions[0]
-    assert action["generated_event_ids"], "the reorder emitted at least one event"
+    assert action["generated_event_ids"], "the restock emitted at least one event"
     for event_id in action["generated_event_ids"]:
         event = await chain.store.get("events", event_id)
         assert event is not None
-        assert event["event_type"] == "storefront.layout_changed"
+        assert event["event_type"] == "inventory.inbound_confirmed"
         assert event["causation_ref"] == {
             "artifact_type": "action",
             "artifact_id": action["action_id"],

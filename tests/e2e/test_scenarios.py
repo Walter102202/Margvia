@@ -25,6 +25,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from margvia_domain.business_clock import business_day_open
 from margvia_domain.marketing_ledger import build_marketing_ledger, goal_marketing_spend
 
 from ._runner import ANCHOR, INTERNAL_TOKEN, STORE_ID, ScenarioResult
@@ -1166,14 +1167,15 @@ def test_weekly_no_stockout(weekly: ScenarioResult) -> None:
 
 def test_weekly_revenue_beats_baseline_by_5_percent(weekly: ScenarioResult) -> None:
     """Realized goal-week revenue >= no-action baseline forecast + 5% (PRD section 5)."""
-    horizon_end = ANCHOR + timedelta(days=7)
+    week_start = business_day_open(ANCHOR)  # the run opens at 08:00, so does the goal week
+    horizon_end = week_start + timedelta(days=7)
     realized = 0.0
     for order in weekly.collection("orders"):
         occurred = str(order.get("occurred_at") or "")
         if order.get("status") == "cancelled" or not occurred:
             continue
         when = datetime.fromisoformat(occurred)
-        if not (ANCHOR < when <= horizon_end):
+        if not (week_start < when <= horizon_end):
             continue
         for item in order.get("items") or []:
             realized += float(item.get("unit_price") or 0.0) * int(

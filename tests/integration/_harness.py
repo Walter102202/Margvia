@@ -75,6 +75,12 @@ class FixedClock:
     def now(self) -> datetime:
         return self._now
 
+    def advance_to(self, instant: datetime) -> None:
+        """Advance monotonically to the business instant being exercised."""
+        if instant < self._now:
+            raise ValueError("the integration clock cannot move backwards")
+        self._now = instant
+
 
 @dataclass
 class RecordedRequest:
