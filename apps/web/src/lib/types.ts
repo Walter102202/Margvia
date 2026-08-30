@@ -1230,6 +1230,33 @@ export interface ScenarioList {
   count: number;
 }
 
+export interface ShopifyActivityEvaluation {
+  detector_name: string;
+  decision: string;
+  reason_code: string;
+  observed_value: number | null;
+  threshold_value: number | null;
+  estimated_impact: number | null;
+}
+
+export interface ShopifyActivityItem {
+  event_id: string;
+  event_type: string;
+  occurred_at: string;
+  entity_ids: string[];
+  topic: string;
+  provenance: "SHOPIFY_REAL";
+  payload: Record<string, unknown>;
+  detector_evaluations: ShopifyActivityEvaluation[];
+}
+
+export interface ShopifyActivity {
+  enabled: boolean;
+  shop_domain: string | null;
+  items: ShopifyActivityItem[];
+  count: number;
+}
+
 export type ScenarioRunStatus =
   | "ready"
   | "running"

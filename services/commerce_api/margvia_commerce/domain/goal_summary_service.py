@@ -40,6 +40,7 @@ from typing import Any
 
 from margvia_domain.business_clock import business_now_from_run, latest_scenario_run
 from margvia_domain.marketing_ledger import goal_marketing_spend
+from margvia_domain.tracked_products import tracked_skus
 from margvia_forecasting import days_of_supply
 from margvia_obs import business_span
 from margvia_platform.ports import DocumentStore, Platform
@@ -64,6 +65,7 @@ MERCHANT_INSTRUCTIONS = "merchant_instructions"
 GOAL_AMENDMENTS = "goal_amendments"
 EVENTS = "events"
 CAMPAIGNS = "campaigns"
+PRODUCTS = "products"
 
 SCHEMA_VERSION = 1
 
@@ -152,7 +154,12 @@ def _inventory_coverage_days_min(snapshot: dict) -> float | None:
     return round(min(coverage), 2) if coverage else None
 
 
-def _financials(goal: dict, snapshot: dict | None, campaigns: list[dict]) -> dict[str, Any]:
+def _financials(
+    goal: dict,
+    snapshot: dict | None,
+    campaigns: list[dict],
+    products: list[dict],
+) -> dict[str, Any]:
     hard = goal.get("hard_constraints") or {}
     minimum_margin = hard.get("minimum_gross_margin_pct")
     max_spend = hard.get("maximum_marketing_spend")
@@ -190,7 +197,7 @@ def _financials(goal: dict, snapshot: dict | None, campaigns: list[dict]) -> dic
     stocked_out = sorted(
         sku for sku, position in stock.items() if int(position.get("available", 0)) <= 0
     )
-    risk = _stockout_risk(snapshot)
+    risk = _stockout_risk(snapshot, tracked_skus(products))
     closing_as_of = _parse_utc(snapshot.get("as_of"))
     return {
         "closing_snapshot_id": snapshot.get("snapshot_id"),
@@ -255,6 +262,7 @@ async def build_goal_summary(platform: Platform, goal_id: str) -> dict[str, Any]
         amendments = await store.query(GOAL_AMENDMENTS, by_goal)
         agent_runs = await store.query(AGENT_RUNS, by_goal)
         campaigns = await store.query(CAMPAIGNS, [("store_id", "==", store_id)])
+        products = await store.query(PRODUCTS, [("store_id", "==", store_id)])
         events = await store.query(
             EVENTS,
             [
@@ -347,7 +355,7 @@ async def build_goal_summary(platform: Platform, goal_id: str) -> dict[str, Any]
                 },
                 "rollbacks": {"total": len(rollbacks), "by_actor": _count_by(rollbacks, "actor")},
             },
-            "financials": _financials(goal, snapshot, campaigns),
+            "financials": _financials(goal, snapshot, campaigns, products),
             "autonomy": {
                 "approvals_required": 0,
                 "review_requests_opened": {

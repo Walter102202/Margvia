@@ -57,6 +57,27 @@ async def dashboard_fixture(platform, client):
         "schema_version": 1,
     }
     await platform.store.put("business_snapshots", f"current_{STORE_ID}", snapshot)
+    for product_id, sku, name in (
+        ("prod_1", "SKU-1", "Hair Oil"),
+        ("prod_2", "SKU-2", "Night Cream"),
+    ):
+        await platform.store.put(
+            "products",
+            product_id,
+            {
+                "product_id": product_id,
+                "store_id": STORE_ID,
+                "sku": sku,
+                "name": name,
+                "category": "skin",
+                "price": 30.0,
+                "unit_cost": 10.0,
+                "discount_pct": 0.0,
+                "elasticity": -1.5,
+                "active": True,
+                "schema_version": 1,
+            },
+        )
     # The campaign documents behind the snapshot's lifetime aggregate: the
     # dashboard reads them, not marketing_spend_total (marketing_ledger).
     await platform.store.put(
@@ -268,6 +289,49 @@ async def test_dashboard_stockout_and_incidents(client, dashboard_fixture):
     assert body["active_incidents"][0]["incident_id"] == "inc_open"
 
 
+async def test_dashboard_stockout_risk_ignores_inactive_products(
+    client, platform, dashboard_fixture
+):
+    snapshot_id = f"current_{STORE_ID}"
+    snapshot = await platform.store.get("business_snapshots", snapshot_id)
+    snapshot["stock"]["GIFT-10"] = {
+        "on_hand": 0,
+        "reserved": 0,
+        "available": 0,
+        "safety_stock": 0,
+        "inbound": [],
+        "age_days": 1,
+    }
+    snapshot["sku_velocity"]["GIFT-10"] = {
+        "recent_daily_velocity": 0.0,
+        "adjusted_daily_forecast": 0.0,
+    }
+    await platform.store.put("business_snapshots", snapshot_id, snapshot)
+    await platform.store.put(
+        "products",
+        "prod_gift",
+        {
+            "product_id": "prod_gift",
+            "store_id": STORE_ID,
+            "sku": "GIFT-10",
+            "name": "Gift Card",
+            "category": "giftcard",
+            "price": 10.0,
+            "unit_cost": 6.0,
+            "discount_pct": 0.0,
+            "elasticity": -1.5,
+            "active": False,
+            "schema_version": 1,
+        },
+    )
+
+    risk = (await client.get("/v1/dashboard")).json()["stockout_risk"]
+
+    assert risk["tracked_count"] == 2
+    assert risk["at_risk_count"] == 1
+    assert [row["sku"] for row in risk["skus"]] == ["SKU-1"]
+
+
 def test_stockout_risk_counts_every_tracked_sku_as_the_denominator():
     """"1 of N products at risk" needs N: tracked_count is the whole stock map, not the risky subset."""
     snapshot = {
@@ -283,7 +347,7 @@ def test_stockout_risk_counts_every_tracked_sku_as_the_denominator():
         },
     }
 
-    risk = _stockout_risk(snapshot)
+    risk = _stockout_risk(snapshot, {"SKU-A", "SKU-B", "SKU-C"})
 
     assert risk["tracked_count"] == 3
     assert risk["at_risk_count"] == 1
@@ -291,7 +355,11 @@ def test_stockout_risk_counts_every_tracked_sku_as_the_denominator():
 
 
 def test_stockout_risk_of_an_empty_snapshot_tracks_nothing():
-    assert _stockout_risk({}) == {"at_risk_count": 0, "tracked_count": 0, "skus": []}
+    assert _stockout_risk({}, set()) == {
+        "at_risk_count": 0,
+        "tracked_count": 0,
+        "skus": [],
+    }
 
 
 async def test_dashboard_projects_every_outbound_delivery_across_channels_and_outcomes(

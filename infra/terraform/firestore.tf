@@ -43,6 +43,14 @@ locals {
       collection = "events"
       fields     = [["store_id", "ASCENDING"], ["event_type", "ASCENDING"], ["occurred_at", "DESCENDING"]]
     }
+    # commerce_api GET /v1/shopify/activity (shopify_activity_service.py): the
+    # Lab polls this while it is open, so the newest Shopify events are read in
+    # the store rather than by sorting the collection in Python. The index above
+    # cannot serve it -- Firestore will not skip event_type in the middle.
+    events_store_source_occurred = {
+      collection = "events"
+      fields     = [["store_id", "ASCENDING"], ["source", "ASCENDING"], ["occurred_at", "DESCENDING"]]
+    }
     # Sessions/orders by occurred_at for rolling windows (store-scoped).
     sessions_store_occurred = {
       collection = "sessions"

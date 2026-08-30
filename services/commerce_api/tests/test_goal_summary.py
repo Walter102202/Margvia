@@ -216,6 +216,23 @@ async def summary_fixture(platform):
         await store.put("business_snapshots", snapshot["snapshot_id"], snapshot)
     await store.put("business_snapshots", f"current_{STORE_ID}", snapshots[-1])
 
+    # The catalog the snapshot's stock map belongs to: the closing summary counts
+    # products still on sale, the same rule the Console hero uses
+    # (margvia_domain.tracked_products), so a store with stock but no catalog
+    # would report nothing.
+    for sku in ("SKU-1", "SKU-2", "SKU-3"):
+        await store.put(
+            "products",
+            sku,
+            {
+                "product_id": sku,
+                "sku": sku,
+                "store_id": STORE_ID,
+                "active": True,
+                "schema_version": 1,
+            },
+        )
+
     for run_id, decision in (
         ("dr_1", "TRIGGERED"),
         ("dr_2", "TRIGGERED"),
@@ -437,6 +454,21 @@ async def test_financials_come_from_the_closing_snapshot(platform, summary_fixtu
     assert stockout["stocked_out_count"] == 1
     assert stockout["at_risk_count"] == 2  # SKU-1 (below safety) + SKU-3 (0 available)
     assert financials["inventory_coverage_days_min"] == 0.0
+
+
+async def test_closing_stockout_ignores_products_taken_off_sale(platform, summary_fixture):
+    """The closing summary and the Console hero count the same M (PRD 9.6)."""
+    store = platform.store
+    product = await store.get("products", "SKU-1")
+    await store.put("products", "SKU-1", {**product, "active": False})
+
+    summary = await build_goal_summary(platform, GOAL_ID)
+    stockout = summary["financials"]["stockout"]
+
+    # SKU-1 was the below-safety one; off sale it can no longer cost a sale.
+    assert stockout["at_risk_count"] == 1
+    # ...but it is still out of stock, which is a fact about the shelf, not the listing.
+    assert stockout["stocked_out_skus"] == ["SKU-3"]
 
 
 async def test_partial_follows_the_business_clock(platform, summary_fixture):

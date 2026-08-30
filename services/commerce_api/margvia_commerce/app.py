@@ -46,6 +46,7 @@ from .routes import (
     interventions,
     sandbox,
     scenario,
+    shopify_activity,
     storefront,
 )
 
@@ -162,6 +163,7 @@ def create_app(
     app.include_router(storefront.router)
     app.include_router(internal_actions.router)
     app.include_router(internal_reviews.router)
+    app.include_router(shopify_activity.router)
     if settings.shopify_enabled:
         # Flag-gated real-store mode (docs/shopify-connection.md): with the flag
         # off the module is never imported and these routes do not exist.

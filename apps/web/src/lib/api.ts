@@ -49,6 +49,7 @@ import type {
   ScenarioRun,
   ScenarioSummary,
   SessionIn,
+  ShopifyActivity,
   StorefrontView,
   SubmitIncidentMessage,
   MerchantInstruction,
@@ -298,6 +299,9 @@ export const api = {
   causalFeed: (runId: string) =>
     get<CausalFeed>(`/v1/scenarios/runs/${encodeURIComponent(runId)}/causal-feed`),
 
+  /** Read-only proof that Shopify facts entered Margvia's deterministic pipeline. */
+  shopifyActivity: () => get<ShopifyActivity>("/v1/shopify/activity?limit=20"),
+
   // -- Sandbox palette (PRD 23): perturb a live scenario run -------------------
   sandboxPerturbations: () => get<PerturbationCatalog>("/v1/sandbox/perturbations"),
   injectPerturbation: (
@@ -454,6 +458,14 @@ const narrativeDetailLive: SWRConfiguration = {
 
 export function useStorefront(): SWRResponse<StorefrontView, ApiError> {
   return useSWR<StorefrontView, ApiError>("storefront", () => api.storefront(), live);
+}
+
+export function useShopifyActivity(): SWRResponse<ShopifyActivity, ApiError> {
+  return useSWR<ShopifyActivity, ApiError>(
+    "shopify/activity",
+    () => api.shopifyActivity(),
+    live,
+  );
 }
 
 export function useDashboard(): SWRResponse<Dashboard, ApiError> {

@@ -25,6 +25,7 @@ from margvia_domain.business_clock import (
     latest_scenario_run,
 )
 from margvia_domain.marketing_ledger import goal_marketing_spend
+from margvia_domain.tracked_products import tracked_skus
 from margvia_forecasting import days_of_supply
 from margvia_obs import business_span
 from margvia_platform.ports import DocumentStore, Platform
@@ -246,16 +247,20 @@ async def aggregate_goal_costs(store: DocumentStore, goal_id: str) -> dict[str, 
     }
 
 
-def _stockout_risk(snapshot: dict) -> dict[str, Any]:
+def _stockout_risk(snapshot: dict, active_skus: set[str]) -> dict[str, Any]:
     """Deterministic at-risk SKU summary from the snapshot's stock and velocity.
 
     ``tracked_count`` is the denominator the Console reads ("1 of 12 products at
-    risk"): every SKU in the snapshot's ``stock`` map, at risk or not.
+    risk"): the SKUs in the snapshot's ``stock`` map that ``tracked_skus`` still
+    counts, at risk or not. The goal's closing summary answers the same question
+    from the same rule -- it lives in :mod:`margvia_domain.tracked_products`, not
+    here, precisely so the two can never drift.
     """
     at_risk: list[dict[str, Any]] = []
     stock: dict[str, dict] = snapshot.get("stock") or {}
     velocity: dict[str, dict] = snapshot.get("sku_velocity") or {}
-    for sku, position in sorted(stock.items()):
+    tracked_stock = {sku: position for sku, position in stock.items() if sku in active_skus}
+    for sku, position in sorted(tracked_stock.items()):
         available = int(position.get("available", 0))
         safety = int(position.get("safety_stock", 0))
         v = velocity.get(sku) or {}
@@ -273,7 +278,11 @@ def _stockout_risk(snapshot: dict) -> dict[str, Any]:
                     "days_of_supply": round(dos, 2),
                 }
             )
-    return {"at_risk_count": len(at_risk), "tracked_count": len(stock), "skus": at_risk}
+    return {
+        "at_risk_count": len(at_risk),
+        "tracked_count": len(tracked_stock),
+        "skus": at_risk,
+    }
 
 
 def _parse_utc(value: Any) -> datetime | None:
@@ -701,6 +710,8 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
         business_now = business_now_from_run(latest_run, now)
         snapshot = await store.get(SNAPSHOTS, f"current_{store_id}") or {}
         extras = snapshot.get("extras") or {}
+        products = await store.query(PRODUCTS, [("store_id", "==", store_id)])
+        active_skus = tracked_skus(products)
 
         revenue_realized = float(snapshot.get("rolling_7d_net_revenue", 0.0))
         current_forecast = float(snapshot.get("projected_weekly_revenue", 0.0))
@@ -809,7 +820,7 @@ async def build_dashboard(platform: Platform, goal: dict | None) -> dict[str, An
             "gross_margin_projected": margin_projected,
             "marketing_spend": spend,
             "remaining_budget": remaining_budget,
-            "stockout_risk": _stockout_risk(snapshot),
+            "stockout_risk": _stockout_risk(snapshot, active_skus),
             "autonomy": (
                 {"mode": goal.get("autonomy_mode"), "goal_status": goal.get("status")}
                 if goal

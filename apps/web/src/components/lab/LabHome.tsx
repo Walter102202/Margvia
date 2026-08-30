@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useCallback } from "react";
 
-import { useCurrentGoal, useDashboard, useScenarios } from "@/lib/api";
+import { useCurrentGoal, useDashboard, useScenarios, useShopifyActivity } from "@/lib/api";
 import { businessErrorMessage } from "@/lib/lab";
 
 import ScenarioCard from "./ScenarioCard";
+import ShopifyLiveActivity from "./ShopifyLiveActivity";
 import { Chip, ErrorNote } from "./ui";
 
 export default function LabHome() {
@@ -18,6 +19,7 @@ export default function LabHome() {
   // identity. Read once here rather than per card: the cards ask the same
   // single question, and only the matching one ends up fetching a run.
   const { data: dashboard } = useDashboard();
+  const { data: shopifyActivity } = useShopifyActivity();
   const clock = dashboard?.business_clock;
   const refreshGoal = useCallback(async () => {
     await mutateGoal();
@@ -56,6 +58,8 @@ export default function LabHome() {
           )}
         </div>
       </header>
+
+      {shopifyActivity && <ShopifyLiveActivity activity={shopifyActivity} />}
 
       <div className="mt-6 flex flex-col gap-4">
         {scenarios.error && <ErrorNote message={businessErrorMessage(scenarios.error)} />}

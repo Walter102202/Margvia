@@ -114,6 +114,11 @@ vi.mock("@/lib/api", () => ({
     error: undefined,
     mutate: vi.fn(),
   }),
+  useShopifyActivity: () => ({
+    data: { enabled: false, shop_domain: null, items: [], count: 0 },
+    error: undefined,
+    mutate: vi.fn(),
+  }),
   useScenarios: () => ({
     data: {
       count: 1,

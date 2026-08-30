@@ -165,6 +165,7 @@ POST /internal/goals/{id}/amendments
 POST /internal/history/bootstrap-configuration
 POST /internal/history/import     POST /internal/history/import-shopify-orders
 POST /v1/shopify/webhooks         POST /internal/shopify/sync-catalog
+GET  /v1/shopify/activity         (recent Shopify events + the detector runs they triggered; empty capability when the flag is off)
 GET  /healthz
 ```
 
@@ -480,6 +481,16 @@ ledger, with `snapshot.marketing_spend_total` **removed from that stage's snapsh
 (`context._brief_snapshot_context`). Leaving the store's lifetime figure in the context of a
 stage that writes prose is how the merchant ends up reading "$100 of your $300 is gone"
 beside a card that says "$60.00 used so far".
+
+`margvia_domain.tracked_products` is the same shape for a number rather than a sentence:
+the **M** in "N of M products at risk". The Console's goal contract hero reads it from
+`dashboard_service._stockout_risk` (`GET /v1/dashboard`) and the goal's closing summary
+from `goal_summary_service._financials` (`GET /v1/goals/{id}/summary`); both take the
+`stock` map off the same snapshot, so only the rule that decides which of its SKUs the
+merchant is being told about could ever make them disagree. That rule is one line —
+**a product still on sale** — because a listing the merchant took down cannot stock out
+in a way that costs a sale. A SKU stays in `stocked_out_skus` either way: that is a fact
+about the shelf, not about the listing.
 
 ## The business clock
 
