@@ -15,6 +15,7 @@ uv run pytest                          # run all Python tests
 uv run ruff check .                    # lint Python
 pnpm --dir apps/web lint && pnpm --dir apps/web test && pnpm --dir apps/web build
 uv run python evals/runner.py           # run deterministic agent evals
+uv run python scripts/check.py         # every gate in one command (what CI runs)
 ```
 
 Use `uv run python scripts/seed.py` after changing seed or scenario data.

@@ -52,7 +52,13 @@ pnpm --dir apps/web build              # web production build (also the only Typ
 
 uv run python evals/runner.py                    # agent evals, fake backend (must be 100% green)
 uv run python evals/runner.py --suite planning   # one suite; --backend vertex is the GCP-day switch
+uv run python evals/runner.py --backend litellm  # same suites against OpenAI via LiteLLM (needs OPENAI_API_KEY)
 uv run python scripts/seed.py                    # validate committed seed data
+
+uv run python -m gauntlet.runner --prepare       # real-store certification, phase 0: build the world in the dev store
+uv run python -m gauntlet.runner [--scenario X]  # the 10 live scenarios + report -> gauntlet/report/<ts>.json
+# gauntlet.runner needs the stack running in Shopify mode plus a tunnel (gauntlet/README.md, skill
+# `shopify-real-store`); `uv run pytest` only collects gauntlet/tests, which are offline — it never touches a live store.
 ```
 
 pytest runs with `asyncio_mode = auto` (async tests need no decorator) and `--import-mode=importlib`. Ruff: py313, line length 100 (E501 ignored), rules E/F/I/UP/B.
@@ -76,9 +82,22 @@ Raw events → state update → DetectorRun (always persisted, even suppressed) 
 ```
 
 - **Services** (FastAPI): `commerce_api` :8001 (source of truth, public §21 API, Tool Gateway routes, Scenario Lab engine), `signal_worker` :8002 (event ingestion, aggregates, 7 detectors, incidents), `agent_runtime` :8003 (ADK graph, verifier). Internal endpoints require the `X-Margvia-Internal` token.
-- **Model backend**: `margvia_agents.llm.fake.FakeGeminiLlm` is a real ADK `BaseLlm` subclass returning deterministic schema-valid JSON derived only from the structured stage context — the entire ADK path is identical locally and on Vertex; the switch is `MARGVIA_MODEL_BACKEND=vertex` via `margvia_agents.llm.factory.get_model`. Invalid model output gets exactly one repair retry, then the run is `FAILED_SCHEMA` and no tools execute.
+- **Model backend**: `margvia_agents.llm.fake.FakeGeminiLlm` is a real ADK `BaseLlm` subclass returning deterministic schema-valid JSON derived only from the structured stage context — the entire ADK path is identical locally and on Vertex. `MARGVIA_MODEL_BACKEND` selects `fake` (default) | `vertex` (GCP, the submission target) | `litellm` (OpenAI via LiteLLM — needs `OPENAI_API_KEY`, model in `MARGVIA_LITELLM_MODEL`; dev convenience only) via `margvia_agents.llm.factory.get_model`; `fake`/`vertex` never import litellm (same lazy rule as `google.cloud`). Invalid model output gets exactly one repair retry, then the run is `FAILED_SCHEMA` and no tools execute.
 - **Causality**: every artifact carries `correlation_id`, `root_trigger_id`, `causation_ref` (defined in `packages/event_schemas`), so an incident's full timeline is reconstructable. Business audit writes are mandatory; telemetry export is best-effort and must never block or alter a decision.
 - **Cost accounting**: model cost = `usage_metadata` × versioned pricing catalog (`packages/pricing_catalog`), never an extra LLM call.
+
+### Flag-gated integrations (default off; documented PRD deviations)
+
+- **Shopify real store** — `MARGVIA_SHOPIFY_ENABLED=true` + `MARGVIA_SHOPIFY_*`: orders,
+  checkouts and inventory arrive by webhook, the catalog syncs from the shop, and every tool
+  write (and its rollback) hits the Admin API *before* the local record. Inbound half:
+  `docs/shopify-connection.md`; outbound half and the one registry both directions read:
+  `docs/shopify-tools.md`. Off: `ApplyInput.shopify is None`, routes and adapter imports absent.
+- **Telegram outbound channel** — `MARGVIA_TELEGRAM_ENABLED=true` + bot token/chat id: one
+  plain-text message per decision that leaves the product, deep-linking into the Console;
+  outbound only. `docs/telegram-channel.md`.
+- `.env.example` covers only the core adapter matrix; the flag-gated settings are declared in
+  `packages/platform/margvia_platform/settings.py`.
 
 ### Directory name ≠ import name
 
@@ -180,7 +199,7 @@ cannot check for you.
 **Adding an amendable goal field** (never horizon or baseline):
 
 1. `ConstraintPath` + `AMENDABLE_CONSTRAINTS` — closed path and relaxation direction
-2. goal-amendment service — before/after, effect, validation, immutable revision `N → N+1`
+2. `services/commerce_api/margvia_commerce/domain/goal_amendment_service.py` — before/after, effect, validation, immutable revision `N → N+1`
 3. signal-worker reevaluation + plan/action/verification goal-version propagation and stale preflight
 4. fake compiler + `incident_directives` eval case + Console before/after confirmation card
 5. Firestore query index/docs when the field changes query shape; run registry sync

@@ -15,7 +15,7 @@ Where this document and one of those disagree about a *fact*, the fact wins and 
 
 ## 1. What Margvia is
 
-Margvia is a 24/7 autonomous commerce operator for small and medium online stores. The merchant confirms **one** commercial objective with hard boundaries; Margvia then monitors raw commerce events, detects material risk and opportunity with seven deterministic detectors, plans with a Google ADK agent graph, simulates and policy-gates every candidate plan, executes the best feasible plan through thirteen bounded tools, verifies the outcome after an observation window, and maintains, replans or rolls back — recording the full causal history from root trigger to terminal outcome, including model calls, tokens and estimated cost.
+Margvia is a 24/7 autonomous commerce operator for small and medium online stores. The merchant confirms **one** commercial objective with hard boundaries; Margvia then monitors raw commerce events, detects material risk and opportunity with seven deterministic detectors, plans with a Google ADK agent graph, simulates and policy-gates every candidate plan, executes the best feasible plan through fourteen bounded tools, verifies the outcome after an observation window, and maintains, replans or rolls back — recording the full causal history from root trigger to terminal outcome, including model calls, tokens and estimated cost.
 
 **The core invariant: the LLM proposes; code controls.** Forecasts, detector decisions, policy checks, tool execution, idempotency and rollback are deterministic code. **No raw event ever invokes the model** — raw events update state deterministically, and the model is reached only after a detector's materiality gate passes.
 
