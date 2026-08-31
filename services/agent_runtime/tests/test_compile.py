@@ -1,6 +1,8 @@
 """Objective Compiler endpoint (PRD 10, WF3 addendum item 5)."""
 
 import httpx
+import pytest
+from margvia_agents.graph import StageError
 from margvia_domain import GoalContract, validate_contract
 from margvia_platform.ports import Platform
 
@@ -51,8 +53,9 @@ async def test_unsupported_objective_returns_unsupported_goal(
 
 
 async def test_compile_records_model_call_and_run_summary(
-    client: httpx.AsyncClient, platform: Platform
+    client: httpx.AsyncClient, platform: Platform, agent_app
 ) -> None:
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
     await client.post(
         "/internal/compile",
         json={"source_text": DEMO_SENTENCE, "store_id": "demo_store"},
@@ -68,6 +71,35 @@ async def test_compile_records_model_call_and_run_summary(
     assert run_doc is not None
     assert run_doc["status"] == "SUCCESS"
     assert run_doc["model_call_count"] == 1
+    assert run_doc["adk_invocation_id"]
+
+
+async def test_failed_workflow_compile_keeps_the_outer_adk_invocation_id(
+    client: httpx.AsyncClient, platform: Platform, agent_app, monkeypatch
+) -> None:
+    """The run summary remains traceable when the nested compiler fails."""
+    engine = agent_app.state.engine
+    engine._settings.agent_orchestrator = "workflow"
+    original_invoke = engine.stage_invoker.invoke
+
+    async def fail_compiler(spec, *args, **kwargs):
+        if spec.name == "ObjectiveCompiler":
+            raise StageError("compiler transport failed")
+        return await original_invoke(spec, *args, **kwargs)
+
+    monkeypatch.setattr(engine.stage_invoker, "invoke", fail_compiler)
+
+    with pytest.raises(StageError, match="compiler transport failed"):
+        await client.post(
+            "/internal/compile",
+            json={"source_text": DEMO_SENTENCE, "store_id": "demo_store"},
+            headers=AUTH,
+        )
+
+    runs = await platform.store.query("agent_runs")
+    assert len(runs) == 1
+    assert runs[0]["status"] == "FAILED"
+    assert runs[0]["adk_invocation_id"]
 
 
 async def test_compile_requires_source_text(client: httpx.AsyncClient) -> None:

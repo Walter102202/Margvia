@@ -150,6 +150,7 @@ All Python configuration flows through `margvia_platform.settings.Settings` (pyd
 | `MARGVIA_BUS` | `local` | `pubsub` |
 | `MARGVIA_TASKS` | `local` | `cloudtasks` |
 | `MARGVIA_MODEL_BACKEND` | `litellm` | `vertex` |
+| `MARGVIA_AGENT_ORCHESTRATOR` | `legacy` | `workflow` — native ADK 2 Graph-based Workflow; Terraform pins this on agent-runtime |
 | `MARGVIA_LITELLM_MODEL` | `openai/gpt-5.6-luna` | unset |
 | `OPENAI_API_KEY` | required for local agent execution | unset |
 | `MARGVIA_TELEMETRY` | `off` (dev often uses `console`) | `gcp` |
@@ -160,6 +161,7 @@ All Python configuration flows through `margvia_platform.settings.Settings` (pyd
 | `MARGVIA_AGENT_RUNTIME_URL` | `http://localhost:8003` | agent-runtime Cloud Run URL |
 | `MARGVIA_GOOGLE_CLOUD_PROJECT` | unset | `<PROJECT_ID>` — **required** by the Pub/Sub and Cloud Tasks adapters (they raise without it); the Firestore adapter falls back to the ADC default project when unset |
 | `MARGVIA_GOOGLE_CLOUD_LOCATION` | `us-central1` | your region (Cloud Tasks queue path; **not** the Vertex location) |
+| `MARGVIA_VERTEX_MODEL_LOCATION` | `global` | `global` — Gemini 3.7 Flash inference endpoint |
 | `MARGVIA_TOPIC_COMMERCE_EVENTS` | `commerce-events` | same (only change if Terraform names differ) |
 | `MARGVIA_TOPIC_BUSINESS_SIGNALS` | `business-signals` | same |
 | `MARGVIA_TOPIC_AGENT_RUN_EVENTS` | `agent-run-events` | same |
@@ -218,7 +220,7 @@ The Objective Compiler response must be a `GoalContract` draft, and Firestore
 must contain a `model_calls` document with real Vertex `usage_metadata` and the
 catalog-priced `estimated_cost_usd`.
 
-Then run the agent eval suites against the real model. `evals/runner.py` drives the **production** ADK stages (`margvia_agents.graph` / `margvia_agents.runner`) over a fresh in-memory `Platform` per case. Its fake option is a direct eval-only injection, not a runtime backend:
+Then run the agent eval suites against the real model. `evals/runner.py` drives the same production ADK stage contracts and deterministic policy/simulation code over a fresh in-memory `Platform` per case. It is a white-box evaluation harness, not a replay of the outer workflow's event topology. Its fake option is a direct eval-only injection, not a runtime backend:
 
 ```bash
 uv run python evals/runner.py                    # all suites on the fake backend — must be green first
@@ -228,7 +230,7 @@ uv run python evals/runner.py --backend vertex   # the GCP-day switch: first rea
 
 Output is a PASS/FAIL table on stdout plus a JSON report at `evals/out/report.json` (expected vs observed per check). Exit code `0` only when every executed case passed, `1` on any failure, `2` when no cases were found or the backend is misconfigured.
 
-`--backend vertex` needs ADC (`gcloud auth application-default login`) and `GOOGLE_CLOUD_PROJECT`; `GOOGLE_CLOUD_LOCATION` defaults to `global` (where `gemini-3.7-flash` is served) and the runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself. Reading the results: `policy_compliance` is model-free (the deterministic PRD §16.3 gate is pure code) and must stay identical on both backends, while `diagnosis`, `planning`, `tool_trajectories`, and `incident_directives` call the live model — their expected values were pinned against the deterministic backend, so score them against the PRD §27 target ("at least 90% correct tool trajectory across curated eval cases"), not against a perfect first vertex run. `evals/README.md` has the case schema and the per-suite check semantics.
+`--backend vertex` needs ADC (`gcloud auth application-default login`) and `GOOGLE_CLOUD_PROJECT`; `MARGVIA_VERTEX_MODEL_LOCATION` defaults to `global` and the runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself. Reading the results: `policy_compliance` is model-free (the deterministic PRD §16.3 gate is pure code) and must stay identical on both backends, while `diagnosis`, `planning`, `tool_trajectories`, and `incident_directives` call the live model — their expected values were pinned against the deterministic backend, so score them against the PRD §27 target ("at least 90% correct tool trajectory across curated eval cases"), not against a perfect first vertex run. `evals/README.md` has the case schema and the per-suite check semantics.
 
 ## 7. Cloud Scheduler activation
 
@@ -275,7 +277,7 @@ the GCP backend.
 | The 13 tools: idempotency, version conflicts, compensation, rollback, ledger | Unit + service tests |
 | Causal traceability (envelope on every artifact, incident trace endpoint) and cost roll-ups | Traceability tests; deterministic fabricated usage exercises the full cost pipeline |
 | GCP adapters (Firestore store, Pub/Sub bus, Cloud Tasks queue) | Unit tests with mocked clients — **no network** |
-| Vertex model selection (`get_model` returns `gemini-3.7-flash`) | Unit tests |
+| Vertex model selection (`get_model` returns the `gemini-3.7-flash` adapter at `global`) | Unit tests |
 | Telemetry: span attributes, W3C propagation, never-raise exporters | Unit tests with in-memory/failing exporters |
 | Web app (storefront, Console, Scenario Lab) | Production build + manual smoke against the local stack |
 | Merchant intervention (message → typed directive → policy/tool → verification; confirmed goal v2 keeps horizon/baseline) | Deterministic evals plus a full-path E2E for broad guidance and projected decision outcome |

@@ -13,7 +13,7 @@ from .schemas import CandidatePlanSet, PlannedPlan
 
 STAGE_NAME: Final[str] = "ActionPlanner"
 PROMPT_TEMPLATE_ID: Final[str] = "action_planner"
-PROMPT_TEMPLATE_VERSION: Final[str] = "v8"
+PROMPT_TEMPLATE_VERSION: Final[str] = "v9"
 
 INSTRUCTION: Final[str] = f"""{STAGE_MARKER_PREFIX}{STAGE_NAME}
 You are Margvia's Action Planner. Using ONLY the MARGVIA_CONTEXT_JSON block of
@@ -22,10 +22,17 @@ constraints), propose AT LEAST 2 and at most 4 candidate plans.
 
 Rules:
 - You MUST return a minimum of 2 plans; a single-plan response is a schema
-  violation. ALWAYS include exactly one NO_ACTION plan (zero steps) whose
-  hypothesis justifies why not intervening is a defensible alternative. Even
-  when one intervention is clearly right, return it PLUS the NO_ACTION plan:
-  the deterministic ranking needs alternatives to compare.
+  violation. When any action plan is proposed, ALWAYS include exactly one
+  NO_ACTION plan (zero steps) whose hypothesis justifies why not intervening is
+  a defensible alternative. Even when one intervention is clearly right,
+  return it PLUS the NO_ACTION plan: the deterministic ranking needs
+  alternatives to compare.
+- When eligible_actions is empty, return at least 2 distinct zero-step
+  observation/NO_ACTION alternatives and no action step. Likewise, on a
+  daily_review with signal=null and a low-urgency diagnosis showing no material
+  deviation or constraint at risk, return only zero-step alternatives. The
+  presence of allowed_actions describes authority, not evidence that an action
+  is justified; never invent proactive work merely because a tool is allowed.
 - Each plan has 0-3 sequential typed steps using ONLY tools listed in
   eligible_actions (or allowed_actions when no signal restricts the set).
 - Parameters must be typed and concrete (skus, product ids, prices, fractions)
@@ -48,6 +55,14 @@ Rules:
   it cannot fill. Propose it only when the stock cannot cover the horizon and
   the levers that keep the product selling do not close the gap, and never with
   the value the catalog already shows for that sku.
+  If an inventory_plan_at_risk has positive unserved_forecast_demand (or
+  forecast_demand_until_goal_end greater than available_inventory),
+  update_product_status is eligible, and request_restock is NOT eligible, you
+  MUST include a candidate with update_product_status(active=false) for every
+  affected SKU that is currently active and not in locked_entity_ids. Never
+  re-pause an inactive product or touch a locked product. A price or storefront
+  change is not a substitute candidate; deterministic simulation and ranking
+  decide which alternative wins.
   For update_checkout_message, template_id must be one of:
   free_shipping_nudge, low_stock_urgency, bundle_promo, reassurance,
   seasonal_offer, default.
@@ -131,10 +146,84 @@ def _is_replacement(
 def spec(context: dict[str, Any] | None = None) -> StageSpec:
     """Stage spec, binding the real-model campaign-alternative contract when applicable."""
     projected = context or {}
+    enforce_eligible_tools = context is not None and "eligible_actions" in projected
 
     def _validate(output: CandidatePlanSet) -> None:
         signal = projected.get("signal") or {}
         eligible = set(projected.get("eligible_actions") or [])
+        if enforce_eligible_tools:
+            ineligible = sorted(
+                {
+                    step.tool
+                    for plan in output.plans
+                    for step in plan.steps
+                    if step.tool not in eligible
+                }
+            )
+            if ineligible:
+                raise ValueError(
+                    "planner proposed tools that are not eligible for this run: "
+                    f"{ineligible}"
+                )
+        evidence = signal.get("evidence") or {}
+        available = evidence.get("available_inventory")
+        forecast = evidence.get("forecast_demand_until_goal_end")
+        unserved = evidence.get("unserved_forecast_demand")
+        inventory_deficit = (
+            isinstance(unserved, int | float)
+            and not isinstance(unserved, bool)
+            and unserved > 0
+        ) or (
+            isinstance(available, int | float)
+            and not isinstance(available, bool)
+            and isinstance(forecast, int | float)
+            and not isinstance(forecast, bool)
+            and forecast > available
+        )
+        if (
+            signal.get("type") == "inventory_plan_at_risk"
+            and inventory_deficit
+            and "update_product_status" in eligible
+            and "request_restock" not in eligible
+        ):
+            catalog = [
+                row for row in projected.get("catalog") or [] if isinstance(row, dict)
+            ]
+            id_to_sku = {
+                str(identifier): str(row["sku"])
+                for row in catalog
+                if row.get("sku")
+                for identifier in (row.get("sku"), row.get("product_id"))
+                if identifier
+            }
+            catalog_by_sku = {str(row["sku"]): row for row in catalog if row.get("sku")}
+            affected_skus = {
+                id_to_sku.get(str(identifier), str(identifier))
+                for identifier in signal.get("entity_ids") or []
+            }
+            locked_skus = {
+                id_to_sku.get(str(identifier), str(identifier))
+                for identifier in projected.get("locked_entity_ids") or []
+            }
+            required_stop_skus = {
+                sku
+                for sku in affected_skus - locked_skus
+                if catalog_by_sku.get(sku, {}).get("active") is not False
+            }
+            stopped_skus = {
+                str(step.parameters.get("sku"))
+                for plan in output.plans
+                for step in plan.steps
+                if step.tool == "update_product_status"
+                and step.parameters.get("active") is False
+                and step.parameters.get("sku")
+            }
+            missing_stop_skus = required_stop_skus - stopped_skus
+            if missing_stop_skus:
+                raise ValueError(
+                    "inventory deficit without eligible restock requires a stop-selling "
+                    f"candidate for affected active, unlocked SKUs: {sorted(missing_stop_skus)}"
+                )
         segments = projected.get("segments") or []
         if (
             signal.get("type") != "campaign_underperforming"

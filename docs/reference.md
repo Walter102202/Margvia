@@ -255,7 +255,7 @@ a goal activated before the freeze existed has no baseline and falls back to it
 (`baseline_missing: true` on the ledger). The ledger's lines attribute each charged dollar to a
 decision — `kept_at_activation` (the successful `goal_activated` run left the campaign running),
 `paused` or `created` (the latest executed `pause_campaign` / `create_campaign` action of the
-goal) — which is why the ActionPlanner prompt (`v8`) asks a `goal_activated` run to keep or pause
+goal) — which is why the ActionPlanner prompt (`v9`) asks a `goal_activated` run to keep or pause
 each inherited campaign. A pause is always verified on `gross_margin_pct`, never on
 `campaign_incremental_profit`: `state.compute_snapshot` projects only ACTIVE campaigns, so a
 paused campaign's own profit stops being readable the instant the pause executes (the prompt and
@@ -429,7 +429,7 @@ decision workspace (section 22.3); it is not presented as a new PRD section.
   closed `VerificationMetric` set scoped to an entity that its own mitigation
   removes from observation (`state.compute_snapshot` projects ACTIVE campaigns
   only), so `campaign_underperforming` falls back to `gross_margin_pct` — the
-  same rule the ActionPlanner prompt (`v8`) and `llm/fake` carry.
+  same rule the ActionPlanner prompt (`v9`) and `llm/fake` carry.
 
 ## The daily review and the morning brief
 
@@ -544,6 +544,29 @@ deterministic simulation/verification outcomes must never depend on machine load
 Without any scenario run the business clock is the real clock — identity, so the
 GCP/production path is unchanged.
 
+## ADK orchestration mode
+
+`MARGVIA_AGENT_ORCHESTRATOR` selects `legacy` or `workflow`. Local development defaults to
+`legacy` so the prior path remains an immediate rollback option; Terraform pins `workflow` for
+the Cloud Run submission revision. In workflow mode:
+
+- `margvia_agents.workflows.decision` constructs a fixed, single-terminal ADK 2 `Workflow`
+  topology per invocation, with explicit route maps and `max_concurrency=1`.
+- `RecordedStageAdapter` preserves `StageInvoker`'s raw-response accounting, last-JSON-object
+  extraction, contextual validation and exactly one schema-repair call inside model-calling
+  `FunctionNode` handlers; these are not direct `LlmAgent` graph nodes.
+- directed actions expose simulation, policy, passing-only audit, outcome memory, persistence,
+  execution and scheduling as routed nodes. Deferred verification exposes a normal metric/outcome/
+  summary/next-decision route and a separate model-free post-rollback attribution route. Goal and
+  directive compilation plus the brief remain one-stage roots; replans are new decision workflows.
+- the run summary's `adk_invocation_id` is the outer workflow invocation. Each model-call document
+  still carries the invocation/event ids of the recorded stage call.
+- Apps enable ADK resumability and emit checkpoint events, but current entrypoints always start a fresh
+  invocation and never resume a prior invocation id. Sessions are also in-memory. Durable at-least-once
+  behavior remains owned by the document store's run identities and leases plus Tool Gateway idempotency.
+  `RunRecorder.start()` resumes prior totals from `model_calls`, and scheduled verifications derive their
+  id from `(workflow_run_id, plan_id)` and use a named queue task per attempt.
+
 ## Stage message protocol
 
 `services/agent_runtime/margvia_agents/graph.py`. Every stage message carries three
@@ -594,7 +617,7 @@ Executable runtimes call `margvia_agents.llm.factory.get_model`, switched by
 
 | Backend | What runs | Extra env |
 | --- | --- | --- |
-| `vertex` | Gemini on Vertex AI (the GCP-day switch) | `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GOOGLE_GENAI_USE_VERTEXAI=1` |
+| `vertex` | Gemini on Vertex AI (the GCP-day switch) | `GOOGLE_CLOUD_PROJECT`, `MARGVIA_VERTEX_MODEL_LOCATION` (default `global`), `GOOGLE_GENAI_USE_VERTEXAI=1` |
 | `litellm` (default) | Any LiteLLM model via ADK's wrapper (real local execution; the submission runs on Vertex) | `MARGVIA_LITELLM_MODEL` (default `openai/gpt-5.6-luna`), `OPENAI_API_KEY` |
 
 `FakeGeminiLlm` remains a private deterministic test/eval double. Tests inject it through
@@ -602,6 +625,15 @@ the private app-assembly seam and `evals/runner.py --backend fake` constructs it
 `Settings` rejects `MARGVIA_MODEL_BACKEND=fake`, and the production model factory neither
 imports nor returns it. Vertex and LiteLLM are lazily imported, and local infrastructure
 mode never imports `google.cloud` (test-enforced).
+
+The Vertex adapter transports Pydantic contracts through a normalized native
+`response_schema`, then validates the returned payload against the
+original strict Pydantic model. Provider-only normalization never weakens the
+domain contract or bypasses the single schema-repair limit.
+The two shapes Vertex cannot express within its complexity limits are bounded
+as nested JSON strings: planner step parameters and the incident directive
+union. The adapter rehydrates them before ADK emits the event, so the unchanged
+Pydantic and gateway validators still see ordinary typed dictionaries.
 
 Every stage's output is bounded (`generate_content_config.max_output_tokens`):
 `MARGVIA_MODEL_MAX_OUTPUT_TOKENS` (default 8192) for every stage and

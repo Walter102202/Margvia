@@ -113,6 +113,7 @@ class TaskQueue(Protocol):
         payload: dict,
         delay_seconds: float,
         headers: dict[str, str],
+        task_name: str | None = None,
     ) -> str: ...
 
 

@@ -36,6 +36,7 @@ class LocalTaskQueue:
         self._settings = settings
         self._client_factory = http_client_factory or _default_client_factory
         self._pending: dict[str, asyncio.Task[None]] = {}
+        self._enqueued_names: set[str] = set()
 
     @property
     def pending(self) -> dict[str, asyncio.Task[None]]:
@@ -56,8 +57,13 @@ class LocalTaskQueue:
         payload: dict,
         delay_seconds: float,
         headers: dict[str, str],
+        task_name: str | None = None,
     ) -> str:
-        task_id = f"task_{uuid4().hex[:12]}"
+        task_id = task_name or f"task_{uuid4().hex[:12]}"
+        if task_name is not None and task_name in self._enqueued_names:
+            return task_id
+        if task_name is not None:
+            self._enqueued_names.add(task_name)
         delay = self._scaled_delay(delay_seconds)
         task = asyncio.create_task(
             self._deliver(task_id, queue, target_url, payload, delay, dict(headers)),

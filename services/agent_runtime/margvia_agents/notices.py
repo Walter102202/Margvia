@@ -252,7 +252,11 @@ async def business_occurred_at(platform: Platform, store_id: str) -> datetime:
 
 
 async def announce_decision(
-    platform: Platform, channel: Any, notice: DecisionNotice
+    platform: Platform,
+    channel: Any,
+    notice: DecisionNotice,
+    *,
+    audit_fields: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Send ``notice`` best-effort and persist the outcome on the incident.
 
@@ -266,6 +270,8 @@ async def announce_decision(
         "kind": notice.kind,
         "at": notice.occurred_at.isoformat(),
     }
+    if audit_fields:
+        entry.update(audit_fields)
     try:
         delivery = await channel.announce(notice)
         entry.update(

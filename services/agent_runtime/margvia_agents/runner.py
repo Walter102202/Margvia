@@ -241,6 +241,28 @@ def morning_brief_id(goal_id: str, business_date: str) -> str:
     return "brief_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
 
 
+def derive_verification_id(workflow_run_id: str, plan_id: str) -> str:
+    """Return the stable one-verification identity for a selected run plan."""
+    identity = f"{workflow_run_id}:{plan_id}:outcome"
+    return "ver_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
+
+
+def verification_task_name(verification_id: str, attempt: int) -> str:
+    """Cloud-Tasks-safe stable name for one verification delivery attempt."""
+    identity = f"{verification_id}:{attempt}"
+    return "verification-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+
+
+def persisted_tool_call_count(execution: dict[str, Any]) -> int:
+    """Count gateway results that created work, excluding idempotent echoes."""
+    results = list(execution.get("step_results") or []) + list(
+        execution.get("compensation_results") or []
+    )
+    return sum(
+        1 for result in results if result.get("status") != "SKIPPED_IDEMPOTENT"
+    )
+
+
 @dataclass
 class TriggerPayload:
     """WF3 addendum item 1 trigger payload (plus the internal ``ref_id``)."""
@@ -369,6 +391,15 @@ class BoundedRunEngine:
         #: always true and would silently bind the contract to the deterministic
         #: double, which does not propose the alternatives the contract demands.
         self.real_model = self.model_name != DETERMINISTIC_MODEL_NAME
+        from .workflows.compilation import GoalCompilationWorkflowRuntime
+        from .workflows.directed import DirectedWorkflowRuntime
+        from .workflows.morning_brief import MorningBriefWorkflowRuntime
+        from .workflows.runtime import DecisionWorkflowRuntime
+
+        self.workflow_runtime = DecisionWorkflowRuntime(self)
+        self.directed_workflow_runtime = DirectedWorkflowRuntime(self)
+        self.goal_compilation_workflow_runtime = GoalCompilationWorkflowRuntime(self)
+        self.morning_brief_workflow_runtime = MorningBriefWorkflowRuntime(self)
 
     # ------------------------------------------------------------------ utils
 
@@ -448,6 +479,126 @@ class BoundedRunEngine:
         summary["duplicate"] = True
         return summary
 
+    async def _recover_completed_decision(
+        self,
+        workflow_run_id: str,
+        recorder: RunRecorder,
+        trigger: TriggerPayload,
+    ) -> str | None:
+        """Resume the durable tail after planning has already executed a tool.
+
+        The selected plan, pre-action verification intent, simulation,
+        execution result and task are checkpoints. A directed plan whose
+        Commerce response was lost is replayed with the same idempotency key;
+        once execution exists, recovery only finishes incident state,
+        verification scheduling, notice audit and the summary.
+        """
+        plans = await self._store.query(
+            PLANS, [("workflow_run_id", "==", workflow_run_id)]
+        )
+        for plan in plans:
+            if not plan.get("selected"):
+                continue
+            selected = CandidatePlan.model_validate(
+                {key: plan.get(key) for key in CandidatePlan.model_fields}
+            )
+            recorder.set_selected_plan(selected.plan_id)
+            directed = plan.get("selection_basis") == "merchant_instruction"
+            execution = plan.get("execution") or {}
+            if not execution.get("status"):
+                verification_intent = plan.get("verification_intent")
+                simulation = plan.get("simulation")
+                if (
+                    not directed
+                    or not isinstance(verification_intent, dict)
+                    or not isinstance(simulation, dict)
+                ):
+                    continue
+                context = await load_run_context(
+                    self._platform,
+                    store_id=trigger.store_id,
+                    goal_id=trigger.goal_id,
+                    signal_id=trigger.signal_id,
+                    incident_id=trigger.incident_id,
+                )
+                execution = await self._execute_plan(
+                    selected,
+                    context,
+                    recorder,
+                    trigger,
+                    SimulationResult.model_validate(simulation),
+                )
+                recorder.record_stage("ActionExecutor")
+                recorder.record_tool_calls(persisted_tool_call_count(execution))
+                await self._store.patch(
+                    PLANS,
+                    selected.plan_id,
+                    {"execution": execution, "status": "EXECUTED"},
+                )
+            terminal_stages = (
+                [
+                    "LoadContext",
+                    "DeterministicSimulation",
+                    "PolicyGate",
+                    "RiskAuditor",
+                    "PlanSelector",
+                    "ActionExecutor",
+                ]
+                if directed
+                else [
+                    "LoadContext",
+                    "CommerceDirector",
+                    "ActionPlanner",
+                    "DeterministicSimulation",
+                    "PolicyGate",
+                    "RiskAuditor",
+                    "PlanSelector",
+                    "ActionExecutor",
+                ]
+            )
+            incident: Incident | None = None
+            if trigger.incident_id:
+                incident_doc = await self._store.get(INCIDENTS, trigger.incident_id)
+                incident = parse_model(Incident, incident_doc) if incident_doc else None
+
+            if execution.get("status") != "SUCCESS":
+                recorder.summary.agents_visited = terminal_stages
+                recorder.record_error(
+                    f"plan execution {execution.get('status')} at step "
+                    f"{execution.get('failed_step')}"
+                )
+                if incident is not None and incident.status is IncidentStatus.EXECUTING:
+                    incident.transition(IncidentStatus.MONITORING)
+                    incident.transition(IncidentStatus.FAILED)
+                    await self._patch_incident(incident)
+                return "FAILED_EXECUTION"
+
+            verification = await self._store.get(
+                VERIFICATIONS,
+                derive_verification_id(workflow_run_id, selected.plan_id),
+            )
+            if verification is None or not verification.get("task_id"):
+                verification_intent = plan.get("verification_intent")
+                if not isinstance(verification_intent, dict):
+                    return None
+                if incident is not None and incident.status is IncidentStatus.EXECUTING:
+                    incident.transition(IncidentStatus.MONITORING)
+                    await self._patch_incident(incident)
+                verification = await self._schedule_verification(
+                    selected,
+                    None,
+                    execution,
+                    recorder,
+                    trigger,
+                    intent=verification_intent,
+                )
+            terminal_stages.append("ScheduleVerification")
+            recorder.summary.agents_visited = terminal_stages
+            if incident is not None:
+                await self._announce_action(incident, selected, verification)
+            return "SUCCESS"
+        return None
+
     # -------------------------------------------------------------------- run
 
     async def run(
@@ -523,7 +674,11 @@ class BoundedRunEngine:
             ):
                 logger.info("agent_run.started")
                 await recorder.start()
-                status = await self._run_stages(trigger, recorder)
+                status = await self._recover_completed_decision(
+                    workflow_run_id, recorder, trigger
+                )
+                if status is None:
+                    status = await self._run_stages(trigger, recorder)
         except SchemaViolationError as exc:
             recorder.record_error(f"{exc.stage}: {exc.detail}"[:500])
             status = "FAILED_SCHEMA"
@@ -574,6 +729,20 @@ class BoundedRunEngine:
         status = "FAILED"
         try:
             await recorder.start()
+            recovered = await self._recover_completed_decision(
+                workflow_run_id, recorder, trigger
+            )
+            if recovered is not None:
+                status = recovered
+                await recorder.finalize(status)
+                return recorder.summary.model_dump(mode="json")
+            if self._settings.agent_orchestrator == "workflow":
+                outcome = await self.directed_workflow_runtime.execute(
+                    trigger, directive, recorder
+                )
+                status = outcome.status
+                await recorder.finalize(status)
+                return recorder.summary.model_dump(mode="json")
             ctx = await load_run_context(
                 self._platform,
                 store_id=trigger.store_id,
@@ -757,14 +926,19 @@ class BoundedRunEngine:
                 channel=self.channel,
             )
             return "REJECTED_AUDIT"
+        verification_intent = await self._prepare_verification_intent(
+            selected, ctx, trigger
+        )
+        await self._store.patch(
+            PLANS,
+            selected.plan_id,
+            {"verification_intent": verification_intent},
+        )
         incident.transition(IncidentStatus.EXECUTING)
         await self._patch_incident(incident)
         execution = await self._execute_plan(selected, ctx, recorder, trigger, simulation)
         recorder.record_stage("ActionExecutor")
-        recorder.record_tool_calls(
-            len(execution.get("step_results") or [])
-            + len(execution.get("compensation_results") or [])
-        )
+        recorder.record_tool_calls(persisted_tool_call_count(execution))
         await self._store.patch(
             PLANS, selected.plan_id, {"execution": execution, "status": "EXECUTED"}
         )
@@ -808,6 +982,9 @@ class BoundedRunEngine:
         """
         loaded: list[RunContext] = []
         try:
+            if self._settings.agent_orchestrator == "workflow":
+                outcome = await self.workflow_runtime.execute(trigger, recorder, loaded)
+                return outcome.status
             return await self._run_decision_stages(trigger, recorder, loaded)
         finally:
             if trigger.trigger_type == "daily_review" and loaded:
@@ -866,23 +1043,47 @@ class BoundedRunEngine:
             headline = ""
             paragraphs: list[str] = []
             mentions: list[str] = []
+            brief_invocation_id: str | None = None
             try:
-                session_id = await self.stage_invoker.ensure_session(recorder.workflow_run_id)
-                output = await self.stage_invoker.invoke(
-                    morning_brief.spec(context), session_id, context, recorder
-                )
+                if self._settings.agent_orchestrator == "workflow":
+                    output, brief_invocation_id = (
+                        await self.morning_brief_workflow_runtime.execute(context, recorder)
+                    )
+                else:
+                    session_id = await self.stage_invoker.ensure_session(
+                        recorder.workflow_run_id
+                    )
+                    output = await self.stage_invoker.invoke(
+                        morning_brief.spec(context), session_id, context, recorder
+                    )
                 assert isinstance(output, MorningBrief)
                 headline = output.headline
                 paragraphs = list(output.paragraphs)
                 mentions = list(output.mentions)
             except SchemaViolationError as exc:
+                if self._settings.agent_orchestrator == "workflow":
+                    brief_invocation_id = getattr(
+                        exc, "adk_invocation_id", brief_invocation_id
+                    )
                 status = "FAILED_SCHEMA"
                 recorder.record_error(f"{exc.stage}: {exc.detail}"[:500])
                 logger.warning("morning_brief.failed_schema")
             except StageError as exc:
+                if self._settings.agent_orchestrator == "workflow":
+                    brief_invocation_id = getattr(
+                        exc, "adk_invocation_id", brief_invocation_id
+                    )
                 status = "FAILED"
                 recorder.record_error(str(exc)[:500])
                 logger.warning("morning_brief.stage_error")
+            except Exception as exc:  # noqa: BLE001 - persist the failed brief audit
+                if self._settings.agent_orchestrator == "workflow":
+                    brief_invocation_id = getattr(
+                        exc, "adk_invocation_id", brief_invocation_id
+                    )
+                status = "FAILED"
+                recorder.record_error(f"{type(exc).__name__}: {exc}"[:500])
+                logger.warning("morning_brief.unexpected_error")
 
             doc: dict[str, Any] = {
                 "brief_id": brief_id,
@@ -894,6 +1095,7 @@ class BoundedRunEngine:
                 "generated_business_at": business_at.isoformat(),
                 "generated_at": real_now.isoformat(),
                 "workflow_run_id": recorder.workflow_run_id,
+                "adk_invocation_id": brief_invocation_id,
                 "gate_decision": trigger.gate_decision,
                 "headline": headline,
                 "paragraphs": paragraphs,
@@ -1145,14 +1347,19 @@ class BoundedRunEngine:
             "plan.execute",
             {"workflow_run_id": recorder.workflow_run_id, "plan_id": selected.plan_id},
         ):
+            verification_intent = await self._prepare_verification_intent(
+                selected, ctx, trigger
+            )
+            await self._store.patch(
+                PLANS,
+                selected.plan_id,
+                {"verification_intent": verification_intent},
+            )
             execution = await self._execute_plan(
                 selected, ctx, recorder, trigger, simulations[selected.plan_id]
             )
         recorder.record_stage("ActionExecutor")
-        tool_calls = len(execution.get("step_results") or []) + len(
-            execution.get("compensation_results") or []
-        )
-        recorder.record_tool_calls(tool_calls)
+        recorder.record_tool_calls(persisted_tool_call_count(execution))
         await self._store.patch(
             PLANS,
             selected.plan_id,
@@ -1445,19 +1652,13 @@ class BoundedRunEngine:
 
     # ---------------------------------------------------------- verification
 
-    async def _schedule_verification(
+    async def _prepare_verification_intent(
         self,
         plan: CandidatePlan,
         ctx: RunContext,
-        execution: dict[str, Any],
-        recorder: RunRecorder,
         trigger: TriggerPayload,
     ) -> dict[str, Any]:
-        """Create the verifications doc and enqueue its deferred run (addendum item 6).
-
-        Returns the stored verification document (the ``ACTION_EXECUTED``
-        notice projects its metric and ``business_due_at``).
-        """
+        """Persist only safe derived inputs needed after an execution crash."""
         policy = plan.verification
         now = self._clock.now()
         entity_ids = list(ctx.signal.entity_ids) if ctx.signal else []
@@ -1472,29 +1673,81 @@ class BoundedRunEngine:
             horizon_days=ctx.horizon_days_remaining,
             seed=seed,
         )
-        # The plan names the window it wants; the goal's own deadline decides
-        # how much of it is actually observable (PRD 9.5 leaves the window
-        # unbounded above, so a mid-week action may ask to be measured after the
-        # week it serves has ended — and the rollback branch hangs off this
-        # same timer). Bounded on the BUSINESS clock, the timeline the horizon
-        # lives on and the one the task queue's time_scale division reaches.
-        business_scheduled_for = await business_now(self._store, ctx.goal.store_id, now)
+        business_scheduled_for = await business_now(
+            self._store, ctx.goal.store_id, now
+        )
         requested_delay = window_seconds(policy.window_type, policy.window_value)
         delay = horizon_bounded_window(
             requested_delay,
             horizon_end=ctx.goal.horizon.end_at,
             business_now=business_scheduled_for,
         )
+        return {
+            "store_id": ctx.goal.store_id,
+            "goal_id": ctx.goal.goal_id,
+            "goal_version": trigger.goal_version or ctx.goal.version,
+            "incident_id": ctx.incident.incident_id if ctx.incident else "",
+            "entity_ids": entity_ids,
+            "simulation_seed": seed,
+            "baseline_value": baseline,
+            "requested_delay_seconds": requested_delay,
+            "effective_window_seconds": delay,
+            "scheduled_for": now.isoformat(),
+            "business_scheduled_for": business_scheduled_for.isoformat(),
+            "business_due_at": (
+                business_scheduled_for + timedelta(seconds=delay)
+            ).isoformat(),
+        }
+
+    async def _schedule_verification(
+        self,
+        plan: CandidatePlan,
+        ctx: RunContext | None,
+        execution: dict[str, Any],
+        recorder: RunRecorder,
+        trigger: TriggerPayload,
+        *,
+        intent: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create the verifications doc and enqueue its deferred run (addendum item 6).
+
+        Returns the stored verification document (the ``ACTION_EXECUTED``
+        notice projects its metric and ``business_due_at``).
+        """
+        policy = plan.verification
+        if intent is None:
+            plan_doc = await self._store.get(PLANS, plan.plan_id) or {}
+            persisted_intent = plan_doc.get("verification_intent")
+            if isinstance(persisted_intent, dict):
+                intent = persisted_intent
+            else:
+                assert ctx is not None
+                intent = await self._prepare_verification_intent(plan, ctx, trigger)
+        now = datetime.fromisoformat(str(intent["scheduled_for"]))
+        entity_ids = [str(item) for item in intent.get("entity_ids") or []]
+        seed = int(intent["simulation_seed"])
+        baseline = intent.get("baseline_value")
+        # The plan names the window it wants; the goal's own deadline decides
+        # how much of it is actually observable (PRD 9.5 leaves the window
+        # unbounded above, so a mid-week action may ask to be measured after the
+        # week it serves has ended — and the rollback branch hangs off this
+        # same timer). Bounded on the BUSINESS clock, the timeline the horizon
+        # lives on and the one the task queue's time_scale division reaches.
+        requested_delay = float(intent["requested_delay_seconds"])
+        delay = float(intent["effective_window_seconds"])
         action_ids = list(execution.get("action_ids") or [])
-        verification_id = new_id("ver")
+        verification_id = derive_verification_id(recorder.workflow_run_id, plan.plan_id)
+        existing = await self._store.get(VERIFICATIONS, verification_id)
+        if existing is not None and existing.get("task_id"):
+            return existing
         trace_id, span_id = current_trace_ids()
         verification = VerificationRun(
             verification_run_id=verification_id,
-            store_id=ctx.goal.store_id,
-            goal_id=ctx.goal.goal_id,
-            planned_goal_version=trigger.goal_version or ctx.goal.version,
-            evaluated_goal_version=trigger.goal_version or ctx.goal.version,
-            incident_id=ctx.incident.incident_id if ctx.incident else "",
+            store_id=str(intent["store_id"]),
+            goal_id=str(intent["goal_id"]),
+            planned_goal_version=int(intent["goal_version"]),
+            evaluated_goal_version=int(intent["goal_version"]),
+            incident_id=str(intent.get("incident_id") or ""),
             plan_id=plan.plan_id,
             action_id=action_ids[0] if action_ids else None,
             workflow_run_id=recorder.workflow_run_id,
@@ -1527,26 +1780,30 @@ class BoundedRunEngine:
             # DISPLAY stamps (PRD 22.3): the merchant sees the verification
             # on the business timeline; ``scheduled_for`` and the metric
             # reads stay on the real clock (deterministic).
-            "business_scheduled_for": business_scheduled_for.isoformat(),
+            "business_scheduled_for": str(intent["business_scheduled_for"]),
             # When the verdict is actually due. ``scheduled_for`` records
             # when the verification was CREATED, so it can never answer the
             # merchant's question ("when will you know?"); the delay divides
             # by time_scale on the way to real seconds but advances business
             # time by exactly ``delay``, so this stamp holds at any speed.
-            "business_due_at": (
-                business_scheduled_for + timedelta(seconds=delay)
-            ).isoformat(),
+            "business_due_at": str(intent["business_due_at"]),
         }
-        await self._store.put(VERIFICATIONS, verification_id, verification_doc)
-        await self.enqueue_verification_task(
+        stored_doc = verification_doc
+        if existing is None:
+            await self._store.put(VERIFICATIONS, verification_id, verification_doc)
+        else:
+            stored_doc = existing
+        task_id = await self.enqueue_verification_task(
             verification_id,
             delay_seconds=delay,
-            goal_id=ctx.goal.goal_id,
+            goal_id=verification.goal_id,
             incident_id=verification.incident_id,
             correlation_id=verification.correlation_id,
             root_trigger_id=verification.root_trigger_id,
         )
-        return verification_doc
+        await self._store.patch(VERIFICATIONS, verification_id, {"task_id": task_id})
+        stored_doc["task_id"] = task_id
+        return stored_doc
 
     async def _announce_action(
         self, incident: Incident, plan: CandidatePlan, verification: dict[str, Any]
@@ -1557,6 +1814,50 @@ class BoundedRunEngine:
         and the verification was persisted — the decision is complete before
         anyone is told about it, and a failed send changes nothing.
         """
+        verification_id = str(verification.get("verification_run_id") or "")
+        if not verification_id:
+            return
+        matching_audit = next(
+            (
+                item
+                for item in incident.notifications
+                if (item or {}).get("verification_id") == verification_id
+                and (item or {}).get("kind") == "ACTION_EXECUTED"
+            ),
+            None,
+        )
+        if matching_audit is not None:
+            await self._store.patch(
+                VERIFICATIONS,
+                verification_id,
+                {"action_notice": {"status": "COMPLETED"}},
+            )
+            return
+        for _retry in range(5):
+            current = await self._store.get(VERIFICATIONS, verification_id)
+            if current is None:
+                return
+            action_notice = current.get("action_notice")
+            if isinstance(action_notice, dict) and action_notice.get("status") == "COMPLETED":
+                return
+            try:
+                await self._store.patch(
+                    VERIFICATIONS,
+                    verification_id,
+                    {
+                        "action_notice": {
+                            "status": "IN_PROGRESS",
+                            "claimed_at": self._clock.now().isoformat(),
+                        }
+                    },
+                    expected_version=int(current.get("_version") or 0),
+                )
+                break
+            except VersionConflictError:
+                continue
+        else:
+            logger.warning("action notice claim remained contended")
+            return
         try:
             notice = build_action_notice(
                 incident=incident,
@@ -1567,8 +1868,26 @@ class BoundedRunEngine:
             )
         except Exception:  # pragma: no cover - defensive: never fail the run
             logger.exception("could not build the ACTION_EXECUTED notice")
+            await self._store.patch(
+                VERIFICATIONS,
+                verification_id,
+                {"action_notice": {"status": "FAILED"}},
+            )
             return
-        await announce_decision(self._platform, self.channel, notice)
+        await announce_decision(
+            self._platform,
+            self.channel,
+            notice,
+            audit_fields={
+                "verification_id": verification_id,
+                "plan_id": plan.plan_id,
+            },
+        )
+        await self._store.patch(
+            VERIFICATIONS,
+            verification_id,
+            {"action_notice": {"status": "COMPLETED"}},
+        )
 
     async def enqueue_verification_task(
         self,
@@ -1609,6 +1928,7 @@ class BoundedRunEngine:
             # X-Margvia-Internal in every mode, not only via the local queue's
             # own header injection.
             self._internal_headers(),
+            task_name=verification_task_name(verification_id, attempt),
         )
 
     # ------------------------------------------------------------------ misc
@@ -1670,6 +1990,35 @@ class BoundedRunEngine:
         draft: dict[str, Any] | None = None,
         edited_fields: list[str] | None = None,
     ) -> dict[str, Any]:
+        if self._settings.agent_orchestrator == "workflow":
+            return await self.goal_compilation_workflow_runtime.execute(
+                source_text,
+                store_id,
+                guided=guided,
+                messages=messages,
+                draft=draft,
+                edited_fields=edited_fields,
+            )
+        return await self._compile_goal_legacy(
+            source_text,
+            store_id,
+            guided=guided,
+            messages=messages,
+            draft=draft,
+            edited_fields=edited_fields,
+        )
+
+    async def _compile_goal_legacy(
+        self,
+        source_text: str,
+        store_id: str,
+        *,
+        guided: bool = False,
+        messages: list[Any] | None = None,
+        draft: dict[str, Any] | None = None,
+        edited_fields: list[str] | None = None,
+        workflow_run_id: str | None = None,
+    ) -> dict[str, Any]:
         """Objective Compiler: LLM draft + deterministic validator (PRD 10.3).
 
         Returns a draft GoalContract dict (``status="draft"``) or
@@ -1678,7 +2027,7 @@ class BoundedRunEngine:
         merchant_edits = [
             field for field in (edited_fields or []) if field in MERCHANT_EDIT_PATHS
         ]
-        workflow_run_id = self.new_run_id()
+        workflow_run_id = workflow_run_id or self.new_run_id()
         recorder = RunRecorder(
             self._platform,
             workflow_run_id=workflow_run_id,

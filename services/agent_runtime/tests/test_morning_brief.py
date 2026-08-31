@@ -12,6 +12,7 @@ import json
 
 import httpx
 from fastapi import FastAPI
+from margvia_agents.graph import StageError
 from margvia_agents.runner import morning_brief_id
 from margvia_platform.ports import Platform
 
@@ -50,8 +51,9 @@ async def briefs(platform: Platform) -> list[dict]:
 
 
 async def test_triggered_review_plans_and_writes_the_brief(
-    client: httpx.AsyncClient, platform: Platform
+    client: httpx.AsyncClient, platform: Platform, agent_app
 ) -> None:
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
     response = await client.post("/internal/agent-runs", json=review_trigger(), headers=AUTH)
     assert response.status_code == 200
     summary = response.json()
@@ -67,6 +69,7 @@ async def test_triggered_review_plans_and_writes_the_brief(
     assert brief["day_index"] == 3
     assert brief["gate_decision"] == "TRIGGERED"
     assert brief["workflow_run_id"] == summary["workflow_run_id"]
+    assert brief["adk_invocation_id"]
     assert brief["brief_id"] == morning_brief_id(GOAL_ID, brief["business_date"])
     assert 1 <= len(brief["headline"]) <= 120
     assert 2 <= len(brief["paragraphs"]) <= 4
@@ -103,6 +106,96 @@ async def test_suppressed_review_writes_the_brief_without_planning(
     assert written[0]["status"] == "SUCCESS"
     assert written[0]["gate_decision"] == "SUPPRESSED"
     assert written[0]["headline"]
+
+
+async def test_failed_workflow_brief_keeps_its_outer_adk_invocation_id(
+    client: httpx.AsyncClient, platform: Platform, agent_app, monkeypatch
+) -> None:
+    """A brief-stage failure retains the brief root rather than the decision root."""
+    engine = agent_app.state.engine
+    engine._settings.agent_orchestrator = "workflow"
+    original_invoke = engine.stage_invoker.invoke
+
+    async def fail_brief(spec, *args, **kwargs):
+        if spec.name == "MorningBriefWriter":
+            raise StageError("brief transport failed")
+        return await original_invoke(spec, *args, **kwargs)
+
+    monkeypatch.setattr(engine.stage_invoker, "invoke", fail_brief)
+    response = await client.post(
+        "/internal/agent-runs", json=review_trigger(decision="SUPPRESSED"), headers=AUTH
+    )
+
+    assert response.status_code == 200
+    written = await briefs(platform)
+    assert len(written) == 1
+    assert written[0]["status"] == "FAILED"
+    assert written[0]["adk_invocation_id"]
+    run = await platform.store.get("agent_runs", response.json()["workflow_run_id"])
+    assert run is not None
+    assert run["adk_invocation_id"] != written[0]["adk_invocation_id"]
+
+
+async def test_unexpected_workflow_brief_failure_persists_outer_invocation_id(
+    client: httpx.AsyncClient, platform: Platform, agent_app, monkeypatch
+) -> None:
+    """An unexpected writer crash persists a failed, separately rooted brief."""
+    engine = agent_app.state.engine
+    engine._settings.agent_orchestrator = "workflow"
+    original_invoke = engine.stage_invoker.invoke
+
+    async def crash_brief(spec, *args, **kwargs):
+        if spec.name == "MorningBriefWriter":
+            raise RuntimeError("brief writer crashed")
+        return await original_invoke(spec, *args, **kwargs)
+
+    monkeypatch.setattr(engine.stage_invoker, "invoke", crash_brief)
+    response = await client.post(
+        "/internal/agent-runs",
+        json=review_trigger(decision="SUPPRESSED"),
+        headers=AUTH,
+    )
+
+    assert response.status_code == 200
+    written = await briefs(platform)
+    assert len(written) == 1
+    assert written[0]["status"] == "FAILED"
+    assert written[0]["adk_invocation_id"]
+    run = await platform.store.get("agent_runs", response.json()["workflow_run_id"])
+    assert run is not None
+    assert run["adk_invocation_id"] != written[0]["adk_invocation_id"]
+
+
+async def test_no_output_workflow_brief_persists_outer_invocation_id(
+    client: httpx.AsyncClient, platform: Platform, agent_app, monkeypatch
+) -> None:
+    """A root that emits no output still leaves a traceable failed brief."""
+    from margvia_agents.workflows import morning_brief as workflow_module
+
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
+
+    class NoOutputRunner:
+        def __init__(self, *args, **kwargs) -> None:
+            del args, kwargs
+
+        async def run_async(self, *args, **kwargs):
+            del args, kwargs
+            if False:
+                yield None
+
+    monkeypatch.setattr(workflow_module, "Runner", NoOutputRunner)
+
+    response = await client.post(
+        "/internal/agent-runs",
+        json=review_trigger(decision="SUPPRESSED"),
+        headers=AUTH,
+    )
+
+    assert response.status_code == 200
+    written = await briefs(platform)
+    assert len(written) == 1
+    assert written[0]["status"] == "FAILED"
+    assert written[0]["adk_invocation_id"]
 
 
 async def test_brief_is_idempotent_per_goal_and_business_date(

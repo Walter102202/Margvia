@@ -10,6 +10,7 @@ from .conftest import AUTH, RecordingTaskQueue, signal_trigger_payload
 async def test_single_invalid_output_is_repaired_once(
     client: httpx.AsyncClient, platform: Platform, agent_app: FastAPI
 ) -> None:
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
     fake = agent_app.state.model
     fake.inject_invalid_json("ActionPlanner", times=1)
 
@@ -43,6 +44,7 @@ async def test_second_schema_failure_marks_run_failed_schema_with_zero_tools(
     agent_app: FastAPI,
     task_queue: RecordingTaskQueue,
 ) -> None:
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
     fake = agent_app.state.model
     fake.inject_invalid_json("ActionPlanner", times=2)
 

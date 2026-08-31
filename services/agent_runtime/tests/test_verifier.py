@@ -1,5 +1,6 @@
 """Verification loop: deterministic metric reads and every PRD 9.5 outcome path."""
 
+import asyncio
 from typing import Any
 
 import httpx
@@ -218,8 +219,9 @@ async def test_success_resolves_incident(
 
 
 async def test_verification_is_its_own_bounded_run_with_model_call(
-    client: httpx.AsyncClient, platform: Platform
+    client: httpx.AsyncClient, platform: Platform, agent_app
 ) -> None:
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
     await seed_monitoring_incident(platform)
     await seed_verification(platform)
     await patch_conversion(platform, 0.05)
@@ -234,6 +236,7 @@ async def test_verification_is_its_own_bounded_run_with_model_call(
     assert run_doc["goal_id"] == GOAL_ID
     assert run_doc["incident_id"] == VER_INCIDENT
     assert run_doc["completed_at"] is not None
+    assert run_doc["adk_invocation_id"]
 
     calls = await platform.store.query(
         "model_calls", [("workflow_run_id", "==", result["workflow_run_id"])]
@@ -471,6 +474,487 @@ async def test_extension_delivery_is_not_mistaken_for_a_duplicate(
     assert second["outcome"] == "INCONCLUSIVE"
     incident = await platform.store.get("incidents", VER_INCIDENT)
     assert incident["status"] == "FAILED"
+
+
+@pytest.mark.parametrize("orchestrator", ["legacy", "workflow"])
+async def test_redelivery_reuses_an_applied_harmful_attempt(
+    client: httpx.AsyncClient,
+    platform: Platform,
+    client_factory,
+    agent_app,
+    orchestrator: str,
+) -> None:
+    """A reclaimed delivery echoes its verdict instead of re-measuring or acting twice."""
+    agent_app.state.engine._settings.agent_orchestrator = orchestrator
+    action_id = await execute_price_action(client_factory, platform)
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform, action_ids=[action_id])
+    await patch_conversion(platform, 0.015)
+
+    first = await run_verification(client)
+    assert first["outcome"] == "HARMFUL"
+    first_model_calls = len(await platform.store.query("model_calls"))
+    first_rollbacks = await platform.store.query("actions", [("tool", "==", "rollback_action")])
+    assert len(first_rollbacks) == 1
+
+    # Model a winner which completed the decision but died before its delivery
+    # marker was finalized. The later delivery must recover from the document.
+    await platform.store.patch(
+        "agent_run_deliveries", f"verification:{VER_ID}:0", {"claim_status": "FAILED"}
+    )
+    await patch_conversion(platform, 0.05)
+
+    recovered = await run_verification(client)
+
+    assert recovered["outcome"] == "HARMFUL"
+    assert recovered["workflow_run_id"] == first["workflow_run_id"]
+    assert recovered["status"] == first["status"]
+    assert len(await platform.store.query("model_calls")) == first_model_calls
+    assert len(await platform.store.query("actions", [("tool", "==", "rollback_action")])) == 1
+    incident = await platform.store.get("incidents", VER_INCIDENT)
+    assert incident["replan_count"] == 1
+
+
+@pytest.mark.parametrize("orchestrator", ["legacy", "workflow"])
+async def test_resumes_a_persisted_verdict_without_rereading_the_model(
+    client: httpx.AsyncClient,
+    platform: Platform,
+    client_factory,
+    agent_app,
+    orchestrator: str,
+) -> None:
+    """A checkpoint after PersistVerdict resumes only ApplyNextDecision."""
+    agent_app.state.engine._settings.agent_orchestrator = orchestrator
+    action_id = await execute_price_action(client_factory, platform)
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform, action_ids=[action_id])
+    await platform.store.patch(
+        "verifications",
+        VER_ID,
+        {
+            "observed_value": 0.015,
+            "evaluated_at": iso(now()),
+            "business_evaluated_at": iso(now()),
+            "outcome": "HARMFUL",
+            "next_decision": "ROLLBACK_AND_REPLAN",
+            "summary": "The metric was harmful.",
+            "attempt_progress": {"0": {"stage": "VERDICT_PERSISTED"}},
+        },
+    )
+    summaries_before = [
+        call
+        for call in await platform.store.query("model_calls")
+        if call["agent_stage"] == "VerifierSummary"
+    ]
+    await patch_conversion(platform, 0.05)
+
+    result = await run_verification(client)
+
+    assert result["outcome"] == "HARMFUL"
+    summaries_after = [
+        call
+        for call in await platform.store.query("model_calls")
+        if call["agent_stage"] == "VerifierSummary"
+    ]
+    assert summaries_after == summaries_before
+    product = await platform.store.get("products", "p_shampoo")
+    assert product["price"] == 15.0
+    assert len(await platform.store.query("actions", [("tool", "==", "rollback_action")])) == 1
+
+
+@pytest.mark.parametrize("orchestrator", ["legacy", "workflow"])
+async def test_retry_after_verdict_write_reuses_the_persisted_attempt_payload(
+    platform: Platform,
+    agent_app,
+    monkeypatch: pytest.MonkeyPatch,
+    orchestrator: str,
+) -> None:
+    """A crash between the verdict and its checkpoint must not buy or decide twice."""
+    agent_app.state.engine._settings.agent_orchestrator = orchestrator
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform)
+    await patch_conversion(platform, 0.05)
+
+    original_mark = agent_app.state.verifier._mark_attempt_stage
+    fail_verdict_checkpoint_once = True
+
+    async def interrupt_verdict_checkpoint(
+        verification_id: str, *, attempt: int, stage: str
+    ) -> None:
+        nonlocal fail_verdict_checkpoint_once
+        if fail_verdict_checkpoint_once and stage == "VERDICT_PERSISTED":
+            fail_verdict_checkpoint_once = False
+            raise RuntimeError("process died before VERDICT_PERSISTED checkpoint")
+        await original_mark(verification_id, attempt=attempt, stage=stage)
+
+    monkeypatch.setattr(
+        agent_app.state.verifier,
+        "_mark_attempt_stage",
+        interrupt_verdict_checkpoint,
+    )
+
+    with pytest.raises(RuntimeError, match="before VERDICT_PERSISTED"):
+        await agent_app.state.verifier.run(VER_ID, attempt=0)
+
+    persisted = await platform.store.get("verifications", VER_ID)
+    assert persisted is not None
+    assert persisted["outcome"] == "SUCCESS"
+    summaries_after_crash = [
+        call
+        for call in await platform.store.query("model_calls")
+        if call["agent_stage"] == "VerifierSummary"
+    ]
+    assert len(summaries_after_crash) == 1
+
+    # The retry observes a now-harmful value, but attempt 0 already decided SUCCESS.
+    await patch_conversion(platform, 0.015)
+    recovered = await agent_app.state.verifier.run(VER_ID, attempt=0)
+
+    summaries_after_retry = [
+        call
+        for call in await platform.store.query("model_calls")
+        if call["agent_stage"] == "VerifierSummary"
+    ]
+    assert (
+        recovered["outcome"],
+        len(summaries_after_retry),
+    ) == (
+        "SUCCESS",
+        1,
+    )
+    assert summaries_after_retry == summaries_after_crash
+
+
+@pytest.mark.parametrize("orchestrator", ["legacy", "workflow"])
+async def test_attempt_zero_reclaim_keeps_its_payload_after_attempt_one_finishes(
+    client: httpx.AsyncClient,
+    platform: Platform,
+    agent_app,
+    orchestrator: str,
+) -> None:
+    """Attempt 1 must not overwrite the echo payload owned by attempt 0."""
+    agent_app.state.engine._settings.agent_orchestrator = orchestrator
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform)
+    await platform.store.patch(
+        "business_snapshots",
+        f"current_{STORE_ID}",
+        {
+            "conversion": {
+                "sessions": 0,
+                "orders": 0,
+                "conversion_rate": None,
+                "baseline_conversion_rate": 0.045,
+            }
+        },
+    )
+
+    attempt_zero = await run_verification(client, attempt=0)
+    assert attempt_zero["outcome"] == "INCONCLUSIVE"
+
+    await patch_conversion(platform, 0.05)
+    attempt_one = await run_verification(client, attempt=1)
+    assert attempt_one["outcome"] == "SUCCESS"
+    assert attempt_one["workflow_run_id"] != attempt_zero["workflow_run_id"]
+
+    await platform.store.patch(
+        "agent_run_deliveries",
+        f"verification:{VER_ID}:0",
+        {"claim_status": "FAILED"},
+    )
+    reclaimed = await run_verification(client, attempt=0)
+
+    assert (
+        reclaimed["outcome"],
+        reclaimed["workflow_run_id"],
+    ) == (
+        "INCONCLUSIVE",
+        attempt_zero["workflow_run_id"],
+    )
+
+
+async def test_concurrent_attempt_checkpoint_writes_preserve_both_attempts(
+    platform: Platform,
+    agent_app,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The attempt-progress merge must not lose a sibling attempt's checkpoint."""
+    await seed_verification(platform)
+    original_get = platform.store.get
+    reads_ready = asyncio.Event()
+    release_reads = asyncio.Event()
+    gated_reads = 0
+
+    async def synchronize_attempt_reads(collection: str, document_id: str):
+        nonlocal gated_reads
+        doc = await original_get(collection, document_id)
+        if collection == "verifications" and document_id == VER_ID and gated_reads < 2:
+            gated_reads += 1
+            if gated_reads == 2:
+                reads_ready.set()
+            await release_reads.wait()
+        return doc
+
+    monkeypatch.setattr(platform.store, "get", synchronize_attempt_reads)
+    first = asyncio.create_task(
+        agent_app.state.verifier._mark_attempt_stage(
+            VER_ID, attempt=0, stage="VERDICT_PERSISTED"
+        )
+    )
+    second = asyncio.create_task(
+        agent_app.state.verifier._mark_attempt_stage(VER_ID, attempt=1, stage="APPLIED")
+    )
+    await asyncio.wait_for(reads_ready.wait(), timeout=1.0)
+    release_reads.set()
+    await asyncio.gather(first, second)
+
+    doc = await original_get("verifications", VER_ID)
+    assert doc is not None
+    assert doc["attempt_progress"] == {
+        "0": {"stage": "VERDICT_PERSISTED"},
+        "1": {"stage": "APPLIED"},
+    }
+
+
+async def test_concurrent_replan_recovery_launches_one_claimed_run(
+    platform: Platform,
+    agent_app,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two stale deliveries must not both launch the same deterministic replan."""
+    from margvia_agents.context import parse_model
+    from margvia_agents.recorder import RunRecorder
+    from margvia_domain import Incident, VerificationRun
+
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform)
+    incident_doc = await platform.store.get("incidents", VER_INCIDENT)
+    verification_doc = await platform.store.get("verifications", VER_ID)
+    assert incident_doc is not None and verification_doc is not None
+    incidents = [
+        parse_model(Incident, incident_doc),
+        parse_model(Incident, incident_doc),
+    ]
+    verification = parse_model(VerificationRun, verification_doc)
+
+    original_get = platform.store.get
+    reads_ready = asyncio.Event()
+    release_reads = asyncio.Event()
+    gated_reads = 0
+
+    async def synchronize_claim_reads(collection: str, document_id: str):
+        nonlocal gated_reads
+        doc = await original_get(collection, document_id)
+        if collection == "verifications" and document_id == VER_ID and gated_reads < 2:
+            gated_reads += 1
+            if gated_reads == 2:
+                reads_ready.set()
+            await release_reads.wait()
+        return doc
+
+    launched_run_ids: list[str] = []
+
+    async def record_replan_launch(trigger, *, workflow_run_id: str):
+        del trigger
+        launched_run_ids.append(workflow_run_id)
+        return {"workflow_run_id": workflow_run_id, "status": "SUCCESS"}
+
+    monkeypatch.setattr(platform.store, "get", synchronize_claim_reads)
+    monkeypatch.setattr(agent_app.state.engine, "run", record_replan_launch)
+
+    def recorder(run_id: str) -> RunRecorder:
+        return RunRecorder(
+            platform,
+            workflow_run_id=run_id,
+            trigger_type="verification",
+            trigger_ref=VER_ID,
+            store_id=STORE_ID,
+            model_name=agent_app.state.engine.model_name,
+            goal_id=GOAL_ID,
+            incident_id=VER_INCIDENT,
+            correlation_id="corr_ver00000001",
+            root_trigger_id="evt_ver000000001",
+            goal_version=1,
+        )
+
+    first = asyncio.create_task(
+        agent_app.state.verifier._replan(
+            incidents[0], verification, recorder("run_ver_claim_a"), from_status="MONITORING"
+        )
+    )
+    second = asyncio.create_task(
+        agent_app.state.verifier._replan(
+            incidents[1], verification, recorder("run_ver_claim_b"), from_status="MONITORING"
+        )
+    )
+    await asyncio.wait_for(reads_ready.wait(), timeout=1.0)
+    release_reads.set()
+    await asyncio.gather(first, second)
+
+    source = await original_get("verifications", VER_ID)
+    persisted_incident = await original_get("incidents", VER_INCIDENT)
+    assert source is not None and source["replan_workflow_run_id"]
+    assert persisted_incident is not None and persisted_incident["replan_count"] == 1
+    assert launched_run_ids == [source["replan_workflow_run_id"]]
+
+
+async def test_failed_claimed_replan_is_released_for_retry(
+    platform: Platform, agent_app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A nested FAILED run is undecided and must not seal the verification."""
+    from margvia_agents.context import parse_model
+    from margvia_agents.recorder import RunRecorder
+    from margvia_domain import Incident, VerificationRun
+
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform)
+    incident_doc = await platform.store.get("incidents", VER_INCIDENT)
+    verification_doc = await platform.store.get("verifications", VER_ID)
+    assert incident_doc is not None and verification_doc is not None
+    verification = parse_model(VerificationRun, verification_doc)
+    launches = 0
+
+    async def fail_then_succeed(trigger, *, workflow_run_id: str):
+        nonlocal launches
+        del trigger
+        launches += 1
+        return {
+            "workflow_run_id": workflow_run_id,
+            "status": "FAILED" if launches == 1 else "SUCCESS",
+        }
+
+    monkeypatch.setattr(agent_app.state.engine, "run", fail_then_succeed)
+
+    def recorder() -> RunRecorder:
+        return RunRecorder(
+            platform,
+            workflow_run_id="run_ver_replan_retry",
+            trigger_type="verification",
+            trigger_ref=VER_ID,
+            store_id=STORE_ID,
+            model_name=agent_app.state.engine.model_name,
+            goal_id=GOAL_ID,
+            incident_id=VER_INCIDENT,
+            goal_version=1,
+        )
+
+    with pytest.raises(RuntimeError, match="nested replan remained undecided"):
+        await agent_app.state.verifier._replan(
+            parse_model(Incident, incident_doc),
+            verification,
+            recorder(),
+            from_status="MONITORING",
+        )
+
+    current_incident = await platform.store.get("incidents", VER_INCIDENT)
+    assert current_incident is not None
+    await agent_app.state.verifier._replan(
+        parse_model(Incident, current_incident),
+        verification,
+        recorder(),
+        from_status="REPLANNING",
+    )
+
+    assert launches == 2
+    source = await platform.store.get("verifications", VER_ID)
+    assert source is not None
+    assert source["replan_claim"]["status"] == "COMPLETED"
+
+
+@pytest.mark.parametrize("orchestrator", ["legacy", "workflow"])
+async def test_summary_failure_returns_and_replays_a_null_outcome(
+    client: httpx.AsyncClient,
+    platform: Platform,
+    agent_app,
+    monkeypatch: pytest.MonkeyPatch,
+    orchestrator: str,
+) -> None:
+    """A failed VerifierSummary has no verdict and its duplicate echoes that fact."""
+    from margvia_agents.graph import StageError
+
+    agent_app.state.engine._settings.agent_orchestrator = orchestrator
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform)
+
+    async def fail_summary(*args: Any, **kwargs: Any) -> str:
+        del args, kwargs
+        raise StageError("summary unavailable")
+
+    monkeypatch.setattr(agent_app.state.verifier, "_summarize", fail_summary)
+
+    first = await run_verification(client)
+    duplicate = await run_verification(client)
+
+    assert first["outcome"] is None
+    assert duplicate["outcome"] is None
+    assert duplicate["duplicate"] is True
+
+
+async def test_apply_checkpoint_failure_does_not_repeat_a_completed_replan(
+    platform: Platform,
+    client_factory,
+    agent_app,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A crash after the replan but before APPLIED must resume idempotently."""
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
+    action_id = await execute_price_action(client_factory, platform)
+    await seed_monitoring_incident(platform)
+    await seed_verification(platform, action_ids=[action_id])
+    await patch_conversion(platform, 0.015)
+
+    original_patch = platform.store.patch
+    fail_applied_once = True
+
+    async def interrupt_applied(collection, document_id, fields, **kwargs):
+        nonlocal fail_applied_once
+        progress = fields.get("attempt_progress") if isinstance(fields, dict) else None
+        attempt_zero = progress.get("0") if isinstance(progress, dict) else None
+        if (
+            fail_applied_once
+            and collection == "verifications"
+            and document_id == VER_ID
+                and isinstance(attempt_zero, dict)
+                and attempt_zero.get("stage") == "APPLIED"
+        ):
+            fail_applied_once = False
+            raise RuntimeError("process died before APPLIED checkpoint")
+        return await original_patch(collection, document_id, fields, **kwargs)
+
+    monkeypatch.setattr(platform.store, "patch", interrupt_applied)
+
+    with pytest.raises(RuntimeError, match="before APPLIED"):
+        await agent_app.state.verifier.run(VER_ID)
+
+    incident_after_crash = await platform.store.get("incidents", VER_INCIDENT)
+    assert incident_after_crash is not None
+    assert incident_after_crash["replan_count"] == 1
+    model_calls_after_crash = len(await platform.store.query("model_calls"))
+    notifications_after_crash = list(incident_after_crash.get("notifications") or [])
+
+    recovered = await agent_app.state.verifier.run(VER_ID)
+
+    assert recovered["outcome"] == "HARMFUL"
+    incident = await platform.store.get("incidents", VER_INCIDENT)
+    assert incident is not None
+    assert incident["replan_count"] == 1
+    assert incident.get("notifications") == notifications_after_crash
+    assert len(await platform.store.query("model_calls")) == model_calls_after_crash
+    rollbacks = await platform.store.query("actions", [("tool", "==", "rollback_action")])
+    assert len(rollbacks) == 1
+    summaries = [
+        call
+        for call in await platform.store.query("model_calls")
+        if call["agent_stage"] == "VerifierSummary"
+    ]
+    assert len(summaries) == 1
+    verification = await platform.store.get("verifications", VER_ID)
+    assert verification is not None
+    assert (
+        verification["workflow_run_id"]
+        == summaries[0]["workflow_run_id"]
+        == rollbacks[0]["workflow_run_id"]
+    )
 
 
 async def test_stockout_probability_metric_is_recomputed_deterministically(

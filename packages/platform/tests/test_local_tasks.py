@@ -27,6 +27,21 @@ async def test_enqueue_returns_task_id_and_registers(settings):
     )
     assert task_id.startswith("task_")
     assert task_id in queue.pending
+
+
+async def test_named_task_is_enqueued_only_once(settings):
+    app = ASGIRecorder()
+    queue = LocalTaskQueue(settings, asgi_client_factory(app))
+
+    first = await queue.enqueue(
+        "verification-tasks", "http://x/run", {}, 0.01, {}, "ver-1-attempt-0"
+    )
+    second = await queue.enqueue(
+        "verification-tasks", "http://x/run", {}, 0.01, {}, "ver-1-attempt-0"
+    )
+
+    assert first == second == "ver-1-attempt-0"
+    assert list(queue.pending) == ["ver-1-attempt-0"]
     await queue.drain()
     assert queue.pending == {}
 

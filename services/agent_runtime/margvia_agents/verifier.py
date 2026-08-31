@@ -39,6 +39,7 @@ does not join the originating trace; it links back through ``goal_id``,
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
@@ -57,6 +58,7 @@ from margvia_domain import (
     default_next_decision,
 )
 from margvia_domain.business_clock import business_now
+from margvia_domain.ids import new_id
 from margvia_domain.marketing_ledger import goal_marketing_spend
 from margvia_forecasting import (
     campaign_incremental_profit,
@@ -64,7 +66,7 @@ from margvia_forecasting import (
     stockout_probability,
 )
 from margvia_obs import bind_log_context, business_span
-from margvia_platform.ports import Platform
+from margvia_platform.ports import Platform, VersionConflictError
 from margvia_sim import SimulationConfig, build_state
 
 from .agents import verifier_summary
@@ -111,6 +113,42 @@ HARM_ABSOLUTE_FLOOR: Final[float] = 0.01
 #: Deterministic on purpose — one experiment per rollback, addressable without
 #: a query from the verification whose HARMFUL verdict it explains.
 POST_ROLLBACK_SUFFIX: Final[str] = ":post_rollback"
+ATTEMPT_PROGRESS_FIELD: Final[str] = "attempt_progress"
+ATTEMPT_PAYLOAD_FIELDS: Final[tuple[str, ...]] = (
+    "observed_value",
+    "evaluated_at",
+    "business_evaluated_at",
+    "outcome",
+    "next_decision",
+    "workflow_run_id",
+    "trace_id",
+    "span_id",
+    "summary",
+    "evaluated_goal_version",
+)
+REPLAN_CLAIM_LEASE_SECONDS: Final[float] = 900.0
+
+
+def attempt_progress(doc: Mapping[str, Any], attempt: int) -> dict[str, Any]:
+    """Return one attempt's checkpoint and immutable verdict payload.
+
+    Older rows stored the payload only at the document top level. Merge that
+    shape underneath the attempt entry so in-flight rows remain recoverable
+    during rollout; once ``attempt_progress`` exists, a missing sibling entry
+    must not borrow another attempt's top-level verdict.
+    """
+    progress = doc.get(ATTEMPT_PROGRESS_FIELD)
+    entry = progress.get(str(attempt)) if isinstance(progress, Mapping) else None
+    if isinstance(entry, Mapping):
+        payload = {key: doc.get(key) for key in ATTEMPT_PAYLOAD_FIELDS}
+        payload.update(entry)
+        return payload
+    if not isinstance(progress, Mapping) and doc.get("evaluated_at") and doc.get("outcome"):
+        return {
+            "stage": "VERDICT_PERSISTED",
+            **{key: doc.get(key) for key in ATTEMPT_PAYLOAD_FIELDS},
+        }
+    return {}
 
 
 def window_seconds(window_type: str, window_value: float) -> float:
@@ -357,8 +395,24 @@ class VerificationEngine:
         self._clock = platform.clock
         self._settings = platform.settings
         self._run_engine = run_engine
+        self._workflow_runtime = None
 
-    async def run(self, verification_id: str) -> dict[str, Any]:
+    async def run(self, verification_id: str, *, attempt: int = 0) -> dict[str, Any]:
+        if self._settings.agent_orchestrator == "workflow":
+            if self._workflow_runtime is None:
+                from .workflows.verification import VerificationWorkflowRuntime
+
+                self._workflow_runtime = VerificationWorkflowRuntime(self)
+            return await self._workflow_runtime.execute(verification_id, attempt=attempt)
+        return await self._run_legacy(verification_id, attempt=attempt)
+
+    async def _run_legacy(
+        self,
+        verification_id: str,
+        *,
+        workflow_run_id: str | None = None,
+        attempt: int = 0,
+    ) -> dict[str, Any]:
         """Evaluate one verification and apply the PRD 9.5 next decision."""
         doc = await self._store.get(VERIFICATIONS, verification_id)
         if doc is None:
@@ -367,6 +421,14 @@ class VerificationEngine:
         verification = VerificationRun.model_validate(
             {key: value for key, value in strip_meta(doc).items() if key in known}
         )
+        progress = attempt_progress(doc, attempt)
+        if verification.kind == "outcome" and progress.get("stage") == "APPLIED":
+            return {
+                "verification_id": verification_id,
+                "outcome": progress.get("outcome"),
+                "workflow_run_id": progress.get("workflow_run_id") or "",
+                "status": progress.get("outcome") or "ALREADY_APPLIED",
+            }
         entity_ids = [str(item) for item in doc.get("entity_ids") or []]
         action_ids = [str(item) for item in doc.get("action_ids") or []]
         store_id = verification.store_id
@@ -420,6 +482,7 @@ class VerificationEngine:
                 verification_id,
                 doc,
                 verification,
+                workflow_run_id=workflow_run_id,
                 goal=goal,
                 snapshot=snapshot,
                 sim_config=sim_config,
@@ -428,9 +491,12 @@ class VerificationEngine:
 
         # Each verification is a NEW bounded run with its own trace (PRD 24.3),
         # linked to the originating artifacts purely through ids.
+        recovered_run_id = str(progress.get("workflow_run_id") or "") or None
         recorder = RunRecorder(
             self._platform,
-            workflow_run_id=self._run_engine.new_run_id(),
+            workflow_run_id=(
+                workflow_run_id or recovered_run_id or self._run_engine.new_run_id()
+            ),
             trigger_type="verification",
             trigger_ref=verification_id,
             store_id=store_id,
@@ -447,7 +513,7 @@ class VerificationEngine:
             adk_session_id=None,
             catalog=self._run_engine.pricing_catalog,
         )
-        outcome = VerificationOutcome.INCONCLUSIVE
+        outcome: VerificationOutcome | None = None
         status = "FAILED"
         try:
             with business_span(
@@ -462,78 +528,113 @@ class VerificationEngine:
                 },
             ):
                 await recorder.start()
-                recorder.record_stage("VerificationMetricRead")
-                seed = verification_seed(doc, verification, self._run_engine.derive_seed)
-                horizon_days = self._horizon_days_remaining(goal)
-                with business_span(
-                    "verification.metric", {"metric": verification.primary_metric}
-                ):
-                    observed = read_metric(
-                        verification.primary_metric,
-                        snapshot=snapshot,
-                        sim_config=sim_config,
+                if progress.get("stage") == "VERDICT_PERSISTED":
+                    outcome = VerificationOutcome(str(progress["outcome"]))
+                    observed = progress.get("observed_value")
+                    business_evaluated_at = str(progress["business_evaluated_at"])
+                    await self._apply_next_decision(
+                        verification_id=verification_id,
+                        verification=verification,
+                        outcome=outcome,
+                        observed=observed,
+                        action_ids=action_ids,
                         entity_ids=entity_ids,
-                        horizon_days=horizon_days,
-                        seed=seed,
-                    )
-                breached = self._hard_constraint_breached(goal, snapshot, marketing_spend)
-                outcome = decide_outcome(
-                    expected_direction=verification.expected_direction,
-                    success_threshold=verification.success_threshold,
-                    baseline_value=verification.baseline_value,
-                    observed_value=observed,
-                    hard_constraint_breached=breached,
-                )
-                next_decision = default_next_decision(outcome)
-
-                summary_text = await self._summarize(
-                    recorder, verification, outcome.value, observed, next_decision
-                )
-
-                trace_id, span_id = self._current_trace_ids()
-                # Merchant-facing DISPLAY stamp (PRD 22.3): the verdict reads
-                # on the virtual timeline; ``evaluated_at`` stays on the real
-                # clock (the metric read above is deterministic and must not
-                # depend on the interpolated virtual clock).
-                business_evaluated = await business_now(
-                    self._store, store_id, self._clock.now()
-                )
-                business_evaluated_at = business_evaluated.isoformat()
-                await self._store.patch(
-                    VERIFICATIONS,
-                    verification_id,
-                    {
-                        "observed_value": observed,
-                        "evaluated_at": self._clock.now().isoformat(),
-                        "business_evaluated_at": business_evaluated_at,
-                        "outcome": outcome.value,
-                        "next_decision": next_decision,
-                        "workflow_run_id": recorder.workflow_run_id,
-                        "trace_id": trace_id,
-                        "span_id": span_id,
-                        "summary": summary_text,
-                        "evaluated_goal_version": (
-                            goal.version if goal is not None else verification.planned_goal_version
+                        already_extended=self._already_extended(
+                            verification, attempt=attempt, progress=progress
                         ),
-                    },
+                        recorder=recorder,
+                        goal=goal,
+                        business_now_at=datetime.fromisoformat(business_evaluated_at),
+                        source_doc=doc,
+                    )
+                else:
+                    recorder.record_stage("VerificationMetricRead")
+                    seed = verification_seed(doc, verification, self._run_engine.derive_seed)
+                    horizon_days = self._horizon_days_remaining(goal)
+                    with business_span(
+                        "verification.metric", {"metric": verification.primary_metric}
+                    ):
+                        observed = read_metric(
+                            verification.primary_metric,
+                            snapshot=snapshot,
+                            sim_config=sim_config,
+                            entity_ids=entity_ids,
+                            horizon_days=horizon_days,
+                            seed=seed,
+                        )
+                    breached = self._hard_constraint_breached(goal, snapshot, marketing_spend)
+                    outcome = decide_outcome(
+                        expected_direction=verification.expected_direction,
+                        success_threshold=verification.success_threshold,
+                        baseline_value=verification.baseline_value,
+                        observed_value=observed,
+                        hard_constraint_breached=breached,
+                    )
+                    next_decision = default_next_decision(outcome)
+
+                    summary_text = await self._summarize(
+                        recorder, verification, outcome.value, observed, next_decision
+                    )
+
+                    trace_id, span_id = self._current_trace_ids()
+                    # Merchant-facing DISPLAY stamp (PRD 22.3): the verdict reads
+                    # on the virtual timeline; ``evaluated_at`` stays on the real
+                    # clock (the metric read above is deterministic and must not
+                    # depend on the interpolated virtual clock).
+                    business_evaluated = await business_now(
+                        self._store, store_id, self._clock.now()
+                    )
+                    business_evaluated_at = business_evaluated.isoformat()
+                    await self._persist_attempt_verdict(
+                        verification_id,
+                        attempt=attempt,
+                        fields={
+                            "observed_value": observed,
+                            "evaluated_at": self._clock.now().isoformat(),
+                            "business_evaluated_at": business_evaluated_at,
+                            "outcome": outcome.value,
+                            "next_decision": next_decision,
+                            "workflow_run_id": recorder.workflow_run_id,
+                            "trace_id": trace_id,
+                            "span_id": span_id,
+                            "summary": summary_text,
+                            "evaluated_goal_version": (
+                                goal.version
+                                if goal is not None
+                                else verification.planned_goal_version
+                            ),
+                        },
+                    )
+                    # Kept as an explicit no-op boundary so crash-injection
+                    # tests can prove the verdict write itself is sufficient.
+                    await self._mark_attempt_stage(
+                        verification_id, attempt=attempt, stage="VERDICT_PERSISTED"
+                    )
+                    await self._apply_next_decision(
+                        verification_id=verification_id,
+                        verification=verification,
+                        outcome=outcome,
+                        observed=observed,
+                        action_ids=action_ids,
+                        entity_ids=entity_ids,
+                        already_extended=self._already_extended(
+                            verification, attempt=attempt, progress=progress
+                        ),
+                        recorder=recorder,
+                        goal=goal,
+                        business_now_at=business_evaluated,
+                        source_doc=doc,
+                    )
+                await self._mark_attempt_stage(
+                    verification_id, attempt=attempt, stage="APPLIED"
                 )
-                await self._apply_next_decision(
-                    verification_id=verification_id,
-                    verification=verification,
-                    outcome=outcome,
-                    observed=observed,
-                    action_ids=action_ids,
-                    entity_ids=entity_ids,
-                    already_extended=verification.extension_count >= 1,
-                    recorder=recorder,
-                    goal=goal,
-                    business_now_at=business_evaluated,
-                    source_doc=doc,
-                )
+                assert outcome is not None
                 status = outcome.value
                 logger.info("verification.completed")
         except (SchemaViolationError, StageError) as exc:
             recorder.record_error(str(exc))
+            if progress.get("stage") != "VERDICT_PERSISTED":
+                outcome = None
             status = "FAILED_SCHEMA" if isinstance(exc, SchemaViolationError) else "FAILED"
         except Exception as exc:  # audit trail first; the endpoint reports the failure
             recorder.record_error(f"{type(exc).__name__}: {exc}")
@@ -544,12 +645,81 @@ class VerificationEngine:
                 await recorder.finalize(status)
         return {
             "verification_id": verification_id,
-            "outcome": outcome.value,
+            "outcome": outcome.value if outcome is not None else None,
             "workflow_run_id": recorder.workflow_run_id,
             "status": status,
         }
 
     # ------------------------------------------------------------- internals
+
+    @staticmethod
+    def _already_extended(
+        verification: VerificationRun, *, attempt: int, progress: Mapping[str, Any]
+    ) -> bool:
+        """Distinguish attempt-0 recovery from the legitimate second read."""
+        return attempt >= 1 or (
+            verification.extension_count >= 1
+            and progress.get("stage") != "VERDICT_PERSISTED"
+        )
+
+    async def _mark_attempt_stage(
+        self, verification_id: str, *, attempt: int, stage: str
+    ) -> None:
+        """CAS-merge a stage without losing a concurrently finishing attempt."""
+        stage_rank = {"VERDICT_PERSISTED": 1, "APPLIED": 2}
+        for _retry in range(5):
+            current = await self._store.get(VERIFICATIONS, verification_id) or {}
+            progress = current.get(ATTEMPT_PROGRESS_FIELD)
+            attempts = dict(progress) if isinstance(progress, Mapping) else {}
+            prior = attempts.get(str(attempt))
+            entry = dict(prior) if isinstance(prior, Mapping) else {}
+            if stage_rank.get(str(entry.get("stage")), 0) >= stage_rank.get(stage, 0):
+                return
+            entry["stage"] = stage
+            attempts[str(attempt)] = entry
+            try:
+                await self._store.patch(
+                    VERIFICATIONS,
+                    verification_id,
+                    {ATTEMPT_PROGRESS_FIELD: attempts},
+                    expected_version=int(current.get("_version") or 0),
+                )
+                return
+            except VersionConflictError:
+                continue
+        raise VersionConflictError(
+            f"{VERIFICATIONS}/{verification_id}: attempt checkpoint remained contended"
+        )
+
+    async def _persist_attempt_verdict(
+        self,
+        verification_id: str,
+        *,
+        attempt: int,
+        fields: Mapping[str, Any],
+    ) -> None:
+        """Atomically persist the public verdict and its attempt-owned payload."""
+        for _retry in range(5):
+            current = await self._store.get(VERIFICATIONS, verification_id) or {}
+            progress = current.get(ATTEMPT_PROGRESS_FIELD)
+            attempts = dict(progress) if isinstance(progress, Mapping) else {}
+            attempts[str(attempt)] = {
+                "stage": "VERDICT_PERSISTED",
+                **{key: fields.get(key) for key in ATTEMPT_PAYLOAD_FIELDS},
+            }
+            try:
+                await self._store.patch(
+                    VERIFICATIONS,
+                    verification_id,
+                    {**dict(fields), ATTEMPT_PROGRESS_FIELD: attempts},
+                    expected_version=int(current.get("_version") or 0),
+                )
+                return
+            except VersionConflictError:
+                continue
+        raise VersionConflictError(
+            f"{VERIFICATIONS}/{verification_id}: verdict remained contended"
+        )
 
     def _current_trace_ids(self) -> tuple[str | None, str | None]:
         from margvia_obs import current_trace_ids
@@ -595,6 +765,9 @@ class VerificationEngine:
         The document is ``attribution: "pending"`` until the read lands.
         """
         post_id = post_rollback_id(verification_id)
+        existing = await self._store.get(VERIFICATIONS, post_id)
+        if existing is not None and existing.get("task_id"):
+            return post_id
         now = self._clock.now()
         if business_now_at is None:
             business_now_at = await business_now(self._store, verification.store_id, now)
@@ -640,23 +813,26 @@ class VerificationEngine:
             trace_id=trace_id,
             span_id=span_id,
         )
-        await self._store.put(
-            VERIFICATIONS,
-            post_id,
-            {
-                **post.model_dump(mode="json"),
-                "entity_ids": entity_ids,
-                # The rolled-back actions: the join key of the memory projection.
-                "action_ids": action_ids,
-                "rollback_action_ids": rollback_action_ids,
-                # Same draws as the HARMFUL verification's baseline and read.
-                "simulation_seed": source_doc.get("simulation_seed"),
-                # DISPLAY stamps (PRD 22.3), same contract as outcome verifications.
-                "business_scheduled_for": business_now_at.isoformat(),
-                "business_due_at": (business_now_at + timedelta(seconds=delay)).isoformat(),
-            },
-        )
-        await self._run_engine.enqueue_verification_task(
+        if existing is None:
+            await self._store.put(
+                VERIFICATIONS,
+                post_id,
+                {
+                    **post.model_dump(mode="json"),
+                    "entity_ids": entity_ids,
+                    # The rolled-back actions: the join key of the memory projection.
+                    "action_ids": action_ids,
+                    "rollback_action_ids": rollback_action_ids,
+                    # Same draws as the HARMFUL verification's baseline and read.
+                    "simulation_seed": source_doc.get("simulation_seed"),
+                    # DISPLAY stamps (PRD 22.3), same contract as outcome verifications.
+                    "business_scheduled_for": business_now_at.isoformat(),
+                    "business_due_at": (
+                        business_now_at + timedelta(seconds=delay)
+                    ).isoformat(),
+                },
+            )
+        task_id = await self._run_engine.enqueue_verification_task(
             post_id,
             delay_seconds=delay,
             goal_id=verification.goal_id,
@@ -664,6 +840,7 @@ class VerificationEngine:
             correlation_id=verification.correlation_id,
             root_trigger_id=verification.root_trigger_id,
         )
+        await self._store.patch(VERIFICATIONS, post_id, {"task_id": task_id})
         recorder.record_stage("PostRollbackReadScheduled")
         logger.info("verification.post_rollback_scheduled")
         return post_id
@@ -674,6 +851,7 @@ class VerificationEngine:
         doc: dict[str, Any],
         verification: VerificationRun,
         *,
+        workflow_run_id: str | None = None,
         goal: GoalContract | None,
         snapshot: BusinessSnapshot,
         sim_config: SimulationConfig,
@@ -700,7 +878,7 @@ class VerificationEngine:
         store_id = verification.store_id
         recorder = RunRecorder(
             self._platform,
-            workflow_run_id=self._run_engine.new_run_id(),
+            workflow_run_id=workflow_run_id or self._run_engine.new_run_id(),
             trigger_type="verification",
             trigger_ref=verification_id,
             store_id=store_id,
@@ -932,11 +1110,35 @@ class VerificationEngine:
             return
 
         if outcome is VerificationOutcome.HARMFUL:
+            if incident is not None and incident.status is IncidentStatus.FAILED:
+                return
+            # A durable replan id means rollback and notification already
+            # completed. Resume/echo that run directly instead of replaying
+            # the effects that precede it.
+            source = await self._store.get(VERIFICATIONS, verification_id) or {}
+            if source.get("replan_workflow_run_id"):
+                await self._replan(
+                    incident, verification, recorder, from_status="ROLLED_BACK"
+                )
+                return
+            if incident is not None and incident.status in {
+                IncidentStatus.ROLLED_BACK,
+                IncidentStatus.REPLANNING,
+            }:
+                await self._replan(
+                    incident, verification, recorder, from_status="ROLLED_BACK"
+                )
+                return
             rollback_ok, rollback_action_ids = await self._rollback(
                 incident, action_ids, recorder
             )
             await self._announce_rollback(
-                incident, action_ids, outcome, verification, observed, rollback_ok
+                incident,
+                action_ids,
+                outcome,
+                verification,
+                observed,
+                rollback_ok,
             )
             if rollback_ok:
                 # The "off" switch is thrown: measure whether the metric comes
@@ -968,20 +1170,25 @@ class VerificationEngine:
             if incident is None:
                 return
             if not rollback_ok:
-                incident.transition(IncidentStatus.FAILED)
-                await self._patch_incident(incident)
+                if incident.status is not IncidentStatus.FAILED:
+                    incident.transition(IncidentStatus.FAILED)
+                    await self._patch_incident(incident)
                 return
             if incident.replan_count >= 2:
                 recorder.record_error("replan cap reached after rollback; incident failed")
-                incident.transition(IncidentStatus.FAILED)
-                await self._patch_incident(incident)
+                if incident.status is not IncidentStatus.FAILED:
+                    incident.transition(IncidentStatus.FAILED)
+                    await self._patch_incident(incident)
                 return
-            incident.transition(IncidentStatus.ROLLED_BACK)
-            await self._patch_incident(incident)
+            if incident.status is IncidentStatus.ROLLING_BACK:
+                incident.transition(IncidentStatus.ROLLED_BACK)
+                await self._patch_incident(incident)
             await self._replan(incident, verification, recorder, from_status="ROLLED_BACK")
             return
 
         if outcome is VerificationOutcome.POLICY_BREACH:
+            if incident is not None and incident.status is IncidentStatus.FAILED:
+                return
             # No post-rollback read: the breach is a hard-constraint fact, not
             # a before/after comparison that needs a counterfactual.
             rollback_ok, _ = await self._rollback(incident, action_ids, recorder)
@@ -990,7 +1197,8 @@ class VerificationEngine:
             )
             if incident is not None:
                 incident.severity = incident.severity.__class__("critical")
-                incident.transition(IncidentStatus.FAILED)
+                if incident.status is not IncidentStatus.FAILED:
+                    incident.transition(IncidentStatus.FAILED)
                 await self._patch_incident(incident, extra={"critical": True})
             return
 
@@ -1003,6 +1211,7 @@ class VerificationEngine:
         from_status: str,
     ) -> None:
         """Bounded replan run, respecting the max-2-replans cap (PRD section 8)."""
+        del from_status
         if incident is None:
             # The replan budget is defined per incident (PRD section 8); a
             # verification of an incident-less strategic run has no budget to
@@ -1012,19 +1221,8 @@ class VerificationEngine:
             recorder.record_stage("ReplanSkippedNoIncident")
             logger.info("verification.replan_skipped_no_incident")
             return
-        if incident is not None:
-            try:
-                if incident.status is not IncidentStatus.REPLANNING:
-                    incident.transition(IncidentStatus.REPLANNING)
-            except ReplanLimitExceededError:
-                recorder.record_error("replan cap (2) reached; incident failed")
-                if incident.status is IncidentStatus.MONITORING:
-                    incident.transition(IncidentStatus.FAILED)
-                await self._patch_incident(incident)
-                return
-            await self._patch_incident(incident)
 
-        from .runner import TriggerPayload
+        from .runner import TriggerPayload, derive_workflow_run_id
 
         trigger = TriggerPayload(
             trigger_type="verification",
@@ -1049,6 +1247,60 @@ class VerificationEngine:
                 "artifact_id": verification.verification_run_id,
             },
         )
+        next_replan_count = incident.replan_count + (
+            0 if incident.status is IncidentStatus.REPLANNING else 1
+        )
+        proposed_run_id = derive_workflow_run_id(
+            trigger, replan_count=next_replan_count
+        )
+        assert proposed_run_id is not None
+        owner_token = new_id("chk")
+        replan_workflow_run_id, owns_claim = await self._claim_replan(
+            verification.verification_run_id,
+            proposed_run_id=proposed_run_id,
+            owner_token=owner_token,
+        )
+        if not owns_claim:
+            decided = await self._run_engine._decided_summary(replan_workflow_run_id)
+            if decided is not None:
+                await self._complete_replan_claim(
+                    verification.verification_run_id,
+                    replan_workflow_run_id,
+                    owner_token=None,
+                )
+                recorder.record_stage("ReplanRecovered")
+                return
+            await self._wait_for_replan_claim(
+                verification.verification_run_id, replan_workflow_run_id
+            )
+            recorder.record_stage("ReplanRecovered")
+            return
+
+        decided = await self._run_engine._decided_summary(replan_workflow_run_id)
+        if decided is not None:
+            await self._complete_replan_claim(
+                verification.verification_run_id,
+                replan_workflow_run_id,
+                owner_token=owner_token,
+            )
+            recorder.record_stage("ReplanRecovered")
+            return
+
+        try:
+            if incident.status is not IncidentStatus.REPLANNING:
+                incident.transition(IncidentStatus.REPLANNING)
+        except ReplanLimitExceededError:
+            recorder.record_error("replan cap (2) reached; incident failed")
+            if incident.status is IncidentStatus.MONITORING:
+                incident.transition(IncidentStatus.FAILED)
+            await self._patch_incident(incident)
+            await self._complete_replan_claim(
+                verification.verification_run_id,
+                replan_workflow_run_id,
+                owner_token=owner_token,
+            )
+            return
+        await self._patch_incident(incident)
         recorder.record_stage("ReplanTriggered")
         # The replan is its OWN bounded run and must open its own trace linked
         # by ids (PRD 24.3): sever the ambient context so its spans do not
@@ -1057,9 +1309,162 @@ class VerificationEngine:
 
         token = otel_context.attach(otel_context.Context())
         try:
-            await self._run_engine.run(trigger)
+            result = await self._run_engine.run(
+                trigger, workflow_run_id=replan_workflow_run_id
+            )
+            if result.get("status") in {"RUNNING", "FAILED"}:
+                await self._release_replan_claim(
+                    verification.verification_run_id,
+                    replan_workflow_run_id,
+                    owner_token=owner_token,
+                )
+                raise RuntimeError(
+                    f"nested replan remained undecided: {result.get('status')}"
+                )
+            await self._complete_replan_claim(
+                verification.verification_run_id,
+                replan_workflow_run_id,
+                owner_token=owner_token,
+            )
         finally:
             otel_context.detach(token)
+
+    async def _claim_replan(
+        self,
+        verification_id: str,
+        *,
+        proposed_run_id: str,
+        owner_token: str,
+    ) -> tuple[str, bool]:
+        """CAS-claim the one replan launched by a verification verdict."""
+        now = self._clock.now()
+        for _retry in range(5):
+            source = await self._store.get(VERIFICATIONS, verification_id) or {}
+            claim = source.get("replan_claim")
+            if isinstance(claim, Mapping):
+                run_id = str(claim.get("workflow_run_id") or proposed_run_id)
+                if claim.get("status") == "COMPLETED":
+                    return run_id, False
+                if claim.get("status") == "FAILED":
+                    age = REPLAN_CLAIM_LEASE_SECONDS
+                else:
+                    claimed_at = claim.get("claimed_at")
+                    try:
+                        age = (
+                            now - datetime.fromisoformat(str(claimed_at))
+                        ).total_seconds()
+                    except (TypeError, ValueError):
+                        age = REPLAN_CLAIM_LEASE_SECONDS
+                if age < REPLAN_CLAIM_LEASE_SECONDS:
+                    return run_id, False
+            else:
+                run_id = str(source.get("replan_workflow_run_id") or proposed_run_id)
+            replacement = {
+                "workflow_run_id": run_id,
+                "owner_token": owner_token,
+                "status": "IN_PROGRESS",
+                "claimed_at": now.isoformat(),
+            }
+            try:
+                await self._store.patch(
+                    VERIFICATIONS,
+                    verification_id,
+                    {
+                        "replan_workflow_run_id": run_id,
+                        "replan_claim": replacement,
+                    },
+                    expected_version=int(source.get("_version") or 0),
+                )
+                return run_id, True
+            except VersionConflictError:
+                continue
+        raise VersionConflictError(
+            f"{VERIFICATIONS}/{verification_id}: replan claim remained contended"
+        )
+
+    async def _complete_replan_claim(
+        self,
+        verification_id: str,
+        workflow_run_id: str,
+        *,
+        owner_token: str | None,
+    ) -> None:
+        for _retry in range(5):
+            source = await self._store.get(VERIFICATIONS, verification_id) or {}
+            claim = source.get("replan_claim")
+            if isinstance(claim, Mapping):
+                if claim.get("status") == "COMPLETED":
+                    return
+                if owner_token is not None and claim.get("owner_token") != owner_token:
+                    return
+                completed = {**dict(claim), "status": "COMPLETED"}
+            else:
+                completed = {
+                    "workflow_run_id": workflow_run_id,
+                    "owner_token": owner_token,
+                    "status": "COMPLETED",
+                }
+            try:
+                await self._store.patch(
+                    VERIFICATIONS,
+                    verification_id,
+                    {"replan_claim": completed},
+                    expected_version=int(source.get("_version") or 0),
+                )
+                return
+            except VersionConflictError:
+                continue
+        raise VersionConflictError(
+            f"{VERIFICATIONS}/{verification_id}: replan completion remained contended"
+        )
+
+    async def _release_replan_claim(
+        self,
+        verification_id: str,
+        workflow_run_id: str,
+        *,
+        owner_token: str,
+    ) -> None:
+        for _retry in range(5):
+            source = await self._store.get(VERIFICATIONS, verification_id) or {}
+            claim = source.get("replan_claim")
+            if not isinstance(claim, Mapping) or claim.get("owner_token") != owner_token:
+                return
+            failed = {
+                **dict(claim),
+                "workflow_run_id": workflow_run_id,
+                "status": "FAILED",
+            }
+            try:
+                await self._store.patch(
+                    VERIFICATIONS,
+                    verification_id,
+                    {"replan_claim": failed},
+                    expected_version=int(source.get("_version") or 0),
+                )
+                return
+            except VersionConflictError:
+                continue
+        raise VersionConflictError(
+            f"{VERIFICATIONS}/{verification_id}: replan release remained contended"
+        )
+
+    async def _wait_for_replan_claim(
+        self, verification_id: str, workflow_run_id: str
+    ) -> None:
+        for _poll in range(100):
+            source = await self._store.get(VERIFICATIONS, verification_id) or {}
+            claim = source.get("replan_claim")
+            if isinstance(claim, Mapping) and claim.get("status") == "COMPLETED":
+                return
+            decided = await self._run_engine._decided_summary(workflow_run_id)
+            if decided is not None:
+                await self._complete_replan_claim(
+                    verification_id, workflow_run_id, owner_token=None
+                )
+                return
+            await asyncio.sleep(0.01)
+        raise RuntimeError(f"replan {workflow_run_id} is still owned by another delivery")
 
     async def _rollback(
         self, incident: Incident | None, action_ids: list[str], recorder: RunRecorder
@@ -1112,6 +1517,20 @@ class VerificationEngine:
         notice projects the verdict and the reverted actions' own ledger rows.
         """
         if incident is None:
+            return
+        try:
+            source = await self._store.get(
+                VERIFICATIONS, verification.verification_run_id
+            )
+            if source is not None and source.get("rollback_notice_attempted"):
+                return
+            await self._store.patch(
+                VERIFICATIONS,
+                verification.verification_run_id,
+                {"rollback_notice_attempted": True},
+            )
+        except Exception:  # pragma: no cover - a notice never blocks the decision
+            logger.exception("could not claim the ROLLED_BACK notice")
             return
         try:
             reverted = []

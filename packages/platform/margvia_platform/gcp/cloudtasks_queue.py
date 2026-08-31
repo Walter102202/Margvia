@@ -69,7 +69,9 @@ class CloudTasksQueue:
         payload: dict,
         delay_seconds: float,
         headers: dict[str, str],
+        task_name: str | None = None,
     ) -> str:
+        from google.api_core.exceptions import AlreadyExists
         from google.cloud import tasks_v2  # lazy: GCP mode only
 
         parent = self._client.queue_path(
@@ -91,5 +93,12 @@ class CloudTasksQueue:
             "schedule_time": self._clock.now()
             + timedelta(seconds=self._scaled_delay(delay_seconds)),
         }
-        response = await self._client.create_task(request={"parent": parent, "task": task})
+        if task_name is not None:
+            task["name"] = f"{parent}/tasks/{task_name}"
+        try:
+            response = await self._client.create_task(request={"parent": parent, "task": task})
+        except AlreadyExists:
+            if task_name is None:
+                raise
+            return str(task["name"])
         return str(response.name)

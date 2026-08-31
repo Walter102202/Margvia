@@ -1,12 +1,14 @@
 # Margvia agent evals
 
 Curated evaluation suites for the agent runtime (build plan Task 5.3, PRD §27
-"Agent evaluations"). The runner drives the **real** agent-runtime stages —
-every LLM stage goes through the production ADK `StageInvoker`
+"Agent evaluations"). The runner drives the **real** agent-runtime stage
+contracts — every LLM stage goes through the production ADK `StageInvoker`
 (`margvia_agents.graph` / `margvia_agents.runner`) over a fresh in-memory
 `Platform` per case — so schemas, stage code and deterministic controls are the
-same ones the product runs. The fake option is an eval-runner injection, not a
-supported runtime setting.
+same ones the product runs. It is intentionally a white-box harness and does
+not replay the outer native `Workflow` event topology; that topology has focused
+agent-runtime integration tests. The fake option is an eval-runner injection,
+not a supported runtime setting.
 
 ## Running
 
@@ -36,14 +38,16 @@ simulation Monte-Carlo seed) is derived from the `case_id`, and the
 
 `--backend fake` constructs the deterministic double directly inside the eval
 runner. It cannot be selected with `MARGVIA_MODEL_BACKEND` and is never returned
-by the production factory. `--backend vertex` selects the primary model string
-through `margvia_agents.llm.factory.get_model`; it requires:
+by the production factory. `--backend vertex` selects the primary model through
+`margvia_agents.llm.factory.get_model`; it requires:
 
 - `gcloud auth application-default login` (Application Default Credentials);
 - `GOOGLE_CLOUD_PROJECT=<project id>` in the environment;
-- optional `GOOGLE_CLOUD_LOCATION` (defaults to `us-central1`).
+- optional `MARGVIA_VERTEX_MODEL_LOCATION` (defaults to `global`).
 
-The runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself.
+The runner sets `GOOGLE_GENAI_USE_VERTEXAI=1` itself. The factory passes project
+and model location explicitly to the Gemini client; `MARGVIA_GOOGLE_CLOUD_LOCATION`
+continues to name the regional Cloud Tasks location and does not route inference.
 
 `--backend litellm` selects `MargviaLiteLlm` (ADK's LiteLLM wrapper shipping
 each stage schema as non-strict `json_schema`) through the same factory seam.

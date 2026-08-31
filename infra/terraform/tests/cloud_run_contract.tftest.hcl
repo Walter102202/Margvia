@@ -49,6 +49,14 @@ run "safe_defaults" {
   }
 
   assert {
+    condition = one([
+      for env in google_cloud_run_v2_service.agent_runtime.template[0].containers[0].env : env.value
+      if env.name == "MARGVIA_AGENT_ORCHESTRATOR"
+    ]) == "workflow"
+    error_message = "The submission Agent Runtime must execute the native ADK workflow."
+  }
+
+  assert {
     condition = length([
       for env in google_cloud_run_v2_service.commerce_api.template[0].containers[0].env : env
       if contains([

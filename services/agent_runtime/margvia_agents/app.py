@@ -514,7 +514,7 @@ def _assemble_app(
                     status_code=200,
                     content={
                         "verification_id": verification_id,
-                        "outcome": winner.get("outcome") or "",
+                        "outcome": winner.get("outcome"),
                         "workflow_run_id": winner.get("workflow_run_id") or "",
                         "status": winner.get("run_status") or "",
                         "duplicate": True,
@@ -526,7 +526,7 @@ def _assemble_app(
             )
         token = otel_context.attach(otel_context.Context())
         try:
-            result = await verifier.run(verification_id)
+            result = await verifier.run(verification_id, attempt=attempt)
         except MissingContextError as exc:
             # The claim must not outlive a 404: a later legitimate delivery
             # (e.g. after the document appears) has to be able to run.

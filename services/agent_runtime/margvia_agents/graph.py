@@ -489,7 +489,7 @@ class StageInvoker:
                     last_error = str(exc)
                     await recorder.record_model_call(spec, call, status="SCHEMA_INVALID")
                     if attempt == 0:
-                        recorder.record_schema_repair()
+                        await recorder.record_schema_repair()
                     continue
                 await recorder.record_model_call(spec, call, status="SUCCESS")
                 return output

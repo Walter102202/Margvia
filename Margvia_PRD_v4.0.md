@@ -174,8 +174,9 @@ The implementation must satisfy these non-negotiable contest constraints:
 - Use Gemini 3.5 or newer. Margvia uses **Gemini 3.7 Flash** through Vertex AI: `gemini-3.7-flash` is the
   model string every non-development backend resolves to, and the submission configuration is
   `MARGVIA_MODEL_BACKEND=vertex` with `GOOGLE_GENAI_USE_VERTEXAI=1`.
-- Use at least one Google agent framework. Margvia uses **Google ADK** (pinned 2.7.1): seven `LlmAgent` stages
-  in one bounded graph, each with a strict output schema, one repair retry, then fail closed (§15).
+- Use at least one Google agent framework. Margvia uses **Google ADK** (pinned 2.7.1): the submission selects
+  native ADK 2 **Graph-based Workflow** roots, with seven schema-constrained `LlmAgent` stage contracts across
+  the bounded decision and auxiliary workflows, one repair retry, then fail closed (§15).
 - Use at least one Google Cloud infrastructure service, demonstrably deployed. Margvia's Terraform stack
   provisions **Cloud Run** (4 services), **Firestore** (the database and its composite indexes), **Pub/Sub**
   (3 topics plus a dead-letter topic, each with its push subscription), **Cloud Tasks** (3 queues),
@@ -581,7 +582,7 @@ one is a change to this document, and the section cited in a row is where that c
 | Development model backend         | `litellm` (ADK `LiteLlm` transport; default `openai/gpt-5.6-luna`); real-model iteration without GCP; excluded from submission claims                                                                                                                     |
 | Deterministic test double         | `FakeGeminiLlm` (model id `fake-gemini`), privately injected by gates/evals; it is not a runtime backend; deterministic evals must be 100% green                                                                                                          |
 | Reasoning effort per stage        | Requirement: Action Planner `xhigh`, the other six stages `medium` (the LiteLLM adapter binds six of the seven stages; the Morning Brief Writer runs at the provider's default effort there). Stage temperatures on the Gemini path: Objective Compiler 0.1, Incident Directive Compiler 0.1, Commerce Director 0.2, Action Planner 0.7, Risk Auditor 0.2, Verifier Summary 0.1, Morning Brief Writer 0.2 (§15.3) |
-| Agent framework                   | Google ADK 2.7.1 — `LlmAgent` + `Runner`, one in-memory session per bounded run (`session_id = workflow_run_id`), no conversation history between runs                                                                                                    |
+| Agent framework                   | Google ADK 2.7.1 — native `Workflow` graph roots + `FunctionNode` control nodes + recorded `LlmAgent` stages under `App`/`Runner`; one in-memory session id per bounded run (`session_id = workflow_run_id`), no conversation history between runs (§15.1) |
 | LLM stages                        | 7: Objective Compiler, Incident Directive Compiler, Commerce Director, Action Planner, Risk Auditor, Verifier Summary, Morning Brief Writer — the last writes prose the merchant reads and gates nothing (§9.3.1, §15.2)                                   |
 | Model calls per run               | Structural, never a counter (§15.1): two to three per planning run, plus one for the morning brief on every daily review — a review whose gate suppressed planning costs exactly that one call; one per verification; zero per post-rollback read and per raw event |
 | Store integration                 | Custom sandbox storefront with shopper purchases; flag-gated Shopify development-store mode — webhooks in, tool writes out — off by default (§35)                                                                                                         |
@@ -1058,9 +1059,13 @@ In the final moments of a horizon the floor wins over the bound: a window of sec
 would only ever read `INCONCLUSIVE`, so the verdict may land up to one business hour past the deadline — a
 slightly late verdict closes the loop; a window of zero never does. The verification document persists
 `window_type`/`window_value` (requested), `effective_window_seconds`, `window_shortened`,
-`business_scheduled_for` and `business_due_at` — the merchant-facing answer to "when will you know?". The
-task queue divides the business delay by `MARGVIA_TIME_SCALE` to reach real seconds, so one knob accelerates
-playback and verification alike (§19, §23).
+`business_scheduled_for` and `business_due_at` — the merchant-facing answer to "when will you know?". Its id is
+`ver_` plus 12 hex characters of `sha256("{workflow_run_id}:{plan_id}:outcome")`; the queue task uses the stable,
+Cloud-Tasks-safe name `verification-` plus 32 hex of `sha256("{verification_id}:{attempt}")`. A crash/retry
+therefore converges on one verification document and
+one Cloud Task, while attempt 1 remains the legitimate single window extension. The task queue divides the
+business delay by `MARGVIA_TIME_SCALE` to reach real seconds, so one knob accelerates playback and verification
+alike (§19, §23).
 
 **Evaluation.** Cloud Tasks (or the local queue) calls the Verifier when the window completes. Every
 verification runs as its **own bounded run** (`trigger_type = "verification"`, a fresh `workflow_run_id`, a
@@ -2783,42 +2788,66 @@ enforces the merchant's constraints, ranks the survivors and decides the outcome
 
 ### 15.1 ADK graph
 
-Every bounded run executes the same straight-line stage sequence inside the agent runtime (Google ADK; the pinned
-dependency is `google-adk >= 2.7, < 3`, resolved 2.7.1). Three stages call the model on every planning run, and a
-daily review calls it a fourth time after the decision; every other stage is deterministic code:
+The submission selects `MARGVIA_AGENT_ORCHESTRATOR=workflow`. Every bounded autonomous decision then executes as
+one native Google ADK 2 **Graph-based Workflow** root (`Workflow` under one `App`/`Runner`; the pinned dependency
+is `google-adk >= 2.7, < 3`, resolved 2.7.1). A fixed topology is constructed per invocation; routes are explicit,
+concurrency is one and there is one terminal output. Three `FunctionNode` handlers may call the model through the
+recorded stage adapter on a planning run; every other node is deterministic
+code. The daily brief is a separate one-stage workflow called by the decision coordinator's `finally`, not a
+terminal edge that could change the decision:
 
 ```text
 LoadContext              (code — context assembly + persisted context projection, §15.4)
     ↓
+PlanningGate             (code route — suppressed daily review → MarkNoAction; otherwise continue)
+    ↓ continue
 CommerceDirector         (model — diagnosis)
     ↓
 ActionPlanner            (model — 2–4 candidate plans)
+    ↓
+MaterializeCandidates    (code — stable plan ids and typed candidates)
     ↓
 DeterministicSimulation  (code — per candidate, sequentially, one shared seed, §16.2)
     ↓
 PolicyGate               (code — nine rules, §16.3)
     ↓
-RiskAuditor              (model — runs only when ≥ 1 plan passed the gate; may remove, never resurrect, §16.5)
+PassingRouter            (code route — skip the auditor when no plan passed)
+    ↓ survivors exist
+RiskAuditor              (model — policy survivors only; may remove, never resurrect, §16.5)
     ↓
-OutcomeMemoryGuard       (code — blocks repeats of calls the goal verified harmful, §15.6)
+OutcomeMemory            (code — blocks repeats of calls the goal verified harmful, §15.6)
     ↓
 PlanSelector             (code — deterministic ranking, §16.4)
     ↓
-OutcomeDiscriminator     (code — NO_ACTION vs POLICY_BLOCKED when nothing is selected, §16.3)
+PersistPlans             (code — every candidate, selected or rejected)
     ↓
+SelectionRouter          (code route — no selection → MarkNoAction → FinalizeDecision)
+    ↓ selected
 ActionExecutor           (code — HTTP hand-off to the Commerce API Tool Gateway, §17)
     ↓
+ExecutionRouter          (code route — failed → MarkFailedExecution → FinalizeDecision)
+    ↓ success
 ScheduleVerification     (code — baseline capture + horizon-bounded window + task enqueue, §9.5)
     ↓
-MorningBriefWriter       (model — daily_review runs only, after the decision, whatever the gate said, §9.3.1)
-    ↓
-End                      (run summary finalized in a finally block, §15.5)
+FinalizeDecision         (code — the graph's single terminal output)
+
+outer finally, daily_review only:
+MorningBriefWorkflow     (native bounded root containing MorningBriefWriter; isolated from decision status)
 ```
 
-OutcomeMemoryGuard and OutcomeDiscriminator are conceptual names for deterministic code inside the selection
-path (§15.6, §16.3); they are not separately recorded in `agents_visited`, which lists `LoadContext`, the model
+Routing and persistence nodes are real ADK `FunctionNode`s but are not separately recorded in
+`agents_visited`, which lists `LoadContext`, the model
 stages, `DeterministicSimulation`, `PolicyGate`, `PlanSelector`, `ActionExecutor` and `ScheduleVerification` —
 and, on a daily review, `MorningBriefWriter` last.
+
+The decision root is the complete native graph. Directed actions expose their deterministic simulation, policy,
+passing-only audit, memory, persistence, execution and scheduling path as explicit nodes. Deferred verification
+has an explicit normal route (`MetricRead → DecideOutcome → VerifierSummary → PersistVerdict → ApplyNextDecision`)
+and a separate model-free post-rollback route (`PostRollbackMetricRead → AttributeHarm → PersistAttribution`).
+Goal/directive compilation remain one-stage roots. The goal's multi-day lifecycle is not one long-running graph:
+every verification and every replan remains a new run and trace.
+`MARGVIA_AGENT_ORCHESTRATOR=legacy` retains the prior coordinator as an immediate migration fallback; Terraform
+pins `workflow` for the submission Cloud Run revision.
 
 Stage-level facts the diagram implies:
 
@@ -2842,23 +2871,32 @@ Stage-level facts the diagram implies:
   never runs on a signal, replan, activation or merchant-directed run. The product contract of the brief is
   §9.3.1; the `daily_briefs` document it writes is §15.5.
 - **Structural guarantees.** The RiskAuditor receives only policy-passing plans, so it can never resurrect a gate
-  failure. A schema violation performs one repair retry, then marks the run `FAILED_SCHEMA` with zero tool calls —
-  execution code is only reachable after every stage validated. The `AgentRunSummary` is finalized in a `finally`
+  failure. A CommerceDirector, ActionPlanner or RiskAuditor schema violation performs one repair retry, then marks
+  the planning run `FAILED_SCHEMA` with zero tool calls — execution code is only reachable after those stages
+  validated. MorningBriefWriter failure remains isolated after the decision (§9.3.1). The `AgentRunSummary` is finalized in a `finally`
   block, so no run completes without its summary.
 
 #### Session and state posture
 
 The model is stateless within the run as well as between runs (§15.6 carries the full memory contract):
 
-- Each bounded run is one ADK session: `session_id = workflow_run_id`, application name `margvia_agents`, user id
-  `agent`, backed by an in-memory session service shared per process. Sessions are never read back and do not
-  survive the process — a "session" here is the technical unit of one bounded run, not a memory.
+- Each bounded run uses `workflow_run_id` as the textual session-id correlation key, user id `agent`. The native
+  root and recorded model-stage invocations create separate sessions under distinct ADK application namespaces so
+  their event streams cannot interleave. Session services are in-memory and do not survive the process — these
+  sessions are technical execution records, not business memory or a claim of cross-process recovery.
 - Every stage is a fresh `LlmAgent` with `include_contents="none"`: no stage sees another stage's messages or
   output. The only inter-stage data flow is code copying the Director's structured diagnosis into the planner's
   context and the gate-passing plans into the auditor's context; the brief writer is shown a context assembled by
   code from persisted documents and the trigger's gate facts, never another stage's output (§15.4).
-- Each stage call is its own ADK invocation, so a run has several invocation ids — one per model call, recorded on
-  each `ModelCallSummary` (§15.5).
+- The root workflow has one ADK invocation id, persisted on `AgentRunSummary` for a newly executed bounded root.
+  Duplicate delivery wrappers never overwrite the original run's invocation id. Each recorded model-stage call
+  retains its own ADK invocation/event ids on `ModelCallSummary` (§15.5). `RecordedStageAdapter` deliberately
+  keeps the existing raw-response recording, JSON extraction and exact one-repair contract inside model-calling
+  `FunctionNode` handlers; these are not direct `LlmAgent` graph nodes.
+- Workflow apps set `ResumabilityConfig(is_resumable=True)` and ADK emits checkpoint events, but current entrypoints
+  always start a fresh invocation and do not resume a prior invocation id. Sessions are also non-durable. Restart
+  and redelivery safety remains the persisted `workflow_run_id`, delivery leases, stable plan ids and Tool Gateway
+  idempotency keys (§26), not ADK checkpoint recovery.
 - The static instruction template carries a stage marker (`MARGVIA_STAGE: <name>`); the per-run context travels in
   the user message under a `MARGVIA_CONTEXT_JSON:` header. The prompt template hash is the SHA-256 of the
   instruction and is stable across runs.
@@ -2918,7 +2956,7 @@ a strict output schema and a per-stage temperature:
 | Objective Compiler | `objective_compiler` / v3 | `CompiledGoal` | 0.1 |
 | Incident Directive Compiler | `incident_directive_compiler` / v2 | `DirectiveCompilation` | 0.1 |
 | Commerce Director | `commerce_director` / v1 | `Diagnosis` | 0.2 |
-| Action Planner | `action_planner` / v8 | `CandidatePlanSet` | 0.7 |
+| Action Planner | `action_planner` / v9 | `CandidatePlanSet` | 0.7 |
 | Risk Auditor | `risk_auditor` / v3 | `RiskAudit` | 0.2 |
 | Verifier Summary | `verifier_summary` / v1 | `VerifierSummary` | 0.1 |
 | Morning Brief Writer | `morning_brief` / v2 | `MorningBrief` | 0.2 |
@@ -4780,7 +4818,7 @@ GCP adapters are imported lazily inside the selection branches, so **local mode 
 | `MARGVIA_FULL_CONTENT_CAPTURE` | `false` (validator rejects `true` outside local mode) | unset | `false` (pinned) |
 | `MARGVIA_SHOPIFY_*` (5 flags, §35) | off / unset | off | off |
 | `MARGVIA_TELEGRAM_*` (3) + `MARGVIA_CONSOLE_URL` (§34) | off / unset / `http://localhost:3000` | off | agent-runtime only |
-| `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` | unset | unset | `1`, project, region (agent-runtime) |
+| `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`, `MARGVIA_VERTEX_MODEL_LOCATION` | unset | unset | `1`, project, `global` (Vertex inference); `GOOGLE_CLOUD_LOCATION` remains the regional infrastructure location |
 | `OPENAI_API_KEY` | required by the default runtime | required; read by LiteLLM itself, never by Margvia code | — |
 
 Three `MARGVIA_*` variables are read from the process environment rather than `Settings`, all by commerce-api: `MARGVIA_PRODUCER_VERSION` (event producer version; the image tag on GCP), `MARGVIA_CORS_ORIGINS` (default `http://localhost:3000`) and `MARGVIA_SCENARIOS_DIR` (default the repo's `scenarios/`; `/app/scenarios` in the container).
@@ -4818,7 +4856,7 @@ All collections are scoped by `store_id`, even though the MVP has one store.
 | `verifications` | agent-runtime | Scheduled and evaluated verifications, incl. `kind: post_rollback` reads (§9.5); the evaluating run rewrites `workflow_run_id` to itself and the single window extension is booked as `extension_count` / `business_due_at` (§18.5) |
 | `agent_runs` | agent-runtime | `AgentRunSummary` per bounded run — `trigger_type`, `trigger_ref`, `selected_plan_id`, `business_started_at` — `context_projection` included (§24.6); the strategic runs among them are read back as decisions (§18.5) |
 | `model_calls` | agent-runtime | `ModelCallSummary` per model call: usage, cost, status (§24.5) |
-| `daily_briefs` | agent-runtime (every `daily_review` run, from the run's `finally`) | One morning brief per `(goal_id, business_date)` (§9.3.1): id `brief_` + the first 12 hex of `sha256("{goal_id}:{business_date}")`, written create-only so a redelivered review is neither rewritten nor billed twice; fields `brief_id`, `store_id`, `goal_id`, `goal_version`, `business_date` (`YYYY-MM-DD`, business clock), `day_index`, `generated_business_at`, `generated_at` (real clock), `workflow_run_id`, `gate_decision`, `headline`, `paragraphs`, `mentions`, `model_call_id`, `status` (`SUCCESS`; `FAILED_SCHEMA` after the single repair retry; `FAILED` on any other stage error — the latter two with no prose), `schema_version`, plus the envelope |
+| `daily_briefs` | agent-runtime (every `daily_review` run, from the run's `finally`) | One morning brief per `(goal_id, business_date)` (§9.3.1): id `brief_` + the first 12 hex of `sha256("{goal_id}:{business_date}")`, written create-only so a redelivered review is neither rewritten nor billed twice; fields `brief_id`, `store_id`, `goal_id`, `goal_version`, `business_date` (`YYYY-MM-DD`, business clock), `day_index`, `generated_business_at`, `generated_at` (real clock), `workflow_run_id`, `adk_invocation_id` (outer brief-workflow invocation), `gate_decision`, `headline`, `paragraphs`, `mentions`, `model_call_id`, `status` (`SUCCESS`; `FAILED_SCHEMA` after the single repair retry; `FAILED` on any other stage error — the latter two with no prose), `schema_version`, plus the envelope |
 | `scenario_runs` | commerce-api | Scenario Lab run bookkeeping: status, `current_index`, `virtual_day`, `virtual_start`, `virtual_now`, `next_virtual_at`, `virtual_end_at`, `clock_anchor_at`, `total_virtual_days`, `time_scale` — the business clock's input (§23) |
 | `goal_summaries` | commerce-api | The materialised end-of-horizon summary (§9.6) |
 | `goal_amendments` | commerce-api | Proposed contract amendments awaiting confirm/decline (§10.4, §34) |
@@ -6426,7 +6464,7 @@ The business timeline joins traces using `goal_id`, `incident_id`, `correlation_
 | `DailyBrief` (`daily_briefs`)       | Goal, business date and day index, the run and the exact model call that wrote it (`workflow_run_id`, `model_call_id`), the gate decision it was written under, headline, paragraphs, `mentions`, and `status` — a brief that failed its schema is persisted as such, never omitted (§15.5). |
 | `Plan`                              | Alternatives, per-candidate simulations, policy results with the evaluated values, audit flags, ranking (`risk_adjusted_score`, `rank`), status ∈ {`SELECTED`, `REJECTED_POLICY`, `REJECTED_AUDIT`, `NOT_SELECTED`}, `selection_basis`, `goal_version`, trace reference. |
 | `Action`                            | Tool, typed parameters, before/after state, generated events, rollback payload, actor, trace reference. In real-store mode the row additionally carries the store receipt — every operation issued and every external id touched — under `constraint_evaluation["shopify"]` (§18.3, §35.12); its absence on a successful action means no store write happened (§35.8). A rollback row carries the receipts of its store reversal under `after_state["shopify"]` (§35.14). |
-| `VerificationRun`                   | Metric, captured baseline, observation, outcome, next decision, linked action, `simulation_seed`, requested vs `effective_window_seconds`, `window_shortened`, `business_due_at`, planned and evaluated `goal_version` (§9.5). |
+| `VerificationRun`                   | Stable run/plan-derived id and named queue `task_id`; metric, captured baseline, observation, outcome, next decision, linked action, `simulation_seed`, requested vs `effective_window_seconds`, `window_shortened`, `business_due_at`, planned and evaluated `goal_version` (§9.5). |
 | `VerificationRun` (`kind: post_rollback`) | Source verification, rollback action(s), copied baseline, post-rollback observation, `attribution` — and deliberately no outcome and no next decision (§9.5.1).                          |
 | `ContextProjection`                 | What the model was shown vs received, with every dropped item and its reason (§15.4); persisted on the run summary (§24.6).                                                                     |
 | `MerchantInstruction`               | Immutable source text, channel, status ledger, directive compilation (§34).                                                                                                                    |
@@ -6459,7 +6497,7 @@ it was billed:
   "model": "gemini-3.7-flash",
   "model_version": "<resolved_provider_version>",
   "prompt_template_id": "action_planner",
-  "prompt_template_version": "v8",
+  "prompt_template_version": "v9",
   "prompt_template_hash": "<sha256>",
   "started_at": "<timestamp>",
   "latency_ms": "<measured_integer>",
@@ -6513,10 +6551,12 @@ Persisted fields (27): `workflow_run_id`, `store_id`, `goal_id`, `goal_version`,
 
 Rules:
 
-- `adk_session_id` equals `workflow_run_id`: one fresh ADK session per bounded run (§15.6).
-- The run-level `adk_invocation_id` is never populated today — a run spans several invocations, one per
-  stage, and each invocation ID lives on its `ModelCallSummary`. The model-call record is the invocation-ID
-  authority; the run-level field is vestigial.
+- `adk_session_id` uses `workflow_run_id` as the recorded stage-session correlation key. Workflow mode also
+  creates separate outer sessions with the same textual id under distinct ADK application namespaces; it is not
+  one physical ADK session (§15.6).
+- In `workflow` mode, run-level `adk_invocation_id` is the outer bounded workflow invocation. Each
+  `ModelCallSummary` remains the authority for that recorded stage call's own ADK invocation/event ids. In
+  `legacy` fallback mode the run-level field can remain null because there is no outer ADK root.
 - `context_projection` records what the model was shown versus what LoadContext received, with every dropped
   item and its reason (`unknown_key | non_numeric | not_token | placeholder`) and strings truncated to
   200 characters (§15.4). The Console renders it as "What the model was shown" (§22.4). It is recorded for
@@ -6533,6 +6573,8 @@ Rules:
   turn (`trigger_ref` `compile:{store_id}`) is not (§18.5).
 - A redelivered trigger whose run already reached a decision is answered with the persisted summary plus
   `duplicate: true`; no second run starts (§26, At-least-once delivery discipline).
+- A retry of a still-undecided `RUNNING`/`FAILED` id reconciles the prior `model_calls` ledger before continuing:
+  model-call count, token totals and estimated cost include every billed attempt rather than only the last process.
 
 This record is the fast source for the Console. Cloud Trace remains the detailed technical source, reachable
 through the persisted `trace_id` as a deep link; the Console never queries Cloud Trace synchronously.

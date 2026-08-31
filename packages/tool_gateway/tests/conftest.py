@@ -46,6 +46,7 @@ class NullTaskQueue:
         payload: dict,
         delay_seconds: float,
         headers: dict[str, str],
+        task_name: str | None = None,
     ) -> str:
         raise AssertionError("the tool gateway must not enqueue tasks")
 

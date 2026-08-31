@@ -160,29 +160,51 @@ the goal.
 
 ## 3. ADK agent graph (PRD §15.1)
 
-Each bounded execution gets a unique `workflow_run_id`, mapped to the native ADK `session_id`/`invocation_id`, and runs inside its own OpenTelemetry trace. Deterministic stages (context load, simulation, policy, execution, scheduling) are code, not model calls.
+The submission runtime uses Google ADK 2's **Graph-based Workflow** API: a fixed topology is constructed as the root `Workflow` of one `App`/`Runner` invocation for each bounded decision. Its stable `workflow_run_id` is used as the session-id correlation key; the root ADK invocation id is persisted on `AgentRunSummary`. Deterministic stages (context load, simulation, policy, execution, scheduling) are graph nodes implemented in code, not tools the model can choose to skip.
 
 ```mermaid
 flowchart TD
     LC["LoadContext<br/>(deterministic: goal, snapshot,<br/>evidence, eligible actions)"]
+    GATE{"PlanningGate"}
     CD["CommerceDirector (LLM)<br/>diagnosis + urgency"]
     AP["ActionPlanner (LLM)<br/>2–4 candidate plans, ≤3 steps,<br/>NO_ACTION included"]
+    MC["MaterializeCandidates<br/>(deterministic identities)"]
     SIM["DeterministicSimulation<br/>(per candidate, seeded)"]
     PG["PolicyGate (deterministic)<br/>9 hard-constraint rules"]
+    PASS{"Any policy survivor?"}
     RA["RiskAuditor (LLM)<br/>surviving plans only —<br/>cannot resurrect failures"]
+    OM["OutcomeMemory<br/>(deterministic harmful-repeat guard)"]
     PS["PlanSelector (deterministic)<br/>risk-adjusted ranking"]
+    PP["PersistPlans<br/>(every candidate)"]
+    SEL{"Plan selected?"}
+    NA["MarkNoAction"]
     AE["ActionExecutor<br/>Tool Gateway via commerce_api"]
+    EXEC{"Execution succeeded?"}
+    FAIL["MarkFailedExecution"]
     SV["ScheduleVerification<br/>Cloud Tasks / local queue"]
-    E["End<br/>(AgentRunSummary finalized)"]
+    E["FinalizeDecision<br/>(single terminal output)"]
 
-    LC --> CD --> AP --> SIM --> PG --> RA --> PS --> AE --> SV --> E
+    LC --> GATE
+    GATE -- suppressed review --> NA
+    GATE -- plan --> CD --> AP --> MC --> SIM --> PG --> PASS
+    PASS -- yes --> RA --> OM --> PS
+    PASS -- no --> PS
+    PS --> PP --> SEL
+    SEL -- no --> NA --> E
+    SEL -- yes --> AE --> EXEC
+    EXEC -- no --> FAIL --> E
+    EXEC -- yes --> SV --> E
 ```
 
-Structured output is enforced with strict schemas: an invalid model output gets exactly one repair retry; a second failure marks the run `FAILED_SCHEMA` and **no tools execute**. Every model response produces a `ModelCallSummary` (tokens from `usage_metadata`, cost from the versioned pricing catalog — never an extra LLM call), and a run cannot complete until its `AgentRunSummary` is finalized.
+Structured output is enforced with strict schemas: an invalid CommerceDirector, ActionPlanner or RiskAuditor output gets exactly one repair retry; a second failure marks the planning run `FAILED_SCHEMA` and **no tools execute**. Brief failures remain isolated after the decision, and auxiliary roots retain their documented status semantics. Every model response produces a `ModelCallSummary` (tokens from `usage_metadata`, cost from the versioned pricing catalog — never an extra LLM call), and a run cannot complete until its `AgentRunSummary` is finalized.
+
+`RecordedStageAdapter` keeps the existing schema extraction, one-repair limit and per-response billing audit inside the three model-calling `FunctionNode` handlers; they are not direct `LlmAgent` graph nodes. The outer workflow therefore owns topology and routing while Margvia code remains the authority for side effects. `DirectedActionWorkflow` exposes simulation → policy → auditor/memory → persistence → execution → scheduling as graph nodes, and `VerificationWorkflow` has separate normal and model-free post-rollback routes. Goal/directive compilation and the morning brief are intentionally one-stage bounded roots. Deferred verification and every replan remain new runs; the multi-day lifecycle is never one long ADK invocation.
+
+`MARGVIA_AGENT_ORCHESTRATOR=workflow` selects this path and is pinned by Terraform for Cloud Run. `legacy` is retained as a reversible migration fallback. Apps set `ResumabilityConfig(is_resumable=True)`, so ADK emits per-invocation checkpoint events, but current entrypoints always start a fresh invocation and never supply a prior invocation id to resume. Sessions are also in-memory. Durable restart/redelivery safety therefore comes from persisted run identities, delivery leases, reconciled model-call accounting, idempotent tool keys, stable verification ids and named Cloud Tasks—not from ADK checkpoint recovery.
 
 ### State & memory — the ledger is the memory
 
-The model is **stateless by design**. Every bounded run is one fresh ADK session (`session_id = workflow_run_id`), each stage is an `LlmAgent` with `include_contents="none"`, and the only thing a stage ever sees is the structured `MARGVIA_CONTEXT_JSON` block LoadContext assembles from the document store (PRD §15.4). Nothing carries over between calls except what code chose to write to the audit collections — which is exactly what makes every decision reconstructible from persisted artifacts (PRD §7.11) instead of from hidden model state.
+The model is **stateless by design**. Every bounded run uses `workflow_run_id` as its session-id correlation key; workflow mode creates separate outer and recorded-stage sessions with that textual id under distinct ADK application namespaces. The outer graph has one root invocation while each recorded model stage retains its own audited ADK model invocation. Every stage is an `LlmAgent` with `include_contents="none"`, and the only thing a stage ever sees is the structured `MARGVIA_CONTEXT_JSON` block LoadContext assembles from the document store (PRD §15.4). Nothing carries over between calls except what code chose to write to the audit collections — which is exactly what makes every decision reconstructible from persisted artifacts (PRD §7.11) instead of from hidden model state.
 
 The memory the agent does have is the business audit trail, projected deterministically:
 
@@ -199,6 +221,15 @@ Every executable runtime resolves a real model during app creation. Local develo
 `MARGVIA_MODEL_BACKEND=vertex`, model `gemini-3.7-flash`, with
 `GOOGLE_GENAI_USE_VERTEXAI=1`. If provider configuration is absent or invalid, startup fails rather than
 silently substituting deterministic behavior.
+
+The Vertex adapter uses the `global` publisher-model endpoint independently of
+the regional Cloud Run and Cloud Tasks location. It normalizes each Pydantic
+contract into Vertex's native `response_schema` subset for transport,
+then the graph validates the payload against the unchanged Pydantic model and
+retains its single repair attempt.
+Planner parameters and the incident directive union cross that provider seam as
+bounded nested JSON strings to stay below Vertex's schema-complexity ceiling;
+the adapter rehydrates both before ADK/Pydantic validation and audit recording.
 
 `margvia_agents.llm.fake.FakeGeminiLlm` remains a real ADK `BaseLlm` subclass, but only as a private
 test/eval double. The production factory cannot select it and `Settings` rejects `fake`. Test harnesses inject

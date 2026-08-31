@@ -1,11 +1,17 @@
 """Merchant selection bypasses ranking only; deterministic controls still win."""
 
+import pytest
 from margvia_agents.intervention_verification import (
     _SIGNAL_VERIFICATION_FALLBACKS,
     resolve_directed_verification,
 )
 from margvia_agents.runner import TriggerPayload
 from margvia_agents.verifier import read_metric
+from margvia_agents.workflows.directed import (
+    DirectedNodeHandlers,
+    DirectedWorkflowRuntime,
+    build_directed_workflow,
+)
 from margvia_domain import BusinessSnapshot, CampaignSnapshot, ExecuteActionDirective
 from margvia_sim import SimulationConfig
 
@@ -17,6 +23,70 @@ from .conftest import (
     SIGNAL_ID,
     STORE_ID,
 )
+
+
+def test_directed_workflow_exposes_every_safety_and_effect_node() -> None:
+    """Collapsing directed execution into one Python node would hide which
+    safety controls and effects ADK actually orchestrates."""
+
+    def passthrough(node_input):
+        return node_input
+
+    workflow = build_directed_workflow(
+        DirectedNodeHandlers(
+            **{
+                field: passthrough
+                for field in DirectedNodeHandlers.__dataclass_fields__
+            }
+        )
+    )
+
+    assert workflow.max_concurrency == 1
+    assert {node.name for node in workflow.graph.nodes} == {
+        "__START__",
+        "LoadContext",
+        "MaterializeDirectedPlan",
+        "DeterministicSimulation",
+        "PolicyGate",
+        "PassingRouter",
+        "RiskAuditor",
+        "OutcomeMemory",
+        "PlanSelectorOverride",
+        "PersistPlans",
+        "SelectionRouter",
+        "MarkNoVerificationPolicy",
+        "MarkRejectedPolicy",
+        "MarkRejectedAudit",
+        "ActionExecutor",
+        "ExecutionRouter",
+        "MarkFailedExecution",
+        "ScheduleVerification",
+        "FinalizeDirected",
+    }
+    sources = {edge.from_node.name for edge in workflow.graph.edges}
+    assert {node.name for node in workflow.graph.nodes} - sources == {
+        "FinalizeDirected"
+    }
+    routes = {
+        (edge.from_node.name, edge.route, edge.to_node.name)
+        for edge in workflow.graph.edges
+        if edge.route is not None
+    }
+    assert {
+        ("MaterializeDirectedPlan", "candidate", "DeterministicSimulation"),
+        (
+            "MaterializeDirectedPlan",
+            "no_policy",
+            "MarkNoVerificationPolicy",
+        ),
+        ("PassingRouter", "audit", "RiskAuditor"),
+        ("PassingRouter", "skip_audit", "PlanSelectorOverride"),
+        ("SelectionRouter", "execute", "ActionExecutor"),
+        ("SelectionRouter", "rejected_policy", "MarkRejectedPolicy"),
+        ("SelectionRouter", "rejected_audit", "MarkRejectedAudit"),
+        ("ExecutionRouter", "success", "ScheduleVerification"),
+        ("ExecutionRouter", "failed", "MarkFailedExecution"),
+    } <= routes
 
 
 async def seed_no_action_with_verification(platform) -> dict:
@@ -76,6 +146,7 @@ def trigger_for(instruction_id: str) -> TriggerPayload:
 
 async def test_merchant_selected_restock_can_beat_ranking(agent_app, platform) -> None:
     await seed_no_action_with_verification(platform)
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
 
     summary = await agent_app.state.engine.run_directed(
         trigger_for("minst_directed_ok"),
@@ -86,6 +157,7 @@ async def test_merchant_selected_restock_can_beat_ranking(agent_app, platform) -
     )
 
     assert summary["status"] == "SUCCESS"
+    assert summary["adk_invocation_id"]
     plan = await platform.store.get("plans", summary["selected_plan_id"])
     assert plan["selection_basis"] == "merchant_instruction"
     assert plan["policy"]["allowed"] is True
@@ -94,10 +166,91 @@ async def test_merchant_selected_restock_can_beat_ranking(agent_app, platform) -
     assert [action["actor"] for action in actions] == ["merchant"]
 
 
+async def test_directed_retry_recovers_execution_before_verification(
+    agent_app, platform, monkeypatch
+) -> None:
+    """A restart after Commerce must replay idempotently, not restart ADK."""
+    await seed_no_action_with_verification(platform)
+    engine = agent_app.state.engine
+    engine._settings.agent_orchestrator = "workflow"
+    original_patch = platform.store.patch
+    crashed = False
+
+    async def lose_execution_checkpoint(collection, document_id, fields, **kwargs):
+        nonlocal crashed
+        if not crashed and collection == "plans" and "execution" in fields:
+            crashed = True
+            raise RuntimeError("process died after directed Commerce execution")
+        return await original_patch(collection, document_id, fields, **kwargs)
+
+    monkeypatch.setattr(platform.store, "patch", lose_execution_checkpoint)
+    trigger = trigger_for("minst_directed_recovery")
+    directive = ExecuteActionDirective(
+        tool="request_restock",
+        parameters={"sku": "SKU-SHAMPOO", "units": 20, "lead_time_days": 2},
+    )
+    run_id = "run_directed_recovery"
+
+    with pytest.raises(RuntimeError, match="after directed Commerce execution"):
+        await engine.run_directed(
+            trigger,
+            directive,
+            workflow_run_id=run_id,
+        )
+
+    selected = await platform.store.query(
+        "plans", [("workflow_run_id", "==", run_id), ("selected", "==", True)]
+    )
+    assert len(selected) == 1
+    assert selected[0].get("execution") is None
+    assert isinstance(selected[0].get("verification_intent"), dict)
+    first_actions = await platform.store.query(
+        "actions", [("workflow_run_id", "==", run_id)]
+    )
+    first_model_calls = await platform.store.query(
+        "model_calls", [("workflow_run_id", "==", run_id)]
+    )
+    incident = await platform.store.get("incidents", INCIDENT_ID)
+    assert incident is not None and incident["status"] == "EXECUTING"
+    assert await platform.store.query(
+        "verifications", [("workflow_run_id", "==", run_id)]
+    ) == []
+
+    engine.directed_workflow_runtime = DirectedWorkflowRuntime(engine)
+    retry = await engine.run_directed(
+        trigger,
+        directive,
+        workflow_run_id=run_id,
+    )
+
+    assert retry["status"] == "SUCCESS"
+    assert retry["selected_plan_id"] == selected[0]["plan_id"]
+    assert retry["agents_visited"] == [
+        "LoadContext",
+        "DeterministicSimulation",
+        "PolicyGate",
+        "RiskAuditor",
+        "PlanSelector",
+        "ActionExecutor",
+        "ScheduleVerification",
+    ]
+    assert await platform.store.query(
+        "actions", [("workflow_run_id", "==", run_id)]
+    ) == first_actions
+    assert await platform.store.query(
+        "model_calls", [("workflow_run_id", "==", run_id)]
+    ) == first_model_calls
+    assert len(await platform.store.query("verifications")) == 1
+    assert len(platform.tasks.tasks) == 1
+    incident = await platform.store.get("incidents", INCIDENT_ID)
+    assert incident is not None and incident["status"] == "MONITORING"
+
+
 async def test_merchant_selected_price_change_still_loses_to_policy(
     agent_app, platform
 ) -> None:
     await seed_no_action_with_verification(platform)
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
 
     summary = await agent_app.state.engine.run_directed(
         trigger_for("minst_directed_blocked"),
@@ -108,6 +261,12 @@ async def test_merchant_selected_price_change_still_loses_to_policy(
     )
 
     assert summary["status"] == "REJECTED_POLICY"
+    assert summary["agents_visited"] == [
+        "LoadContext",
+        "DeterministicSimulation",
+        "PolicyGate",
+        "PlanSelector",
+    ]
     plans = await platform.store.query(
         "plans", [("workflow_run_id", "==", summary["workflow_run_id"])]
     )

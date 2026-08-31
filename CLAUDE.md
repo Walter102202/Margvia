@@ -71,11 +71,11 @@ Hexagonal (ports & adapters). Local mode and GCP mode run the **same code path**
 - The local bus builds the exact Pub/Sub push envelope and POSTs it over real HTTP to the sibling service; the local task queue divides delays by `MARGVIA_TIME_SCALE` (how the Scenario Lab compresses a 7-day goal into minutes). `scripts/dev_all.py` runs all three services in one process sharing one in-memory platform, so cross-service state behaves like shared Firestore.
 - Documents carry `store_id`, `_version` (optimistic concurrency; `VersionConflictError` on mismatch) and `_updated_at`.
 
-Pipeline (identical both modes):
+Business pipeline (same stages and invariants; orchestration selected separately):
 
 ```
 Raw events → state update → DetectorRun (always persisted, even suppressed) → Signal → Incident
-  → bounded ADK run: LoadContext → CommerceDirector (LLM) → ActionPlanner (LLM)
+  → bounded decision orchestration (`Workflow` when selected): LoadContext → CommerceDirector (LLM) → ActionPlanner (LLM)
     → DeterministicSimulation → PolicyGate (9 hard rules) → RiskAuditor (LLM, can remove, never resurrect)
     → deterministic ranking → Tool Gateway execution → scheduled verification
   → maintain / replan (≤2) / rollback
@@ -91,6 +91,7 @@ frozen at activation, per campaign (`margvia_domain.marketing_ledger`), never fr
 store's lifetime `marketing_spend_total`. `docs/reference.md` has both in full.
 
 - **Services** (FastAPI): `commerce_api` :8001 (source of truth, public §21 API, Tool Gateway routes, Scenario Lab engine), `signal_worker` :8002 (event ingestion, aggregates, 7 detectors, incidents), `agent_runtime` :8003 (ADK graph, verifier). Internal endpoints require the `X-Margvia-Internal` token.
+- **ADK orchestration**: `MARGVIA_AGENT_ORCHESTRATOR=workflow` selects the native ADK 2 `Workflow` roots in `margvia_agents/workflows/`; Terraform pins it for Cloud Run. `legacy` is the local default and rollback path. The decision workflow has a fixed, explicitly routed topology constructed per invocation, deterministic control nodes and one terminal output. Auxiliary flows are separate bounded roots. ADK session state is in-memory; persisted ids, leases and gateway keys remain the durable idempotency authority.
 - **Model backend**: executable runtimes accept only `litellm` (default real local provider; needs `OPENAI_API_KEY`, model in `MARGVIA_LITELLM_MODEL`) or `vertex` (GCP submission target) through `margvia_agents.llm.factory.get_model`; startup fails closed when provider configuration is absent. `FakeGeminiLlm` is a deterministic ADK `BaseLlm` test/eval double injected through the private app-assembly seam or constructed directly by `evals/runner.py --backend fake`; runtime `Settings` reject it. Invalid model output gets exactly one repair retry, then the run is `FAILED_SCHEMA` and no tools execute.
 - **Causality**: every artifact carries `correlation_id`, `root_trigger_id`, `causation_ref` (defined in `packages/event_schemas`), so an incident's full timeline is reconstructable. Business audit writes are mandatory; telemetry export is best-effort and must never block or alter a decision.
 - **Cost accounting**: model cost = `usage_metadata` × versioned pricing catalog (`packages/pricing_catalog`), never an extra LLM call.
@@ -232,7 +233,7 @@ to "Situation", which presents a strategic run as a detected business situation)
 3. `services/agent_runtime/margvia_agents/llm/fake.py` — `_STAGE_GENERATORS` (**silent:
    the stage is never exercised locally otherwise**) **and** `STAGE_CANDIDATE_TOKENS` +
    `STAGE_THOUGHT_TOKENS` (**silent: the call prices at zero**)
-4. `runner.py` — where the stage runs, and what happens when it fails schema
+4. `runner.py` and the applicable `workflows/*.py` root — where the stage runs, its graph routing, and what happens when it fails schema
 5. `evals/<suite>/` (≥ 3 cases) + `evals/runner.py` (`SUITES`, the per-suite runner and
    strict expected keys) + `tests/test_evals_runner.py` (`MINIMUM_CASES`)
 6. `tests/test_registry_sync.py::test_fake_llm_generates_for_every_adk_stage`,

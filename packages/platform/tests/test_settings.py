@@ -12,6 +12,7 @@ def test_defaults_are_local_first():
     assert settings.bus == "local"
     assert settings.tasks == "local"
     assert settings.model_backend == "litellm"
+    assert settings.agent_orchestrator == "legacy"
     assert settings.litellm_model == "openai/gpt-5.6-luna"
     assert settings.telemetry == "off"
     assert settings.time_scale == 1.0
@@ -21,6 +22,7 @@ def test_defaults_are_local_first():
     assert settings.agent_runtime_url == "http://localhost:8003"
     assert settings.google_cloud_project is None
     assert settings.google_cloud_location == "us-central1"
+    assert settings.vertex_model_location == "global"
     assert settings.topic_commerce_events == "commerce-events"
     assert settings.topic_business_signals == "business-signals"
     assert settings.topic_agent_run_events == "agent-run-events"
@@ -49,6 +51,7 @@ def test_env_prefix_margvia_overrides(monkeypatch):
     monkeypatch.setenv("MARGVIA_TASKS", "cloudtasks")
     monkeypatch.setenv("MARGVIA_TIME_SCALE", "25.5")
     monkeypatch.setenv("MARGVIA_GOOGLE_CLOUD_PROJECT", "margvia-demo")
+    monkeypatch.setenv("MARGVIA_VERTEX_MODEL_LOCATION", "europe-west4")
     monkeypatch.setenv("MARGVIA_INTERNAL_TOKEN", "secret-token")
     monkeypatch.setenv("MARGVIA_OPERATOR_TOKEN", "operator-secret")
     monkeypatch.setenv("MARGVIA_SHOPIFY_AUTHORITATIVE", "true")
@@ -67,6 +70,7 @@ def test_env_prefix_margvia_overrides(monkeypatch):
     assert settings.tasks == "cloudtasks"
     assert settings.time_scale == 25.5
     assert settings.google_cloud_project == "margvia-demo"
+    assert settings.vertex_model_location == "europe-west4"
     assert settings.internal_token == "secret-token"
     assert settings.operator_token == "operator-secret"
     assert settings.shopify_authoritative is True
@@ -84,6 +88,14 @@ def test_litellm_backend_literal_and_model_override(monkeypatch):
     settings = Settings(_env_file=None)
     assert settings.model_backend == "litellm"
     assert settings.litellm_model == "openai/gpt-4.1-mini"
+
+
+def test_agent_orchestrator_env_selects_native_workflow(monkeypatch):
+    """Removing the setting would silently send the submission back through
+    the legacy Python choreography instead of the native ADK graph."""
+    monkeypatch.setenv("MARGVIA_AGENT_ORCHESTRATOR", "workflow")
+
+    assert Settings(_env_file=None).agent_orchestrator == "workflow"
 
 
 def test_fake_is_not_a_runtime_model_backend():

@@ -2,8 +2,9 @@
 
 ``"litellm"`` yields :class:`MargviaLiteLlm` over ``settings.litellm_model``
 (OpenAI via LiteLLM, no GCP); ``"vertex"`` yields the primary Vertex model
-string ``gemini-3.7-flash``. Deterministic CI/evals construct their test model
-directly and never enter this factory.
+``gemini-3.7-flash`` through Margvia's schema-compatible Gemini adapter.
+Deterministic CI/evals construct their test model directly and never enter
+this factory.
 """
 
 import os
@@ -15,7 +16,7 @@ from margvia_platform.settings import Settings
 PRIMARY_MODEL: Final[str] = "gemini-3.7-flash"
 
 
-def _validate_vertex_startup(settings: Settings) -> None:
+def _validate_vertex_startup(settings: Settings) -> str:
     """Fail before health checks pass when Vertex cannot authenticate."""
     if os.environ.get("GOOGLE_GENAI_USE_VERTEXAI") != "1":
         raise RuntimeError(
@@ -28,7 +29,6 @@ def _validate_vertex_startup(settings: Settings) -> None:
             "or MARGVIA_GOOGLE_CLOUD_PROJECT"
         )
     os.environ.setdefault("GOOGLE_CLOUD_PROJECT", project)
-    os.environ.setdefault("GOOGLE_CLOUD_LOCATION", settings.google_cloud_location)
     try:
         import google.auth
         from google.auth.exceptions import DefaultCredentialsError
@@ -38,6 +38,7 @@ def _validate_vertex_startup(settings: Settings) -> None:
         raise RuntimeError(
             "MARGVIA_MODEL_BACKEND=vertex requires Application Default Credentials"
         ) from exc
+    return project
 
 
 def get_model(settings: Settings) -> BaseLlm | str:
@@ -69,5 +70,14 @@ def get_model(settings: Settings) -> BaseLlm | str:
             drop_params=True,
             additional_drop_params=["temperature"],
         )
-    _validate_vertex_startup(settings)
-    return PRIMARY_MODEL
+    project = _validate_vertex_startup(settings)
+    from .vertex_gemini import MargviaVertexLlm
+
+    return MargviaVertexLlm(
+        model=PRIMARY_MODEL,
+        client_kwargs={
+            "vertexai": True,
+            "project": project,
+            "location": settings.vertex_model_location,
+        },
+    )

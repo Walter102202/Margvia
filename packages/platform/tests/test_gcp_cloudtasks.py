@@ -7,20 +7,29 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+from google.api_core.exceptions import AlreadyExists
 from margvia_platform.gcp.cloudtasks_queue import CloudTasksQueue
 
 
 class FakeTasksClient:
     def __init__(self) -> None:
         self.requests: list[dict] = []
+        self.names: set[str] = set()
 
     def queue_path(self, project: str, location: str, queue: str) -> str:
         return f"projects/{project}/locations/{location}/queues/{queue}"
 
     async def create_task(self, request: dict) -> SimpleNamespace:
         self.requests.append(request)
+        requested_name = request["task"].get("name")
+        if requested_name in self.names:
+            raise AlreadyExists(requested_name)
+        if requested_name:
+            self.names.add(requested_name)
         index = len(self.requests)
-        return SimpleNamespace(name=f"{request['parent']}/tasks/task-{index}")
+        return SimpleNamespace(
+            name=requested_name or f"{request['parent']}/tasks/task-{index}"
+        )
 
 
 @pytest.fixture
@@ -76,6 +85,18 @@ async def test_oidc_token_audience_is_target_url(queue, fake_client):
     oidc = fake_client.requests[0]["task"]["http_request"]["oidc_token"]
     assert oidc["audience"] == target
     assert "service_account_email" not in oidc
+
+
+async def test_named_task_replays_as_the_same_cloud_task(queue, fake_client):
+    first = await queue.enqueue(
+        "verification-tasks", "https://x.example/run", {}, 0.0, {}, "ver-1-attempt-0"
+    )
+    second = await queue.enqueue(
+        "verification-tasks", "https://x.example/run", {}, 0.0, {}, "ver-1-attempt-0"
+    )
+
+    assert first == second
+    assert first.endswith("/tasks/ver-1-attempt-0")
 
 
 async def test_oidc_service_account_email_included_when_configured(

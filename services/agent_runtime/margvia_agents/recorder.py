@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 MODEL_CALLS = "model_calls"
 AGENT_RUNS = "agent_runs"
+ACTIONS = "actions"
 
 #: The model name the CI/eval FakeGeminiLlm reports. Production code recognises
 #: the deterministic double by this name rather than importing it, so the double
@@ -136,7 +137,16 @@ class RunRecorder:
         return self.summary.workflow_run_id
 
     async def start(self) -> None:
-        """Persist the RUNNING summary so the run is visible from its first moment."""
+        """Backward-compatible alias for :meth:`start_or_resume`."""
+        await self.start_or_resume()
+
+    async def start_or_resume(self) -> None:
+        """Start a new summary or resume the durable accounting for this run id."""
+        existing = await self._store.get(AGENT_RUNS, self.summary.workflow_run_id)
+        if existing is not None:
+            await self._resume(existing)
+            return
+
         trace_id, _span_id = current_trace_ids()
         self.summary.trace_id = trace_id or self.summary.trace_id
         # Merchant-facing DISPLAY stamp only (PRD 22.3 business trace): the
@@ -145,6 +155,67 @@ class RunRecorder:
         self._business_started_at = (
             await business_now(self._store, self.summary.store_id, self._clock.now())
         ).isoformat()
+        await self._persist_summary()
+
+    async def _resume(self, existing: dict[str, Any]) -> None:
+        """Reconcile a retry with the call ledger instead of zeroing billed usage."""
+        summary_fields = AgentRunSummary.model_fields
+        restored = AgentRunSummary.model_validate(
+            {key: value for key, value in existing.items() if key in summary_fields}
+        )
+        restored.status = "RUNNING"
+        restored.completed_at = None
+        restored.retry_count += 1
+
+        calls = await self._store.query(
+            MODEL_CALLS,
+            [("workflow_run_id", "==", restored.workflow_run_id)],
+            order_by="started_at",
+        )
+        actions = await self._store.query(
+            ACTIONS, [("workflow_run_id", "==", restored.workflow_run_id)]
+        )
+        totals = ModelUsage()
+        cost_total = Decimal(0)
+        has_cost = False
+        for call in calls:
+            stage = str(call.get("agent_stage") or "")
+            if stage and stage not in restored.agents_visited:
+                restored.agents_visited.append(stage)
+            usage = call.get("usage") or {}
+            totals = ModelUsage(
+                prompt_tokens=totals.prompt_tokens + int(usage.get("prompt_tokens") or 0),
+                candidate_tokens=(
+                    totals.candidate_tokens + int(usage.get("candidate_tokens") or 0)
+                ),
+                cached_content_tokens=(
+                    totals.cached_content_tokens
+                    + int(usage.get("cached_content_tokens") or 0)
+                ),
+                tool_use_prompt_tokens=(
+                    totals.tool_use_prompt_tokens
+                    + int(usage.get("tool_use_prompt_tokens") or 0)
+                ),
+                thought_tokens=totals.thought_tokens
+                + int(usage.get("thought_tokens") or 0),
+                total_tokens=totals.total_tokens + int(usage.get("total_tokens") or 0),
+            )
+            call_cost = call.get("estimated_cost_usd")
+            if call_cost is not None:
+                cost_total += Decimal(str(call_cost))
+                has_cost = True
+
+        restored.model_call_count = len(calls)
+        restored.tool_call_count = sum(
+            1 for action in actions if action.get("status") != "SKIPPED_IDEMPOTENT"
+        )
+        restored.token_totals = totals
+        restored.estimated_model_cost_usd = cost_total if has_cost else None
+        self.summary = restored
+        self._cost_total = cost_total if has_cost else None
+        if calls:
+            self.last_model_call_id = str(calls[-1].get("model_call_id") or "") or None
+        self._business_started_at = existing.get("business_started_at")
         await self._persist_summary()
 
     async def record_model_call(
@@ -221,9 +292,11 @@ class RunRecorder:
         self.summary.context_projection = ContextProjection.model_validate(record)
         await self._persist_summary()
 
-    def record_schema_repair(self) -> None:
+    async def record_schema_repair(self) -> None:
+        """Persist the repair boundary before the second billed model attempt."""
         self.summary.schema_repair_count += 1
         self.summary.retry_count += 1
+        await self._persist_summary()
 
     def record_tool_calls(self, count: int) -> None:
         self.summary.tool_call_count += max(0, count)
@@ -233,6 +306,11 @@ class RunRecorder:
 
     def set_selected_plan(self, plan_id: str | None) -> None:
         self.summary.selected_plan_id = plan_id
+
+    async def record_adk_invocation(self, invocation_id: str) -> None:
+        """Persist the outer root before any workflow node can fail."""
+        self.summary.adk_invocation_id = invocation_id
+        await self._persist_summary()
 
     async def finalize(self, status: str) -> AgentRunSummary:
         """Complete and persist the run summary. Idempotent; the run is not

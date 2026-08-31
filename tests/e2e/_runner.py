@@ -139,6 +139,7 @@ class VirtualTaskQueue:
         payload: dict,
         delay_seconds: float,
         headers: dict[str, str],
+        task_name: str | None = None,
     ) -> str:
         self._seq += 1
         task = VirtualTask(

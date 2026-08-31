@@ -26,9 +26,9 @@ from .conftest import AUTH, signal_trigger_payload
 # --- prompt: the minimum-2 / always-NO_ACTION requirement is explicit ------------------------
 
 
-def test_planner_prompt_v8_requires_two_plans_and_executable_tool_shapes() -> None:
+def test_planner_prompt_v9_requires_two_plans_and_executable_tool_shapes() -> None:
     instruction = action_planner.INSTRUCTION
-    assert action_planner.PROMPT_TEMPLATE_VERSION == "v8"
+    assert action_planner.PROMPT_TEMPLATE_VERSION == "v9"
     # v3: the entity-scoped outcome memory (PRD 15.4) is an explicit rule.
     assert "prior_outcomes" in instruction
     assert "opposite" in instruction
@@ -39,7 +39,8 @@ def test_planner_prompt_v8_requires_two_plans_and_executable_tool_shapes() -> No
     assert "minimum of 2 plans" in instruction
     assert "single-plan response" in instruction
     # The structural way out: always one justified NO_ACTION alternative.
-    assert "ALWAYS include exactly one NO_ACTION" in instruction
+    assert "When any action plan is proposed" in instruction
+    assert "NO_ACTION plan" in instruction
     assert "PLUS the NO_ACTION plan" in instruction
     # The live INVALID_PARAMETERS mode: extra keys the typed params forbid.
     assert "no extra keys" in instruction
@@ -52,6 +53,8 @@ def test_planner_prompt_v8_requires_two_plans_and_executable_tool_shapes() -> No
     # v6: the tool that stops the store taking orders it cannot fill.
     assert "update_product_status -> [sku, active]" in instruction
     assert "never with\n  the value the catalog already shows" in instruction
+    assert "currently active and not in locked_entity_ids" in instruction
+    assert "Never\n  re-pause an inactive product" in instruction
     # v8: inherited campaigns are an activation decision, and a pause is verified
     # on the margin floor — a paused campaign has no readable profit of its own.
     assert "goal_activated run" in instruction
@@ -139,6 +142,104 @@ def test_planner_contract_requires_pause_and_replacement_candidates_when_possibl
         )
 
     validate(CandidatePlanSet.model_validate({"plans": [pause, replacement, no_action]}))
+
+
+def test_planner_contract_rejects_steps_outside_the_eligible_tool_set() -> None:
+    action = _campaign_plan(
+        "raise-price",
+        [
+            {
+                "step": 1,
+                "tool": "update_product_price",
+                "parameters": {"sku": "SKU-1", "new_price": 12.0},
+            }
+        ],
+    )
+    no_action = _campaign_plan("hold", [])
+    validate = action_planner.spec({"eligible_actions": []}).post_validate
+    assert validate is not None
+
+    with pytest.raises(ValueError, match="not eligible"):
+        validate(CandidatePlanSet.model_validate({"plans": [action, no_action]}))
+
+
+def test_inventory_deficit_without_restock_requires_a_stop_selling_candidate() -> None:
+    context = {
+        "signal": {
+            "type": "inventory_plan_at_risk",
+            "entity_ids": ["SKU-1"],
+            "evidence": {
+                "available_inventory": 5,
+                "forecast_demand_until_goal_end": 30,
+                "unserved_forecast_demand": 25,
+            },
+        },
+        "eligible_actions": ["update_product_price", "update_product_status"],
+    }
+    price = _campaign_plan(
+        "raise-price",
+        [
+            {
+                "step": 1,
+                "tool": "update_product_price",
+                "parameters": {"sku": "SKU-1", "new_price": 12.0},
+            }
+        ],
+    )
+    stop = _campaign_plan(
+        "stop-selling",
+        [
+            {
+                "step": 1,
+                "tool": "update_product_status",
+                "parameters": {"sku": "SKU-1", "active": False},
+            }
+        ],
+    )
+    no_action = _campaign_plan("hold", [])
+    validate = action_planner.spec(context).post_validate
+    assert validate is not None
+
+    with pytest.raises(ValueError, match="stop-selling"):
+        validate(CandidatePlanSet.model_validate({"plans": [price, no_action]}))
+
+    validate(CandidatePlanSet.model_validate({"plans": [price, stop, no_action]}))
+
+
+@pytest.mark.parametrize(
+    "context_override",
+    [
+        {"locked_entity_ids": ["SKU-1"]},
+        {"catalog": [{"sku": "SKU-1", "active": False}]},
+    ],
+)
+def test_inventory_deficit_does_not_repause_locked_or_inactive_products(
+    context_override: dict,
+) -> None:
+    context = {
+        "signal": {
+            "type": "inventory_plan_at_risk",
+            "entity_ids": ["SKU-1"],
+            "evidence": {"unserved_forecast_demand": 25},
+        },
+        "eligible_actions": ["update_product_price", "update_product_status"],
+        **context_override,
+    }
+    price = _campaign_plan(
+        "raise-price",
+        [
+            {
+                "step": 1,
+                "tool": "update_product_price",
+                "parameters": {"sku": "SKU-1", "new_price": 12.0},
+            }
+        ],
+    )
+    no_action = _campaign_plan("hold", [])
+    validate = action_planner.spec(context).post_validate
+    assert validate is not None
+
+    validate(CandidatePlanSet.model_validate({"plans": [price, no_action]}))
 
 
 # --- schema: step parameters validate against the gateway's typed models ---------------------

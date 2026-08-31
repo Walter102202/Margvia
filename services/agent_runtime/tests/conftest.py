@@ -56,6 +56,7 @@ class RecordingTaskQueue:
 
     def __init__(self) -> None:
         self.tasks: list[dict[str, Any]] = []
+        self.task_names: set[str] = set()
 
     async def enqueue(
         self,
@@ -64,16 +65,22 @@ class RecordingTaskQueue:
         payload: dict,
         delay_seconds: float,
         headers: dict[str, str],
+        task_name: str | None = None,
     ) -> str:
+        if task_name is not None and task_name in self.task_names:
+            return task_name
+        if task_name is not None:
+            self.task_names.add(task_name)
         record = {
             "queue": queue,
             "target_url": target_url,
             "payload": payload,
             "delay_seconds": delay_seconds,
             "headers": dict(headers),
+            "task_name": task_name,
         }
         self.tasks.append(record)
-        return f"task_{len(self.tasks)}"
+        return task_name or f"task_{len(self.tasks)}"
 
 
 def now() -> datetime:

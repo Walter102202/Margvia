@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     bus: Literal["local", "pubsub"] = "local"
     tasks: Literal["local", "cloudtasks"] = "local"
     model_backend: Literal["vertex", "litellm"] = "litellm"
+    # Selects only the in-process orchestration mechanism. Both paths use the
+    # same model, deterministic business code, adapters, and persisted schemas.
+    agent_orchestrator: Literal["legacy", "workflow"] = "legacy"
     # LiteLLM model id, used only when model_backend == "litellm"; the OpenAI key
     # is read by LiteLLM itself from OPENAI_API_KEY, never through Margvia code.
     litellm_model: str = "openai/gpt-5.6-luna"
@@ -42,6 +45,9 @@ class Settings(BaseSettings):
     agent_runtime_url: str = "http://localhost:8003"
     google_cloud_project: str | None = None
     google_cloud_location: str = "us-central1"
+    # Gemini publisher models may use a global inference endpoint even when
+    # regional infrastructure (Cloud Run, Cloud Tasks, Pub/Sub) stays local.
+    vertex_model_location: str = "global"
     topic_commerce_events: str = "commerce-events"
     topic_business_signals: str = "business-signals"
     topic_agent_run_events: str = "agent-run-events"

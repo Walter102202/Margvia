@@ -150,11 +150,11 @@ margvia/
 
 ## Architecture
 
-Hexagonal (ports & adapters). Local mode and GCP mode run the **same code path** — the same ADK graph, the same detectors, the same tool gateway — with only the adapters swapped by environment variables. Diagrams (service topology, event flow, ADK graph, three-layer observability) live in **[docs/architecture.md](docs/architecture.md)**.
+Hexagonal (ports & adapters). Local mode and GCP mode run the **same business path** — the same detectors, policy gate and tool gateway — with infrastructure adapters selected by environment. The submission deployment additionally selects `MARGVIA_AGENT_ORCHESTRATOR=workflow`, so each bounded decision executes as a native ADK 2 **Graph-based Workflow**; `legacy` remains a rollback switch during migration. Diagrams (service topology, event flow, ADK graph, three-layer observability) live in **[docs/architecture.md](docs/architecture.md)**.
 
 ```
 Raw events → state update → DetectorRun → Signal → Incident
-  → ADK agent run (diagnose → plan → simulate → policy gate → audit → select)
+  → ADK Graph-based Workflow (diagnose → plan → simulate → policy gate → audit → select)
   → Tool Gateway (bounded, idempotent, reversible) → generated events
   → Scheduled verification → maintain / replan / rollback → cost summary
 ```

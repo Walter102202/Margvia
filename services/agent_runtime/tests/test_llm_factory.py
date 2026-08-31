@@ -4,6 +4,7 @@ import os
 from unittest.mock import patch
 
 import pytest
+from google.adk.models.base_llm import BaseLlm
 from google.auth.exceptions import DefaultCredentialsError
 from margvia_agents.llm.factory import PRIMARY_MODEL, get_model
 from margvia_platform.settings import Settings
@@ -13,12 +14,20 @@ def _settings(**kwargs) -> Settings:
     return Settings(_env_file=None, **kwargs)
 
 
-def test_vertex_backend_returns_primary_model_string(monkeypatch):
+def test_vertex_backend_returns_primary_model_with_explicit_global_client(monkeypatch):
     monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "1")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "margvia-demo")
     monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "us-central1")
     with patch("google.auth.default", return_value=(object(), "margvia-demo")):
-        assert get_model(_settings(model_backend="vertex")) == PRIMARY_MODEL == "gemini-3.7-flash"
+        model = get_model(_settings(model_backend="vertex"))
+
+    assert isinstance(model, BaseLlm)
+    assert model.model == PRIMARY_MODEL == "gemini-3.7-flash"
+    assert model.client_kwargs == {
+        "vertexai": True,
+        "project": "margvia-demo",
+        "location": "global",
+    }
 
 
 def test_vertex_backend_fails_startup_without_vertex_routing(monkeypatch):

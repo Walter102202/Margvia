@@ -9,8 +9,9 @@ from .intervention_fixtures import seed_instruction_chain
 
 
 async def test_compile_instruction_is_causal_idempotent_and_does_not_dispatch(
-    client, platform
+    client, platform, agent_app
 ) -> None:
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
     instruction = await seed_instruction_chain(platform)
     path = (
         f"/internal/merchant-instructions/{instruction['merchant_instruction_id']}/compile"
@@ -35,6 +36,8 @@ async def test_compile_instruction_is_causal_idempotent_and_does_not_dispatch(
         "artifact_id": instruction["merchant_instruction_id"],
     }
     assert run["goal_version"] == 1
+    assert run["adk_invocation_id"]
+    original_invocation_id = run["adk_invocation_id"]
     assert run["tool_call_count"] == 0
     assert await platform.store.query("actions") == []
     dispatch_task = platform.tasks.tasks[0]
@@ -48,6 +51,37 @@ async def test_compile_instruction_is_causal_idempotent_and_does_not_dispatch(
     assert duplicate.json()["duplicate"] is True
     assert duplicate.json()["compile_workflow_run_id"] == compiled["compile_workflow_run_id"]
     assert len(await platform.store.query("agent_runs")) == 1
+    unchanged_run = await platform.store.get(
+        "agent_runs", compiled["compile_workflow_run_id"]
+    )
+    assert unchanged_run["adk_invocation_id"] == original_invocation_id
+
+
+async def test_unexpected_workflow_compile_failure_keeps_outer_invocation_id(
+    agent_app, platform, monkeypatch
+) -> None:
+    """An unexpected compiler crash still leaves the failed run traceable."""
+    engine = agent_app.state.engine
+    engine._settings.agent_orchestrator = "workflow"
+    instruction = await seed_instruction_chain(platform)
+    original_invoke = engine.stage_invoker.invoke
+
+    async def crash_directive_compiler(spec, *args, **kwargs):
+        if spec.name == "IncidentDirectiveCompiler":
+            raise RuntimeError("directive compiler crashed")
+        return await original_invoke(spec, *args, **kwargs)
+
+    monkeypatch.setattr(engine.stage_invoker, "invoke", crash_directive_compiler)
+
+    with pytest.raises(RuntimeError, match="directive compiler crashed"):
+        await agent_app.state.instruction_processor.compile(
+            instruction["merchant_instruction_id"], instruction["_version"], 0
+        )
+
+    runs = await platform.store.query("agent_runs")
+    assert len(runs) == 1
+    assert runs[0]["status"] == "FAILED"
+    assert runs[0]["adk_invocation_id"]
 
 
 async def test_compile_retry_recovers_a_failed_dispatch_handoff(

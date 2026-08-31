@@ -38,14 +38,15 @@ locals {
   # (packages/platform/margvia_platform/settings.py). Flipping local -> GCP is
   # exactly this environment, no code changes (PRD section 8).
   margvia_gcp_env = {
-    MARGVIA_MODE          = "gcp"
-    MARGVIA_STORE         = "firestore"
-    MARGVIA_BUS           = "pubsub"
-    MARGVIA_TASKS         = "cloudtasks"
-    MARGVIA_MODEL_BACKEND = "vertex"
-    MARGVIA_TELEMETRY     = "gcp"
-    MARGVIA_TIME_SCALE    = var.time_scale
-    MARGVIA_STORE_ID      = var.store_id
+    MARGVIA_MODE               = "gcp"
+    MARGVIA_STORE              = "firestore"
+    MARGVIA_BUS                = "pubsub"
+    MARGVIA_TASKS              = "cloudtasks"
+    MARGVIA_MODEL_BACKEND      = "vertex"
+    MARGVIA_AGENT_ORCHESTRATOR = "workflow"
+    MARGVIA_TELEMETRY          = "gcp"
+    MARGVIA_TIME_SCALE         = var.time_scale
+    MARGVIA_STORE_ID           = var.store_id
     # Shopify is the source of truth for store facts/writes across the whole
     # pipeline when the real-store bridge is enabled. Connection credentials
     # and the inbound enable flag still belong only to commerce_api below.
@@ -55,6 +56,7 @@ locals {
     MARGVIA_AGENT_RUNTIME_URL           = local.agent_runtime_url
     MARGVIA_GOOGLE_CLOUD_PROJECT        = var.project_id
     MARGVIA_GOOGLE_CLOUD_LOCATION       = var.region
+    MARGVIA_VERTEX_MODEL_LOCATION       = var.vertex_location
     MARGVIA_TOPIC_COMMERCE_EVENTS       = google_pubsub_topic.commerce_events.name
     MARGVIA_TOPIC_BUSINESS_SIGNALS      = google_pubsub_topic.business_signals.name
     MARGVIA_TOPIC_AGENT_RUN_EVENTS      = google_pubsub_topic.agent_run_events.name

@@ -27,6 +27,7 @@ from margvia_agents.agents.schemas import (
 )
 from margvia_agents.graph import StageInvoker
 from margvia_agents.llm.fake import FakeGeminiLlm
+from margvia_agents.recorder import RunRecorder
 from margvia_agents.runner import BoundedRunEngine
 from margvia_platform.ports import Platform
 from pydantic import BaseModel, ValidationError
@@ -323,6 +324,59 @@ def test_executable_plan_strips_policy_only_price_keys() -> None:
     assert executable.steps[1].parameters == {"bundle_id": "b"}
     # The original (audited) plan keeps the policy-relevant old_price.
     assert plan.steps[0].parameters["old_price"] == 10.0
+
+
+async def test_recorder_resume_reconciles_persisted_actions_without_echoes(
+    platform: Platform,
+) -> None:
+    """A crash after the ledger write must not leave the retry's count stale."""
+    run_id = "run_reconcile0001"
+    initial = RunRecorder(
+        platform,
+        workflow_run_id=run_id,
+        trigger_type="signal",
+        trigger_ref="sig_reconcile",
+        store_id="demo_store",
+        model_name="fake-gemini",
+    )
+    await initial.start_or_resume()
+    await platform.store.put(
+        "model_calls",
+        "llm_reconcile_1",
+        {
+            "model_call_id": "llm_reconcile_1",
+            "workflow_run_id": run_id,
+            "agent_stage": "ActionPlanner",
+            "started_at": "2026-01-01T00:00:00+00:00",
+            "usage": {"prompt_tokens": 11, "candidate_tokens": 7, "total_tokens": 18},
+            "estimated_cost_usd": "0.0018",
+        },
+    )
+    for action_id, status in (
+        ("act_reconcile_1", "SUCCESS"),
+        ("act_reconcile_2", "FAILED"),
+        ("act_reconcile_echo", "SKIPPED_IDEMPOTENT"),
+    ):
+        await platform.store.put(
+            "actions",
+            action_id,
+            {"action_id": action_id, "workflow_run_id": run_id, "status": status},
+        )
+
+    resumed = RunRecorder(
+        platform,
+        workflow_run_id=run_id,
+        trigger_type="signal",
+        trigger_ref="sig_reconcile",
+        store_id="demo_store",
+        model_name="fake-gemini",
+    )
+    await resumed.start_or_resume()
+
+    assert resumed.summary.tool_call_count == 2
+    assert resumed.summary.model_call_count == 1
+    assert resumed.summary.token_totals.total_tokens == 18
+    assert resumed.summary.estimated_model_cost_usd == Decimal("0.0018")
 
 
 async def test_run_summary_finalized_even_when_execution_endpoint_fails(

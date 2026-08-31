@@ -167,6 +167,7 @@ class InstructionProcessor:
         self._clock = platform.clock
         self._settings = platform.settings
         self._engine = engine
+        self._workflow_runtime = None
         self._leases = DeliveryLeases(
             self._store,
             self._clock,
@@ -177,6 +178,24 @@ class InstructionProcessor:
 
     async def compile(
         self, instruction_id: str, expected_version: int, attempt: int
+    ) -> InstructionProcessingResult:
+        if self._settings.agent_orchestrator == "workflow":
+            if self._workflow_runtime is None:
+                from .workflows.compilation import DirectiveCompilationWorkflowRuntime
+
+                self._workflow_runtime = DirectiveCompilationWorkflowRuntime(self)
+            return await self._workflow_runtime.execute(
+                instruction_id, expected_version, attempt
+            )
+        return await self._compile_legacy(instruction_id, expected_version, attempt)
+
+    async def _compile_legacy(
+        self,
+        instruction_id: str,
+        expected_version: int,
+        attempt: int,
+        *,
+        workflow_run_id: str | None = None,
     ) -> InstructionProcessingResult:
         claim_key = f"compile:{instruction_id}:{attempt}"
         winner = await self._claim(
@@ -235,7 +254,7 @@ class InstructionProcessor:
             ):
                 raise InstructionNotFoundError(instruction_id)
             goal_version = int(goal.get("version", 1))
-            workflow_run_id = new_id("run")
+            workflow_run_id = workflow_run_id or new_id("run")
             recorder = RunRecorder(
                 self._platform,
                 workflow_run_id=workflow_run_id,

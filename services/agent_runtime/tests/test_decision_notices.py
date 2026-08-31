@@ -82,6 +82,9 @@ async def test_successful_run_announces_action_executed(
     assert "conversion" in notice.headline.lower()
 
     incident = await platform.store.get("incidents", INCIDENT_ID)
+    [verification] = await platform.store.query(
+        "verifications", [("plan_id", "==", plan["plan_id"])]
+    )
     assert incident["notifications"] == [
         {
             "channel": "recording",
@@ -89,6 +92,8 @@ async def test_successful_run_announces_action_executed(
             "external_ref": "a1",
             "kind": "ACTION_EXECUTED",
             "at": incident["notifications"][0]["at"],
+            "verification_id": verification["verification_run_id"],
+            "plan_id": plan["plan_id"],
         }
     ]
     assert channel.requests == []
@@ -158,6 +163,21 @@ async def test_verifier_rollback_announces_rolled_back(
 
     action_id = await execute_price_action(client_factory, platform)
     await seed_monitoring_incident(platform)
+    await platform.store.patch(
+        "incidents",
+        VER_INCIDENT,
+        {
+            "notifications": [
+                {
+                    "channel": "recording",
+                    "status": "SENT",
+                    "external_ref": "prior-action",
+                    "kind": "ACTION_EXECUTED",
+                    "at": "2026-01-01T00:00:00+00:00",
+                }
+            ]
+        },
+    )
     await seed_verification(platform, action_ids=[action_id])
     await patch_conversion(platform, 0.015)
 
@@ -168,12 +188,15 @@ async def test_verifier_rollback_announces_rolled_back(
     # The rollback is announced; the replan that follows executed a new plan.
     assert kinds[0] == "ROLLED_BACK"
     assert kinds.count("ROLLED_BACK") == 1
+    assert kinds.count("ACTION_EXECUTED") == 1
     rolled_back = channel.notices[0]
     assert rolled_back.incident_id == VER_INCIDENT
     assert "update_product_price" in rolled_back.detail
     assert "HARMFUL" in rolled_back.detail
     incident = await platform.store.get("incidents", VER_INCIDENT)
-    assert [entry["kind"] for entry in incident["notifications"]][0] == "ROLLED_BACK"
+    persisted_kinds = [entry["kind"] for entry in incident["notifications"]]
+    assert persisted_kinds.count("ROLLED_BACK") == 1
+    assert persisted_kinds.count("ACTION_EXECUTED") == 2
 
 
 async def test_flag_off_invokes_the_console_adapter(

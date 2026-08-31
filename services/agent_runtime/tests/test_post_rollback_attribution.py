@@ -273,15 +273,23 @@ async def _snapshot_of_the_world(platform: Platform) -> dict[str, Any]:
 
 
 async def test_the_read_attributes_a_recovered_metric_to_the_action(
-    client: httpx.AsyncClient, platform: Platform, client_factory
+    client: httpx.AsyncClient,
+    platform: Platform,
+    client_factory,
+    agent_app,
+    monkeypatch,
 ) -> None:
     await _harmful_run(client, platform, client_factory)
     before = await _snapshot_of_the_world(platform)
     runs_before = len(await platform.store.query("agent_runs"))
     await patch_conversion(platform, 0.03)  # back to the pre-change baseline
+    agent_app.state.engine._settings.agent_orchestrator = "workflow"
+    run_ids = iter(("run_postrollback_outer", "run_postrollback_inner"))
+    monkeypatch.setattr(agent_app.state.engine, "new_run_id", lambda: next(run_ids))
 
     result = await _deliver_post_rollback(client)
 
+    assert result["workflow_run_id"] == "run_postrollback_outer"
     assert result["attribution"] == "action"
     assert result["outcome"] is None
     assert result["status"] == "COMPLETED"
@@ -307,6 +315,7 @@ async def test_the_read_attributes_a_recovered_metric_to_the_action(
     assert "PostRollbackMetricRead" in run_doc["agents_visited"]
     assert "PostRollbackAttributed:action" in run_doc["agents_visited"]
     assert run_doc["completed_at"] is not None
+    assert run_doc["adk_invocation_id"]
     assert len(await platform.store.query("agent_runs")) == runs_before + 1
     calls = await platform.store.query("model_calls", [("workflow_run_id", "==", result["workflow_run_id"])])
     assert calls == []
@@ -427,7 +436,14 @@ async def test_a_failed_read_schedule_never_blocks_the_rollback_decision(
     """
     original = task_queue.enqueue
 
-    async def enqueue(queue: str, target_url: str, payload: dict, delay_seconds: float, headers: dict):
+    async def enqueue(
+        queue: str,
+        target_url: str,
+        payload: dict,
+        delay_seconds: float,
+        headers: dict,
+        task_name: str | None = None,
+    ):
         if target_url.endswith(f"/internal/verifications/{POST_ID}/run"):
             raise RuntimeError("cloud tasks unavailable")
         return await original(queue, target_url, payload, delay_seconds, headers)

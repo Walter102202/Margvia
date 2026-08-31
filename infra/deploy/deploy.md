@@ -225,6 +225,7 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 | `MARGVIA_BUS` | `local` | `pubsub` | commerce_api, signal_worker — EventBus adapter |
 | `MARGVIA_TASKS` | `local` | `cloudtasks` | agent_runtime — TaskQueue adapter |
 | `MARGVIA_MODEL_BACKEND` | `litellm` | `vertex` | agent_runtime — real local provider vs `gemini-3.7-flash` |
+| `MARGVIA_AGENT_ORCHESTRATOR` | `legacy` | `workflow` | agent_runtime — rollback coordinator vs native ADK 2 Graph-based Workflow roots |
 | `MARGVIA_LITELLM_MODEL` / `OPENAI_API_KEY` | `openai/gpt-5.6-luna` / required | unset | agent_runtime — local real-model transport |
 | `MARGVIA_TELEMETRY` | `off` | `gcp` | all — OTLP/Cloud Trace export |
 | `MARGVIA_TIME_SCALE` | `4000.0` | `4000.0` | both task queues divide delays by it; keeps verification callbacks inside the demo. Set `1.0` for real-time delays |
@@ -234,6 +235,7 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 | `MARGVIA_AGENT_RUNTIME_URL` | `http://localhost:8003` | Cloud Run URL | commerce_api compile proxy, task targets |
 | `MARGVIA_GOOGLE_CLOUD_PROJECT` | unset | project id | GCP adapters (Firestore/PubSub/Tasks) |
 | `MARGVIA_GOOGLE_CLOUD_LOCATION` | `us-central1` | region | Cloud Tasks queue path (**not** the Vertex location — see `GOOGLE_CLOUD_LOCATION` below) |
+| `MARGVIA_VERTEX_MODEL_LOCATION` | `global` | `global` | agent_runtime — Gemini publisher-model inference endpoint |
 | `MARGVIA_TOPIC_COMMERCE_EVENTS` | `commerce-events` | same | commerce_api publisher |
 | `MARGVIA_TOPIC_BUSINESS_SIGNALS` | `business-signals` | same | signal_worker publisher |
 | `MARGVIA_TOPIC_AGENT_RUN_EVENTS` | `agent-run-events` | same | reserved (no publisher yet) |

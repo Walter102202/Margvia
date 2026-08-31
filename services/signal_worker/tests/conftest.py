@@ -77,6 +77,7 @@ class RecordingTasks:
         payload: dict,
         delay_seconds: float,
         headers: dict[str, str],
+        task_name: str | None = None,
     ) -> str:
         self.enqueued.append(
             {"queue": queue, "target_url": target_url, "payload": payload, "delay": delay_seconds}
