@@ -2,6 +2,19 @@
 
 Margvia is built hexagonally (ports & adapters): every Google Cloud dependency sits behind a typed port in `packages/platform`, and the **same business code path** runs against local adapters (default) or GCP adapters, selected purely by environment variables. This document covers the service topology, the event flow, the ADK agent graph (PRD §15.1) and the three-layer observability architecture (PRD §24.2).
 
+## 0. One-page view
+
+![Margvia architecture](architecture-diagram.svg)
+
+Source: `diagram/build_architecture_diagram.py`. Regenerate this picture with
+`uv run python docs/diagram/build_architecture_diagram.py`, which rewrites
+`architecture-diagram.svg` (embedded above) and `architecture-diagram.html`.
+
+`architecture-diagram.png` is the raster copy uploaded to Devpost, produced by screenshotting
+`architecture-diagram.html` in a browser at 2x. The script deliberately does not rasterise, so the
+repository needs no headless-browser dependency — after changing the source, regenerate the SVG and
+re-export the PNG in the same pass, or the uploaded image drifts from the documented one.
+
 ## 1. Service topology — ports and adapters
 
 Three Python services plus the Next.js app. Each service receives one `Platform` object (settings + store + bus + tasks + clock) built by `margvia_platform.factory.build_platform`. GCP client libraries are imported lazily, so local mode never touches `google.cloud`.
