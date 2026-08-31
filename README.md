@@ -199,12 +199,12 @@ architecture diagram is committed as rendered Mermaid in
 | Hosted URL provided | ✅ Done ([Cloud Run web app](https://margvia-web-308392207203.us-central1.run.app/)) |
 | Public repository provided, or judge access granted | ⏳ Pending (submission-time step) |
 | README contains local and cloud spin-up instructions | ✅ Done (this file + docs/gcp-connection.md) |
-| Architecture diagram committed, including observability layers | ✅ Done (rendered Mermaid topology, event flow, ADK graph and observability layers in docs/architecture.md) |
+| Architecture diagram committed, including observability layers | ✅ Done ([docs/architecture-diagram.png](docs/architecture-diagram.png) — the one-page submission diagram. Regenerating it is two steps on purpose: `docs/diagram/build_architecture_diagram.py` rewrites the SVG and HTML, then the PNG is re-exported as a 2x screenshot of that HTML, so the repository needs no headless-browser dependency ([docs/architecture.md](docs/architecture.md) has the procedure, plus the detailed Mermaid topology, event flow, ADK graph and observability layers) |
 | Data sources and synthetic data generation documented | ✅ Done (scenarios/seed_store/generate.py, deterministic seed 20260819) |
 | Four-minute maximum public YouTube/Vimeo video | ⏳ Pending (script ready: docs/demo-script.md) |
 | Video shows problem, value proposition, live execution and Google Cloud proof | ⏳ Pending recording (deployed proof is ready) |
 | Video or demo shows Cloud Trace, action ledger and cost summary evidence | ⏳ Pending recording (all three are live on GCP) |
-| Devpost description reflects actual implemented behavior | ✅ Done (facts-only draft: docs/devpost-story.md; repo/video links still need submission-time values) |
+| Devpost description reflects actual implemented behavior | ✅ Done ([docs/devpost-story.md](docs/devpost-story.md) — finished text, every figure checked against the code and the running deployment; repo/video links still need submission-time values) |
 | Submission remains unchanged during judging | ⏳ Pending (submission-time step) |
 
 ## Working on this repository
@@ -228,6 +228,7 @@ uv run python scripts/new_worktree.py feat/<short-name>    # branch + worktree f
 - [docs/gcp-connection.md](docs/gcp-connection.md) — **the** "just connect GCP" runbook
 - [docs/demo-script.md](docs/demo-script.md) — four-minute video script
 - [docs/build-log.md](docs/build-log.md) — honest build log
-- [docs/devpost-story.md](docs/devpost-story.md) — Devpost skeleton (facts-only rule)
+- [docs/devpost-story.md](docs/devpost-story.md) — the Devpost submission text (facts-only rule)
+- [docs/architecture-diagram.png](docs/architecture-diagram.png) — the one-page architecture diagram submitted to Devpost (source: `docs/diagram/build_architecture_diagram.py`)
 
 All data is synthetic, deterministic-seeded, USD, one store (`demo_store`, 12 personal-care products, 3 categories, 60 days of history). The demo targets apply only to the reproducible synthetic scenario and are not claims about real-world performance.
