@@ -7,6 +7,7 @@ import { useCurrentGoal, useDashboard, useScenarios, useShopifyActivity } from "
 import { businessErrorMessage } from "@/lib/lab";
 
 import ScenarioCard from "./ScenarioCard";
+import ShopifyConnectionPreview from "./ShopifyConnectionPreview";
 import ShopifyLiveActivity from "./ShopifyLiveActivity";
 import { Chip, ErrorNote } from "./ui";
 
@@ -66,7 +67,10 @@ export default function LabHome() {
         </div>
       </header>
 
-      {shopifyActivity && <ShopifyLiveActivity activity={shopifyActivity} />}
+      {shopifyActivity?.enabled && <ShopifyLiveActivity activity={shopifyActivity} />}
+      {shopifyActivity && !shopifyActivity.enabled && !shopifyActivityError && (
+        <ShopifyConnectionPreview />
+      )}
 
       <div className="mt-6 flex flex-col gap-4">
         {scenarios.error && <ErrorNote message={businessErrorMessage(scenarios.error)} />}
