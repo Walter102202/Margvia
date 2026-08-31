@@ -409,3 +409,64 @@ async def test_persistent_invalid_params_fail_schema_and_close_the_incident(
     incident = await platform.store.get("incidents", "inc_conv00000001")
     assert incident is not None
     assert incident["status"] == "FAILED"
+
+
+# --- the NO_ACTION guarantee: enforced in code, not only in the prompt -----------------------
+
+# The prompt has always demanded it ("ALWAYS include exactly one NO_ACTION plan"), but
+# CandidatePlanSet only counts plans (min_length=2), so a real provider could return two
+# action plans and nothing would notice. Doing nothing stays *reachable* either way — the
+# ranking selects None, meaning NO_ACTION, when no plan scores above zero — but the
+# merchant-visible alternative, with the model's own reasoning for not intervening, was
+# silently lost from the decision record.
+
+_PRICE_STEP = {
+    "step": 1,
+    "tool": "update_product_price",
+    "parameters": {"sku": "RS-SERUM", "new_price": 25.11},
+}
+
+
+def _inventory_context() -> dict:
+    return {
+        "signal": {"type": "inventory_plan_at_risk", "entity_ids": ["RS-SERUM"]},
+        "eligible_actions": ["update_product_price"],
+    }
+
+
+def test_action_plans_without_a_no_action_alternative_are_rejected() -> None:
+    validate = action_planner.spec(_inventory_context()).post_validate
+    assert validate is not None
+    output = CandidatePlanSet.model_validate(
+        {
+            "plans": [
+                _campaign_plan("raise", [_PRICE_STEP]),
+                _campaign_plan("raise-further", [_PRICE_STEP]),
+            ]
+        }
+    )
+    with pytest.raises(ValueError, match="NO_ACTION"):
+        validate(output)
+
+
+def test_action_plans_keep_their_no_action_alternative() -> None:
+    validate = action_planner.spec(_inventory_context()).post_validate
+    assert validate is not None
+    output = CandidatePlanSet.model_validate(
+        {"plans": [_campaign_plan("raise", [_PRICE_STEP]), _campaign_plan("hold", [])]}
+    )
+    validate(output)  # does not raise
+
+
+def test_all_observation_plans_need_no_extra_no_action_plan() -> None:
+    """A zero-step-only set is already the honest answer; the rule must not fire on it.
+
+    The prompt asks for exactly this when eligible_actions is empty, or on a low-urgency
+    daily review with no material deviation.
+    """
+    validate = action_planner.spec({"eligible_actions": []}).post_validate
+    assert validate is not None
+    output = CandidatePlanSet.model_validate(
+        {"plans": [_campaign_plan("watch", []), _campaign_plan("hold", [])]}
+    )
+    validate(output)  # does not raise

@@ -149,6 +149,21 @@ def spec(context: dict[str, Any] | None = None) -> StageSpec:
     enforce_eligible_tools = context is not None and "eligible_actions" in projected
 
     def _validate(output: CandidatePlanSet) -> None:
+        # The NO_ACTION guarantee (PRD 15.2). The prompt demands it, but
+        # ``CandidatePlanSet`` only counts plans, so a real provider could return
+        # action plans alone and nothing downstream would notice. Doing nothing
+        # stays reachable either way — ``Ranking.selected is None`` means NO_ACTION
+        # when nothing scores above zero — but the merchant-visible alternative,
+        # carrying the model's own reason for not intervening, would be missing
+        # from the decision record. A zero-step-only set is already that answer,
+        # so the rule fires only once an action is actually on the table.
+        if any(plan.steps for plan in output.plans) and all(
+            plan.steps for plan in output.plans
+        ):
+            raise ValueError(
+                "planner proposed action plans without a NO_ACTION alternative: "
+                "one candidate must have zero steps"
+            )
         signal = projected.get("signal") or {}
         eligible = set(projected.get("eligible_actions") or [])
         if enforce_eligible_tools:
