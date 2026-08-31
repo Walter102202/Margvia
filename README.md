@@ -33,6 +33,54 @@ see whether the agent acts on its own.
 
 ---
 
+## Try it on Google Cloud (hosted, no setup)
+
+The system is deployed on Cloud Run in `us-central1`. Nothing to install:
+
+**[Scenario Lab — margvia-web-308392207203.us-central1.run.app/lab](https://margvia-web-308392207203.us-central1.run.app/lab)**
+
+1. Scroll to **Weekly autopilot** and click **Prepare scenario**. This seeds the
+   60-day store history and creates *and activates* the seven-day goal — the only
+   human input in the whole run:
+
+   > Maximize revenue this week while maintaining gross margin above 30%,
+   > spending no more than $300 on marketing, and avoiding stockouts.
+
+2. Click **Run automatically**. Seven business days replay against the deployed
+   pipeline. **Expect roughly 15-20 minutes for the full week**: the deployed
+   `MARGVIA_TIME_SCALE` is 4000x, but the run paces itself to real Gemini
+   latency whenever the agent is actually deciding, so wall-clock time is
+   dominated by model calls, not by the compression factor. Use **Step through**
+   to advance one day at a time, or **Pause** to stop mid-run.
+
+3. You do not have to wait for the run to finish to see the point. Within the
+   first minutes the days advance on their own and decisions start appearing —
+   nobody is driving. Open **Console** to inspect them:
+
+   - **Decisions** lists every run, including the strategic ones (goal
+     activation, daily review) that no event triggered.
+   - Opening a decision shows the full chain: signal -> incident -> deterministic
+     simulation -> policy gate -> risk audit -> tool execution -> scheduled
+     verification.
+   - A completed week is expected to contain at least one **replan** and one
+     **rollback** — verification found a change did not work and the agent
+     reversed it without being asked.
+
+No approval is ever requested. The goal is the only thing a human supplies.
+
+The backend behind that URL runs `MARGVIA_MODE=gcp`: Firestore as the document
+store, Pub/Sub as the event bus, Cloud Tasks for scheduled verification, and
+Gemini 3.7 Flash through Vertex AI, across four Cloud Run services
+(web, `commerce_api`, `signal_worker`, `agent_runtime`).
+
+> **Shopify is off in the hosted demo.** The real-store integration is real and
+> documented ([docs/shopify-connection.md](docs/shopify-connection.md) inbound,
+> [docs/shopify-tools.md](docs/shopify-tools.md) outbound), but it sits behind
+> `MARGVIA_SHOPIFY_ENABLED`, disabled there so the seven-day run stays
+> deterministic and reproducible for anyone who opens the link.
+
+---
+
 ## Local quickstart (no GCP required)
 
 Prerequisites: Python 3.13+, [uv](https://docs.astral.sh/uv/), Node.js + [pnpm](https://pnpm.io/), and a real-model provider credential. Copy `.env.example` to `.env` and set `OPENAI_API_KEY`; runtime startup fails closed if the configured provider cannot be created.
