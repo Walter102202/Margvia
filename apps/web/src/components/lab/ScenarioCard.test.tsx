@@ -204,3 +204,36 @@ test("falls back to this browser's remembered run when the server has none", () 
 
   assert.deepEqual([...new Set(mocks.trackedRunIds)], [null]);
 });
+
+test("does not offer simulated scenario mutations while Shopify is authoritative", () => {
+  render(
+    <ScenarioCard
+      scenario={scenario}
+      goal={null}
+      refreshGoal={vi.fn()}
+      commerceAuthority="shopify"
+    />,
+  );
+
+  assert.ok(screen.getByText(/scenario playback is temporarily unavailable/i));
+  assert.equal(screen.queryByRole("button", { name: "Prepare scenario" }), null);
+  assert.equal(screen.queryByRole("button", { name: "Run automatically" }), null);
+  assert.equal(screen.queryByRole("button", { name: "Reset demo data" }), null);
+});
+
+test.each(["checking", "unavailable"] as const)(
+  "keeps mutation controls closed while commerce authority is %s",
+  (commerceAuthority) => {
+    render(
+      <ScenarioCard
+        scenario={scenario}
+        goal={null}
+        refreshGoal={vi.fn()}
+        commerceAuthority={commerceAuthority}
+      />,
+    );
+
+    assert.equal(screen.queryByRole("button", { name: "Prepare scenario" }), null);
+    assert.equal(screen.queryByRole("button", { name: "Reset demo data" }), null);
+  },
+);

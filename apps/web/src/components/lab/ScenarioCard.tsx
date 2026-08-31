@@ -24,6 +24,7 @@ import JsonViewer from "./JsonViewer";
 import { Chip, ErrorNote, LabButton } from "./ui";
 
 const RUNNABLE_STATUSES = new Set<ScenarioRun["status"]>(["ready", "paused"]);
+type CommerceAuthority = "checking" | "unavailable" | "shopify" | "simulated";
 
 function StoryPoint({ title, children }: { title: string; children: string }) {
   return (
@@ -39,6 +40,7 @@ export default function ScenarioCard({
   goal,
   refreshGoal,
   liveRunId = null,
+  commerceAuthority = "simulated",
 }: {
   scenario: ScenarioSummary;
   goal: GoalContract | null | undefined;
@@ -46,6 +48,9 @@ export default function ScenarioCard({
   /** The run the server currently has for THIS scenario, if any (LabHome reads
    *  it from the business clock). Null when another scenario holds the clock. */
   liveRunId?: string | null;
+  /** Controls stay closed until the activity capability positively confirms
+   *  that simulated commerce owns the store. */
+  commerceAuthority?: CommerceAuthority;
 }) {
   const router = useRouter();
   const copy = scenarioBusinessCopy(scenario.scenario_id);
@@ -162,62 +167,75 @@ export default function ScenarioCard({
         <StoryPoint title="Success looks like">{copy.successLooksLike}</StoryPoint>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
-        <LabButton
-          label={
-            confirmPrepare
-              ? "Confirm preparation — replaces active goal"
-              : preparedGoalActive
-                ? "Prepare again"
-                : "Prepare scenario"
-          }
-          primary
-          busy={preparing}
-          disabled={preparing || controls.pending !== null}
-          onClick={() => void prepare()}
-        />
-        <span title={goalRunnable ? undefined : "Prepare this scenario first"}>
+      {commerceAuthority !== "simulated" ? (
+        <div
+          role="status"
+          className="mt-5 border-t border-line pt-4 text-sm leading-relaxed text-moss"
+        >
+          {commerceAuthority === "shopify"
+            ? "Scenario playback is temporarily unavailable while Shopify owns this connected demo store. Live Shopify activity above remains active."
+            : commerceAuthority === "checking"
+              ? "Scenario controls are unavailable while Margvia confirms which store owns commerce data."
+              : "Scenario controls remain unavailable because store authority could not be confirmed. Margvia will retry automatically."}
+        </div>
+      ) : (
+        <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
           <LabButton
-            label="Run automatically"
-            busy={controls.pending === "run"}
-            disabled={!goalRunnable || controls.pending !== null}
-            onClick={() => void controls.invoke("run")}
+            label={
+              confirmPrepare
+                ? "Confirm preparation — replaces active goal"
+                : preparedGoalActive
+                  ? "Prepare again"
+                  : "Prepare scenario"
+            }
+            primary
+            busy={preparing}
+            disabled={preparing || controls.pending !== null}
+            onClick={() => void prepare()}
           />
-        </span>
-        <span title={goalRunnable ? undefined : "Prepare this scenario first"}>
+          <span title={goalRunnable ? undefined : "Prepare this scenario first"}>
+            <LabButton
+              label="Run automatically"
+              busy={controls.pending === "run"}
+              disabled={!goalRunnable || controls.pending !== null}
+              onClick={() => void controls.invoke("run")}
+            />
+          </span>
+          <span title={goalRunnable ? undefined : "Prepare this scenario first"}>
+            <LabButton
+              label="Step through"
+              busy={controls.pending === "step"}
+              disabled={!goalRunnable || controls.pending !== null}
+              onClick={() => void controls.invoke("step")}
+            />
+          </span>
           <LabButton
-            label="Step through"
-            busy={controls.pending === "step"}
-            disabled={!goalRunnable || controls.pending !== null}
-            onClick={() => void controls.invoke("step")}
+            label="Pause"
+            busy={controls.pending === "pause"}
+            disabled={currentRun?.status !== "running" || controls.pending !== null}
+            onClick={() => void controls.invoke("pause")}
           />
-        </span>
-        <LabButton
-          label="Pause"
-          busy={controls.pending === "pause"}
-          disabled={currentRun?.status !== "running" || controls.pending !== null}
-          onClick={() => void controls.invoke("pause")}
-        />
-        {currentRun && (
-          <Chip tone={runStatusTone(currentRun.status)} live={currentRun.status === "running"}>
-            {currentRun.status === "ready"
-              ? "Ready"
-              : currentRun.status === "running"
-                ? "Running"
-                : currentRun.status === "completed"
-                  ? "Completed"
-                  : currentRun.status}
-          </Chip>
-        )}
-        {currentRun?.scenario_run_id && (
-          <Link
-            href={`/lab/runs/${encodeURIComponent(currentRun.scenario_run_id)}`}
-            className="font-mono text-[10px] uppercase tracking-[0.16em] text-brass underline underline-offset-4 hover:text-ink"
-          >
-            Open business story →
-          </Link>
-        )}
-      </div>
+          {currentRun && (
+            <Chip tone={runStatusTone(currentRun.status)} live={currentRun.status === "running"}>
+              {currentRun.status === "ready"
+                ? "Ready"
+                : currentRun.status === "running"
+                  ? "Running"
+                  : currentRun.status === "completed"
+                    ? "Completed"
+                    : currentRun.status}
+            </Chip>
+          )}
+          {currentRun?.scenario_run_id && (
+            <Link
+              href={`/lab/runs/${encodeURIComponent(currentRun.scenario_run_id)}`}
+              className="font-mono text-[10px] uppercase tracking-[0.16em] text-brass underline underline-offset-4 hover:text-ink"
+            >
+              Open business story →
+            </Link>
+          )}
+        </div>
+      )}
 
       {preparationError && (
         <div className="mt-3">
@@ -257,17 +275,19 @@ export default function ScenarioCard({
           {Object.keys(scenario.expected).length > 0 && (
             <JsonViewer value={scenario.expected} label="Expected raw outcome" />
           )}
-          <div className="border-t border-line pt-3">
-            <p className="mb-2 text-moss">
-              Reset demo data deletes the current store state and active goal.
-            </p>
-            <LabButton
-              label={confirmReset ? "Confirm reset — deletes active goal" : "Reset demo data"}
-              busy={controls.pending === "reset"}
-              disabled={preparing || controls.pending !== null}
-              onClick={() => void reset()}
-            />
-          </div>
+          {commerceAuthority === "simulated" && (
+            <div className="border-t border-line pt-3">
+              <p className="mb-2 text-moss">
+                Reset demo data deletes the current store state and active goal.
+              </p>
+              <LabButton
+                label={confirmReset ? "Confirm reset — deletes active goal" : "Reset demo data"}
+                busy={controls.pending === "reset"}
+                disabled={preparing || controls.pending !== null}
+                onClick={() => void reset()}
+              />
+            </div>
+          )}
           {wipedGoal && (
             <p role="status" className="text-amber-800">
               Reset removed goal {wipedGoal.goal_id}. Prepare the scenario before playback.

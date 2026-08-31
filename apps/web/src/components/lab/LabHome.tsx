@@ -19,7 +19,14 @@ export default function LabHome() {
   // identity. Read once here rather than per card: the cards ask the same
   // single question, and only the matching one ends up fetching a run.
   const { data: dashboard } = useDashboard();
-  const { data: shopifyActivity } = useShopifyActivity();
+  const { data: shopifyActivity, error: shopifyActivityError } = useShopifyActivity();
+  const commerceAuthority = shopifyActivityError
+    ? "unavailable"
+    : !shopifyActivity
+      ? "checking"
+      : shopifyActivity.enabled
+        ? "shopify"
+        : "simulated";
   const clock = dashboard?.business_clock;
   const refreshGoal = useCallback(async () => {
     await mutateGoal();
@@ -75,6 +82,7 @@ export default function LabHome() {
             liveRunId={
               clock?.scenario_id === scenario.scenario_id ? clock.scenario_run_id : null
             }
+            commerceAuthority={commerceAuthority}
           />
         ))}
         {scenarios.data && scenarios.data.count === 0 && (

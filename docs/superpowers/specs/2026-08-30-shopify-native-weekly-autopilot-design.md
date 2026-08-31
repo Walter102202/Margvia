@@ -1,7 +1,7 @@
 # Shopify-native weekly autopilot — design
 
 **Date:** 2026-08-30
-**Status:** Approved design
+**Status:** Approved design, amended 2026-08-31 for public judging
 **Scope:** One Margvia deployment connected to the existing Shopify development store
 
 ## Context
@@ -43,6 +43,12 @@ is the disposable demo store; the pilot does not claim to detect a shop's develo
 The pilot is deliberately single-store and uses the existing custom-app connection. OAuth,
 multi-merchant tenancy, App Store distribution and multiple Shopify locations remain future work.
 
+For hackathon judging, the deployed Lab is intentionally usable without an account or reusable
+operator credential. That does not make every commerce mutation public: it exposes one closed,
+bounded demo workflow against the configured disposable Shopify store. Because one Shopify store
+cannot represent two different scenario states at once, the deployment admits one interactive run
+at a time and makes every other visitor an observer until that run releases its lease.
+
 ## Goals
 
 1. Automatically project the connected Shopify catalog into Margvia's storefront.
@@ -58,6 +64,10 @@ multi-merchant tenancy, App Store distribution and multiple Shopify locations re
    and accelerated business time.
 8. Let the harness observe and explain events; it must not intercept or re-emit Shopify facts.
 9. Preserve the existing flag-off demo without behavioral or fixture changes.
+10. Let a judge prepare and run the connected week without creating an account or receiving the
+    deployment's reusable operator token.
+11. Make automatic playback durable across Cloud Run request completion, cold starts and instance
+    replacement.
 
 ## Non-goals
 
@@ -68,6 +78,47 @@ multi-merchant tenancy, App Store distribution and multiple Shopify locations re
 - Web Pixel, ShopifyQL or advertising-platform integrations in this slice.
 - Claiming that demo backfill or session telemetry came from Shopify.
 - Guaranteeing that every Shopify event causes an agent run or action.
+- Parallel interactive runs against the single connected Shopify development store.
+- Publishing the general operator token or opening arbitrary commerce mutation routes to judges.
+
+## Public judging and the single-run lease
+
+The public judge experience has no login screen. Scenario listing, run status, the causal feed and
+the Console remain readable. Mutation access is narrower than the existing operator surface: only
+the connected weekly demo's `prepare`, `run`, `pause`, `resume` and `release` controls are exposed
+through a dedicated demo controller, and only when both Shopify and the demo-harness flags are
+enabled. Existing goal, scenario and commerce mutation routes keep their current operator-token
+requirements.
+
+`prepare` transactionally acquires one Firestore lease for the configured store before it changes
+anything. The lease records the store ID, run ID, status, acquisition time, last-progress time,
+expiry and a hash of an opaque browser control nonce. The nonce is returned once and retained in
+that browser's session storage; it is not a user identity, reusable password or authorization for
+any endpoint outside the closed demo controller.
+
+While the lease is active:
+
+- its browser may prepare, start, pause, resume and explicitly release that run;
+- other visitors can watch the same live run and its decisions, but all mutation controls are
+  disabled;
+- a competing prepare answers `409 DEMO_RUN_IN_PROGRESS` with sanitized run status and lease
+  timing, never with the control nonce; and
+- every durable playback tick renews `last_progress_at` and the lease expiry.
+
+The lease is released explicitly, automatically after a short completed-run review window, or by
+recovery after fifteen minutes without progress. Expiry recovery first verifies that no Cloud Task
+owns a newer run revision; it never resets a healthy slow Gemini call merely because a browser
+closed. Preparation and release are idempotent for the owning nonce.
+
+The Lab says this before the first click, not only after a conflict:
+
+> This public demo operates one Shopify development store. One interactive run is available at a
+> time; while it is in use you can watch Margvia work live. Parallel demo sessions are in
+> development.
+
+The occupied state names the current stage and offers `Watch live`; it does not present a generic
+error or ask for an operator code. This limitation is a product truth about the current
+single-store pilot, not a security failure.
 
 ## Authority and provenance
 
@@ -170,6 +221,37 @@ its deterministic suppression reason.
 
 ## Shopify-native weekly autopilot
 
+### Durable accelerated playback
+
+`Run automatically` must not depend on an `asyncio.create_task` that outlives the HTTP request.
+Cloud Run may freeze or replace that instance as soon as the response is sent. The automatic path
+therefore advances through the platform `TaskQueue`: Cloud Tasks in GCP and the existing local task
+adapter in local mode.
+
+Starting or resuming a run enqueues one authenticated playback tick containing only the store ID,
+run ID and expected run revision. The tick transactionally claims the current timeline position,
+processes it through the same Scenario Engine entry handler used by manual stepping, persists the
+new position and business clock, renews the single-run lease, and schedules the next tick. A retry
+with an already-consumed revision is a successful no-op. A queued tick also exits successfully
+when the run has been paused, released, failed or completed.
+
+The next schedule delay is the difference between consecutive virtual offsets divided by the
+scenario's time scale. `weekly_autopilot` keeps its `20000` scale: seven virtual days represent
+about thirty seconds of pure timeline delay. Real Shopify webhook delivery, Pub/Sub, Gemini calls,
+tool execution and verification add real latency, so the judged end-to-end target is two to four
+minutes rather than a fictional thirty-second promise.
+
+The task chain may batch adjacent non-material telemetry entries when they share the same due
+instant, but it must preserve timeline order and persist progress between batches. Shopify
+stimulus entries wait honestly for their authoritative webhook before the chain advances. Manual
+`Step through` calls the same claimed-entry primitive and is mutually exclusive with an automatic
+tick.
+
+Completion means the persisted run reaches day seven and `completed`; merely enqueueing work or
+returning `202` is not success. GCP acceptance requires at least one material signal to reach the
+real Vertex-backed Agent Runtime and produce a persisted model call and strategic decision during
+the week.
+
 ### Dynamic product roles
 
 The connected scenario cannot contain seed-specific product IDs. Preparation deterministically
@@ -270,6 +352,11 @@ as Shopify time.
   snapshot.
 - If an expected Shopify webhook does not arrive, the harness remains `WAITING_FOR_SHOPIFY` until
   timeout and then fails that step. It never forges a replacement.
+- If Cloud Run stops between entries, Cloud Tasks resumes from the persisted run revision. A
+  redelivery after persistence is a no-op and never repeats the Shopify mutation.
+- A paused, released or completed run safely absorbs any already-queued playback tick.
+- A visitor competing with an active lease becomes a read-only observer and receives
+  `DEMO_RUN_IN_PROGRESS`; it cannot reset the connected store.
 - Pending orders do not count as revenue; an unmapped line is recorded without partial order
   projection.
 - Duplicate and out-of-order Shopify deliveries converge through existing webhook IDs, resource
@@ -313,7 +400,12 @@ Tests remain minimal and boundary-focused:
 7. **Connected weekly behavior:** the dynamic scenario completes with at least three material
    changes, one replan, one store-backed rollback, margin at or above the goal floor, no stockout
    and a complete causal/cost trail.
-8. **Registry and store reversal gates:** the existing Shopify map, writer and reversal suites stay
+8. **Public lease boundary:** two concurrent prepare requests yield exactly one owner; the other
+   can observe but cannot mutate, stale ownership recovers, and no operator token reaches the
+   browser.
+9. **Durable playback:** automatic mode completes after a forced instance interruption; a retried
+   tick cannot repeat a Shopify operation, while pause and manual step remain coherent.
+10. **Registry and store reversal gates:** the existing Shopify map, writer and reversal suites stay
    green, followed once by the repository's complete Definition of Done before integration.
 
 ## Acceptance criteria
@@ -327,6 +419,12 @@ Tests remain minimal and boundary-focused:
 - The demo explicitly labels synthetic history, session/checkout telemetry and accelerated time.
 - The harness can lower or raise inventory only by asking Shopify and waiting for its webhook.
 - The agent, not the harness, selects the pricing, bundle, restock or storefront action.
+- A judge can prepare and run the closed connected demo without a login or reusable operator code.
+- At most one interactive run can mutate the configured Shopify store; every other visitor sees
+  the active run in read-only mode and the stated single-store limitation.
+- Automatic playback reaches day seven after a Cloud Run interruption without duplicated Shopify
+  operations.
+- The completed GCP week contains a real Vertex model call and persisted Gemini decision.
 - Disabling Shopify restores the existing demo behavior unchanged.
 - Disabling the demo harness while Shopify remains connected leaves a continuously operating real
   store with no synthetic mutation surface.
