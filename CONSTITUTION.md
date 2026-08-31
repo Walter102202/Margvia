@@ -105,7 +105,9 @@ Co-Authored-By: <agent or person> <email>
 
 ### 3.6 How this is enforced (honestly)
 
-This cannot be enforced server-side today. The repository is **private on a GitHub Free account**, where branch protection and rulesets require GitHub Pro. So the rule above is a **convention, backed by a local git hook**: a `.githooks/pre-push` hook that refuses a push to `main`.
+This is now enforced server-side. The account holds GitHub Pro, so branch protection works on this private repository: `main` requires a pull request and an approving review from a code owner (`.github/CODEOWNERS`), and refuses force-pushes and deletion. GitHub itself declines a direct push to `main` — it is no longer a matter of everyone remembering.
+
+The `.githooks/pre-push` hook stays as the first line of defence: it fails locally and instantly, before a rejected push wastes a round trip.
 
 Git does not enable it automatically. **Once per clone:**
 
@@ -113,7 +115,7 @@ Git does not enable it automatically. **Once per clone:**
 git config core.hooksPath .githooks
 ```
 
-A clone that skips that step has no guard at all — the convention is then the only thing standing between you and a direct push to `main`. Run it before your first push.
+A clone that skips that step still cannot reach `main` — GitHub refuses the push either way. What it loses is the fast failure: the mistake surfaces after a round trip instead of before it. Run it before your first push.
 
 ---
 

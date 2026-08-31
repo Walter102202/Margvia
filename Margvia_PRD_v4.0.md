@@ -7908,10 +7908,15 @@ How the repository is worked on is specified in three normative documents, and t
   names the SKU (§34.8) — and row 6 — the Overview's `Watching` list names the detector rather than the
   product, because a `DetectorRun` document persists no entity ids (§22.2).
 
-Enforcement is honest: the repository is private on a GitHub Free account, where server-side branch
-protection is unavailable, so "never push to `main`" is a convention backed by `.githooks/pre-push` — a
-local hook each clone must opt into once; a clone that skips the opt-in has no guard. The gate battery
-(`scripts/check.py`) and CI (`.github/workflows/ci.yml`) are described in §27.
+Enforcement is honest: the repository is private on a GitHub Pro account, so server-side branch
+protection applies — `main` takes pull requests only, each needs an approving review from a code owner
+(`.github/CODEOWNERS`), and force-pushes and branch deletion are refused. "Never push to `main`" is a
+rule GitHub itself declines to break. `.githooks/pre-push` remains the first line of defence, a local
+hook each clone opts into once; a clone that skips the opt-in loses the instant local failure, not the
+guarantee. Read-only repository access does not exist for a personal-account repository — the REST
+`permission` parameter is valid only on organization-owned repositories — so every invited collaborator
+holds write, and the code-owner requirement is what keeps merge rights with the maintainers. The gate
+battery (`scripts/check.py`) and CI (`.github/workflows/ci.yml`) are described in §27.
 
 ---
 

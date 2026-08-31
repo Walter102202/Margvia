@@ -45,16 +45,22 @@ shortcut for landing a change.
 
 ## Be honest about the guardrail
 
-- **A collaborator who skips the `core.hooksPath` step has no guardrail at all.**
-  The hook lives in the repository, but nothing forces a clone to use it. Treat
-  it as a seatbelt you have to fasten, not as a locked door.
-- **There is no server-side enforcement.** The repository is private on a GitHub
-  Free plan, where branch protection and rulesets are unavailable — the API
-  answers *"Upgrade to GitHub Pro or make this repository public to enable this
-  feature."* Making the repository public or upgrading the plan is what would
-  turn "please don't push to `main`" into something GitHub itself refuses.
-- Until then the rule holds because everyone follows it, with the hook catching
-  the honest mistakes.
+- **A collaborator who skips the `core.hooksPath` step is still stopped.** The
+  hook lives in the repository and nothing forces a clone to use it, but the
+  door it stands in front of is locked server-side. Skipping it costs you the
+  early warning, not the guarantee.
+- **Server-side enforcement is on.** The account was upgraded to GitHub Pro, so
+  branch protection applies to this private repository: `main` takes pull
+  requests only, each needs an approving review from a code owner
+  (`.github/CODEOWNERS`), and force-pushes and branch deletion are refused.
+  "Please don't push to `main`" is now something GitHub itself declines.
+- **The hook still earns its place.** It fails locally and instantly, so you
+  learn about the mistake before a round trip to GitHub rejects it.
+- **Read-only access does not exist here.** A repository owned by a personal
+  account cannot grant it — the REST API's `permission` parameter is "only valid
+  on organization-owned repositories" — so anyone invited, hackathon judges
+  included, arrives with write. The code-owner requirement is what keeps merge
+  rights with the maintainers.
 
 ## The workflow
 
