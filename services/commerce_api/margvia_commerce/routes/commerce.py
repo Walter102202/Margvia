@@ -22,6 +22,7 @@ from ..domain.event_service import (
     OrderIn,
     SessionIn,
 )
+from ..security import require_operator
 from .authority import require_simulated_store
 
 router = APIRouter(prefix="/v1", tags=["commerce-events"])
@@ -34,7 +35,7 @@ def _http(exc: EventIngestError) -> HTTPException:
     return HTTPException(status_code=exc.status_code, detail=exc.detail)
 
 
-@router.post("/orders")
+@router.post("/orders", dependencies=[Depends(require_operator)])
 async def post_order(body: OrderIn, events: Events, platform: PlatformDep) -> dict:
     require_simulated_store(platform)
     try:
@@ -43,7 +44,7 @@ async def post_order(body: OrderIn, events: Events, platform: PlatformDep) -> di
         raise _http(exc) from exc
 
 
-@router.post("/inventory/adjustments")
+@router.post("/inventory/adjustments", dependencies=[Depends(require_operator)])
 async def post_inventory_adjustment(
     body: InventoryAdjustmentIn,
     events: Events,
@@ -56,7 +57,7 @@ async def post_inventory_adjustment(
         raise _http(exc) from exc
 
 
-@router.post("/inventory/inbound")
+@router.post("/inventory/inbound", dependencies=[Depends(require_operator)])
 async def post_inventory_inbound(
     body: InventoryInboundIn,
     events: Events,
@@ -69,7 +70,7 @@ async def post_inventory_inbound(
         raise _http(exc) from exc
 
 
-@router.post("/products/{product_id}/cost")
+@router.post("/products/{product_id}/cost", dependencies=[Depends(require_operator)])
 async def post_product_cost(product_id: str, body: CostChangeIn, events: Events) -> dict:
     try:
         return await events.ingest_cost_change(product_id, body)
@@ -77,7 +78,7 @@ async def post_product_cost(product_id: str, body: CostChangeIn, events: Events)
         raise _http(exc) from exc
 
 
-@router.post("/sessions")
+@router.post("/sessions", dependencies=[Depends(require_operator)])
 async def post_session(body: SessionIn, events: Events) -> dict:
     try:
         return await events.ingest_session(body)
@@ -85,7 +86,7 @@ async def post_session(body: SessionIn, events: Events) -> dict:
         raise _http(exc) from exc
 
 
-@router.post("/checkouts")
+@router.post("/checkouts", dependencies=[Depends(require_operator)])
 async def post_checkout(body: CheckoutIn, events: Events) -> dict:
     try:
         return await events.ingest_checkout(body)
@@ -93,7 +94,7 @@ async def post_checkout(body: CheckoutIn, events: Events) -> dict:
         raise _http(exc) from exc
 
 
-@router.post("/campaigns/{campaign_id}/metrics")
+@router.post("/campaigns/{campaign_id}/metrics", dependencies=[Depends(require_operator)])
 async def post_campaign_metrics(
     campaign_id: str, body: CampaignMetricsIn, events: Events
 ) -> dict:

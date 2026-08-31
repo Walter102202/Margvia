@@ -1,0 +1,35 @@
+# Source upload filter for `gcloud builds submit` (infra/deploy/build-cloud.sh).
+#
+# NOT the same list as .dockerignore: that one trims the *build context* inside
+# the builder, while this one decides what gets uploaded to Cloud Build at all.
+# In particular `infra/` must stay — Cloud Build reads the four Dockerfiles from
+# the uploaded source.
+
+.git
+.gitignore
+
+# Never upload secrets or local credentials.
+# `.env*` (not `.env`) so a future .env.local / .env.production is caught too;
+# the negation must follow the pattern to re-include the public template.
+.env*
+!.env.example
+.claude
+.superpowers
+
+# Local toolchain state — every image reinstalls its own dependencies
+.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+node_modules
+apps/web/.next
+apps/web/tsconfig.tsbuildinfo
+.terraform
+*.tfstate*
+
+# Sibling checkouts and generated run output
+/.worktrees
+evals/out
+gauntlet/report
+.playwright-mcp

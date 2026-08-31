@@ -17,8 +17,8 @@ output "agent_runtime_url" {
 }
 
 output "web_url" {
-  description = "Public web app URL (storefront + Merchant Console + Scenario Lab)."
-  value       = google_cloud_run_v2_service.web.uri
+  description = "Canonical public web app URL (storefront + Merchant Console + Scenario Lab)."
+  value       = local.web_url
 }
 
 output "artifact_registry" {

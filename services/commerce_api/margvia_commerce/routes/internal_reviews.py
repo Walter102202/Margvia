@@ -22,10 +22,10 @@ from margvia_platform.ports import Platform
 
 from ..deps import get_event_service, get_platform
 from ..domain.event_service import EventService
-from ..security import require_internal
+from ..security import require_daily_review
 
 router = APIRouter(
-    prefix="/internal", tags=["internal"], dependencies=[Depends(require_internal)]
+    prefix="/internal", tags=["internal"], dependencies=[Depends(require_daily_review)]
 )
 
 

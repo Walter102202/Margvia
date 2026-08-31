@@ -1,11 +1,11 @@
-"""Internal service-to-service authentication (PRD section 21).
+"""Request authentication helpers (PRD sections 21 and 26).
 
 The decision is defined ONCE here; each service wraps it in its own enforcement
 mechanism (commerce_api: router dependency; signal_worker: inline check;
-agent_runtime: middleware). Local mode accepts only the shared demo token in
-``X-Margvia-Internal``. GCP mode additionally accepts an ``Authorization:
-Bearer`` OIDC identity, because Cloud Run ingress + IAM validated it upstream
-and Pub/Sub push / Cloud Tasks cannot attach custom headers.
+agent_runtime: middleware). IAM-gated GCP services may accept an
+``Authorization: Bearer`` identity already verified by Cloud Run. The public
+Commerce API explicitly disables that shortcut and accepts only the shared
+internal token.
 """
 
 from __future__ import annotations
@@ -17,16 +17,39 @@ import hmac
 from margvia_platform.settings import Settings
 
 INTERNAL_HEADER = "X-Margvia-Internal"
+OPERATOR_HEADER = "X-Margvia-Operator"
 SHOPIFY_HMAC_HEADER = "X-Shopify-Hmac-Sha256"
 
 
+def _token_matches(configured: str | None, presented: str | None) -> bool:
+    """Compare two configured secrets exactly and in constant time."""
+    if not configured or presented is None:
+        return False
+    return hmac.compare_digest(configured.encode("utf-8"), presented.encode("utf-8"))
+
+
 def internal_request_allowed(
-    settings: Settings, internal_token: str | None, authorization: str | None
+    settings: Settings,
+    internal_token: str | None,
+    authorization: str | None,
+    *,
+    allow_gcp_bearer: bool = True,
 ) -> bool:
     """True iff a request carrying these header values may reach an /internal route."""
-    if internal_token == settings.internal_token:
+    if _token_matches(settings.internal_token, internal_token):
         return True
-    return settings.mode == "gcp" and (authorization or "").startswith("Bearer ")
+    return (
+        allow_gcp_bearer
+        and settings.mode == "gcp"
+        and (authorization or "").startswith("Bearer ")
+    )
+
+
+def operator_request_allowed(settings: Settings, operator_token: str | None) -> bool:
+    """Protect public mutations on GCP while preserving the local demo workflow."""
+    if settings.mode != "gcp":
+        return True
+    return _token_matches(settings.operator_token, operator_token)
 
 
 def verify_shopify_webhook(raw_body: bytes, secret: str, header_value: str | None) -> bool:

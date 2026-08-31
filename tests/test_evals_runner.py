@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -190,3 +191,39 @@ def test_eval_runner_exits_zero_on_fake_backend():
     for suite, minimum in MINIMUM_CASES.items():
         assert report["suites"][suite]["total"] >= minimum, suite
         assert report["suites"][suite]["passed"] == report["suites"][suite]["total"]
+
+
+def test_vertex_backend_defaults_to_the_global_endpoint(runner, monkeypatch):
+    """`gemini-3.7-flash` is published on Vertex's multi-region endpoints, not
+    on individual regions: a regional GOOGLE_CLOUD_LOCATION answers 404 on the
+    first generateContent call. The failure surfaces only against live Vertex,
+    so the default is pinned here rather than discovered on GCP day.
+
+    MARGVIA_GOOGLE_CLOUD_LOCATION must NOT be the fallback — that variable is
+    the Cloud Tasks queue region and is legitimately regional.
+    """
+    import margvia_agents.llm.factory as factory
+
+    monkeypatch.setattr(factory, "get_model", lambda settings: settings)
+    monkeypatch.delenv("GOOGLE_CLOUD_LOCATION", raising=False)
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "test-project")
+    monkeypatch.setenv("MARGVIA_GOOGLE_CLOUD_LOCATION", "us-central1")
+
+    runner.build_model("vertex")
+
+    assert os.environ["GOOGLE_CLOUD_LOCATION"] == "global"
+    assert os.environ["GOOGLE_GENAI_USE_VERTEXAI"] == "1"
+
+
+def test_vertex_backend_keeps_an_explicit_location(runner, monkeypatch):
+    """The default is a default, not an override: `us` and `eu` are the other
+    two multi-region endpoints that serve the model."""
+    import margvia_agents.llm.factory as factory
+
+    monkeypatch.setattr(factory, "get_model", lambda settings: settings)
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "test-project")
+    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "eu")
+
+    runner.build_model("vertex")
+
+    assert os.environ["GOOGLE_CLOUD_LOCATION"] == "eu"

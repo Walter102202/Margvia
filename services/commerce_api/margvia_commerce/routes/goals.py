@@ -18,6 +18,7 @@ from ..domain.goal_service import (
 from ..domain.goal_summary_service import materialize_goal_summary
 from ..domain.marketing_ledger_service import build_goal_marketing_ledger
 from ..domain.morning_brief_service import get_goal_brief, list_goal_briefs
+from ..security import require_operator
 
 router = APIRouter(prefix="/v1/goals", tags=["goals"])
 
@@ -52,7 +53,7 @@ def _raise_for(exc: Exception) -> None:
     raise exc
 
 
-@router.post("/compile")
+@router.post("/compile", dependencies=[Depends(require_operator)])
 async def compile_goal(
     body: CompileIn, service: Annotated[GoalService, Depends(get_goal_service)]
 ) -> JSONResponse:
@@ -61,7 +62,7 @@ async def compile_goal(
     return JSONResponse(status_code=status_code, content=payload)
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[Depends(require_operator)])
 async def create_goal(
     contract: dict[str, Any],
     service: Annotated[GoalService, Depends(get_goal_service)],
@@ -73,7 +74,7 @@ async def create_goal(
         raise  # unreachable
 
 
-@router.post("/{goal_id}/activate")
+@router.post("/{goal_id}/activate", dependencies=[Depends(require_operator)])
 async def activate_goal(
     goal_id: str, service: Annotated[GoalService, Depends(get_goal_service)]
 ) -> dict:
@@ -84,7 +85,7 @@ async def activate_goal(
         raise
 
 
-@router.post("/{goal_id}/pause")
+@router.post("/{goal_id}/pause", dependencies=[Depends(require_operator)])
 async def pause_goal(
     goal_id: str, service: Annotated[GoalService, Depends(get_goal_service)]
 ) -> dict:
@@ -95,7 +96,7 @@ async def pause_goal(
         raise
 
 
-@router.post("/{goal_id}/resume")
+@router.post("/{goal_id}/resume", dependencies=[Depends(require_operator)])
 async def resume_goal(
     goal_id: str, service: Annotated[GoalService, Depends(get_goal_service)]
 ) -> dict:
@@ -106,7 +107,7 @@ async def resume_goal(
         raise
 
 
-@router.post("/{goal_id}/cancel")
+@router.post("/{goal_id}/cancel", dependencies=[Depends(require_operator)])
 async def cancel_goal(
     goal_id: str, service: Annotated[GoalService, Depends(get_goal_service)]
 ) -> dict:

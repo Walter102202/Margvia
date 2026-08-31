@@ -29,8 +29,11 @@ def test_defaults_are_local_first():
     assert settings.queue_merchant_instructions == "merchant-instruction-tasks"
     assert settings.tasks_service_account_email is None
     assert settings.internal_token == "local-dev-token"
+    assert settings.operator_token is None
     assert settings.full_content_capture is False
     assert settings.shopify_enabled is False
+    assert settings.shopify_authoritative is False
+    assert settings.scheduler_service_account_email is None
     assert not hasattr(settings, "shopify_write_enabled")
     assert not hasattr(settings, "approval_required")
     assert settings.shopify_shop_domain is None
@@ -47,6 +50,12 @@ def test_env_prefix_margvia_overrides(monkeypatch):
     monkeypatch.setenv("MARGVIA_TIME_SCALE", "25.5")
     monkeypatch.setenv("MARGVIA_GOOGLE_CLOUD_PROJECT", "margvia-demo")
     monkeypatch.setenv("MARGVIA_INTERNAL_TOKEN", "secret-token")
+    monkeypatch.setenv("MARGVIA_OPERATOR_TOKEN", "operator-secret")
+    monkeypatch.setenv("MARGVIA_SHOPIFY_AUTHORITATIVE", "true")
+    monkeypatch.setenv(
+        "MARGVIA_SCHEDULER_SERVICE_ACCOUNT_EMAIL",
+        "margvia-scheduler@margvia-demo.iam.gserviceaccount.com",
+    )
     monkeypatch.setenv(
         "MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL",
         "margvia-agent-runtime@margvia-demo.iam.gserviceaccount.com",
@@ -59,6 +68,11 @@ def test_env_prefix_margvia_overrides(monkeypatch):
     assert settings.time_scale == 25.5
     assert settings.google_cloud_project == "margvia-demo"
     assert settings.internal_token == "secret-token"
+    assert settings.operator_token == "operator-secret"
+    assert settings.shopify_authoritative is True
+    assert settings.scheduler_service_account_email == (
+        "margvia-scheduler@margvia-demo.iam.gserviceaccount.com"
+    )
     assert settings.tasks_service_account_email == (
         "margvia-agent-runtime@margvia-demo.iam.gserviceaccount.com"
     )
@@ -105,6 +119,11 @@ def test_full_content_capture_forbidden_outside_local_mode():
 def test_full_content_capture_allowed_in_local_mode():
     settings = Settings(_env_file=None, mode="local", full_content_capture=True)
     assert settings.full_content_capture is True
+
+
+def test_shared_settings_do_not_require_commerce_operator_token() -> None:
+    assert Settings(_env_file=None, mode="local", operator_token=None).operator_token is None
+    assert Settings(_env_file=None, mode="gcp", operator_token=None).operator_token is None
 
 
 def test_shopify_enabled_requires_complete_connection():

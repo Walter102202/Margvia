@@ -31,7 +31,9 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY apps/web ./
 
 ARG NEXT_PUBLIC_API_URL=http://localhost:8001
+ARG NEXT_PUBLIC_REQUIRE_OPERATOR_TOKEN=false
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_REQUIRE_OPERATOR_TOKEN=$NEXT_PUBLIC_REQUIRE_OPERATOR_TOKEN \
     NEXT_TELEMETRY_DISABLED=1
 
 RUN pnpm build
@@ -51,6 +53,13 @@ ENV NODE_ENV=production \
 # 1. The standalone bundle: server.js, its package.json, the traced
 #    node_modules subset and the server half of .next/ (manifests + chunks).
 COPY --from=builder --chown=node:node /app/.next/standalone ./
+
+# Next's standalone trace preserves pnpm links from Next to @swc/helpers, but
+# the traced copy can omit the link target from the final Linux layer. Keep the
+# lockfile-resolved dependency tree intact so those links remain self-contained
+# at runtime. This is intentionally larger than the trace-only image; a Cloud
+# Run revision that reliably boots is the deployment contract.
+COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 
 # 2. Standalone deliberately omits the two static asset trees; server.js serves
 #    them once they sit next to it (see the Next.js `output` config docs).

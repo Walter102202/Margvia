@@ -27,18 +27,29 @@ locals {
 
   registry_base = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.margvia.repository_id}"
 
+  shopify_secret_versions = {
+    MARGVIA_SHOPIFY_SHOP_DOMAIN    = var.runtime_secret_versions.shopify_shop_domain
+    MARGVIA_SHOPIFY_ADMIN_TOKEN    = var.runtime_secret_versions.shopify_admin_token
+    MARGVIA_SHOPIFY_WEBHOOK_SECRET = var.runtime_secret_versions.shopify_webhook_secret
+    MARGVIA_SHOPIFY_LOCATION_ID    = var.runtime_secret_versions.shopify_location_id
+  }
+
   # The full MARGVIA_* GCP matrix shared by the three Python services
   # (packages/platform/margvia_platform/settings.py). Flipping local -> GCP is
   # exactly this environment, no code changes (PRD section 8).
   margvia_gcp_env = {
-    MARGVIA_MODE                        = "gcp"
-    MARGVIA_STORE                       = "firestore"
-    MARGVIA_BUS                         = "pubsub"
-    MARGVIA_TASKS                       = "cloudtasks"
-    MARGVIA_MODEL_BACKEND               = "vertex"
-    MARGVIA_TELEMETRY                   = "gcp"
-    MARGVIA_TIME_SCALE                  = var.time_scale
-    MARGVIA_STORE_ID                    = var.store_id
+    MARGVIA_MODE          = "gcp"
+    MARGVIA_STORE         = "firestore"
+    MARGVIA_BUS           = "pubsub"
+    MARGVIA_TASKS         = "cloudtasks"
+    MARGVIA_MODEL_BACKEND = "vertex"
+    MARGVIA_TELEMETRY     = "gcp"
+    MARGVIA_TIME_SCALE    = var.time_scale
+    MARGVIA_STORE_ID      = var.store_id
+    # Shopify is the source of truth for store facts/writes across the whole
+    # pipeline when the real-store bridge is enabled. Connection credentials
+    # and the inbound enable flag still belong only to commerce_api below.
+    MARGVIA_SHOPIFY_AUTHORITATIVE       = var.shopify_enabled ? "true" : "false"
     MARGVIA_COMMERCE_API_URL            = local.commerce_api_url
     MARGVIA_SIGNAL_WORKER_URL           = local.signal_worker_url
     MARGVIA_AGENT_RUNTIME_URL           = local.agent_runtime_url
@@ -93,6 +104,10 @@ resource "google_cloud_run_v2_service" "commerce_api" {
       max_instance_count = var.max_instance_count
     }
 
+    # Scenario reset clears and reseeds the Firestore demo store in-region.
+    # Leave enough request headroom for the complete deterministic seed.
+    timeout = "900s"
+
     containers {
       image = "${local.registry_base}/commerce-api:${var.image_tag}"
 
@@ -103,7 +118,7 @@ resource "google_cloud_run_v2_service" "commerce_api" {
       resources {
         limits = {
           cpu    = "1"
-          memory = "512Mi"
+          memory = "1Gi"
         }
       }
 
@@ -120,14 +135,53 @@ resource "google_cloud_run_v2_service" "commerce_api" {
         value_source {
           secret_key_ref {
             secret  = data.google_secret_manager_secret.internal_token.secret_id
-            version = "latest"
+            version = var.runtime_secret_versions.internal_token
           }
         }
       }
 
       env {
-        name  = "MARGVIA_CORS_ORIGINS"
-        value = local.web_url
+        name = "MARGVIA_OPERATOR_TOKEN"
+        value_source {
+          secret_key_ref {
+            secret  = data.google_secret_manager_secret.operator_token.secret_id
+            version = var.runtime_secret_versions.operator_token
+          }
+        }
+      }
+
+      env {
+        name  = "MARGVIA_SCHEDULER_SERVICE_ACCOUNT_EMAIL"
+        value = google_service_account.scheduler.email
+      }
+
+      # The Shopify connection is owned by commerce_api: it receives webhooks,
+      # syncs the catalog and performs the guarded Admin API writes. The other
+      # services never receive these credentials.
+      env {
+        name  = "MARGVIA_SHOPIFY_ENABLED"
+        value = var.shopify_enabled ? "true" : "false"
+      }
+
+      dynamic "env" {
+        for_each = data.google_secret_manager_secret.shopify
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = env.value.secret_id
+              version = local.shopify_secret_versions[env.key]
+            }
+          }
+        }
+      }
+
+      env {
+        name = "MARGVIA_CORS_ORIGINS"
+        # Cloud Run exposes both the canonical project-number URL and a
+        # provider-returned hash alias. Judges may arrive through either one,
+        # so both public web origins must be able to read the API.
+        value = join(",", distinct([local.web_url, google_cloud_run_v2_service.web.uri]))
       }
 
       env {
@@ -151,7 +205,17 @@ resource "google_cloud_run_v2_service" "commerce_api" {
     }
   }
 
-  depends_on = [google_project_service.required]
+  # Cloud Run pre-checks secret access when it creates the revision, and the
+  # graph is otherwise free to create this service before its accessor grant.
+  # A missing edge here fails non-deterministically: it passes on one apply and
+  # fails on the next with "Permission denied on secret ... for Revision
+  # service account".
+  depends_on = [
+    google_project_service.required,
+    google_secret_manager_secret_iam_member.internal_token_accessors,
+    google_secret_manager_secret_iam_member.operator_token_accessor,
+    google_secret_manager_secret_iam_member.shopify_secret_accessors,
+  ]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "commerce_api_public" {
@@ -206,7 +270,7 @@ resource "google_cloud_run_v2_service" "signal_worker" {
         value_source {
           secret_key_ref {
             secret  = data.google_secret_manager_secret.internal_token.secret_id
-            version = "latest"
+            version = var.runtime_secret_versions.internal_token
           }
         }
       }
@@ -222,7 +286,15 @@ resource "google_cloud_run_v2_service" "signal_worker" {
     }
   }
 
-  depends_on = [google_project_service.required]
+  # Cloud Run pre-checks secret access when it creates the revision, and the
+  # graph is otherwise free to create this service before its accessor grant.
+  # A missing edge here fails non-deterministically: it passes on one apply and
+  # fails on the next with "Permission denied on secret ... for Revision
+  # service account".
+  depends_on = [
+    google_project_service.required,
+    google_secret_manager_secret_iam_member.internal_token_accessors,
+  ]
 }
 
 # --- agent_runtime -----------------------------------------------------------
@@ -273,7 +345,7 @@ resource "google_cloud_run_v2_service" "agent_runtime" {
         value_source {
           secret_key_ref {
             secret  = data.google_secret_manager_secret.internal_token.secret_id
-            version = "latest"
+            version = var.runtime_secret_versions.internal_token
           }
         }
       }
@@ -327,9 +399,12 @@ resource "google_cloud_run_v2_service" "agent_runtime" {
         value = var.project_id
       }
 
+      # var.vertex_location, not var.region: gemini-3.7-flash is served from the
+      # "global" endpoint only. MARGVIA_GOOGLE_CLOUD_LOCATION (Cloud Tasks et al.)
+      # keeps var.region -- see variables.tf.
       env {
         name  = "GOOGLE_CLOUD_LOCATION"
-        value = var.region
+        value = var.vertex_location
       }
 
       startup_probe {
@@ -343,7 +418,17 @@ resource "google_cloud_run_v2_service" "agent_runtime" {
     }
   }
 
-  depends_on = [google_project_service.required]
+  # Cloud Run pre-checks secret access when it creates the revision, and the
+  # graph is otherwise free to create this service before its accessor grant.
+  # A missing edge here fails non-deterministically: it passes on one apply and
+  # fails on the next with "Permission denied on secret ... for Revision
+  # service account".
+  depends_on = [
+    google_project_service.required,
+    google_secret_manager_secret_iam_member.internal_token_accessors,
+    google_secret_manager_secret_iam_member.telegram_bot_token_accessor,
+    google_secret_manager_secret_iam_member.telegram_chat_id_accessor,
+  ]
 }
 
 # --- web ----------------------------------------------------------------------
@@ -407,6 +492,26 @@ resource "google_cloud_run_v2_service_iam_member" "web_public" {
 data "google_secret_manager_secret" "internal_token" {
   project   = var.project_id
   secret_id = var.internal_token_secret_id
+}
+
+data "google_secret_manager_secret" "operator_token" {
+  project   = var.project_id
+  secret_id = var.operator_token_secret_id
+}
+
+# The map keys are the exact Settings environment names. Keeping the data
+# sources count-gated means a default (Shopify-off) plan does not require the
+# four out-of-band secrets to exist.
+data "google_secret_manager_secret" "shopify" {
+  for_each = var.shopify_enabled ? {
+    MARGVIA_SHOPIFY_SHOP_DOMAIN    = var.shopify_shop_domain_secret_id
+    MARGVIA_SHOPIFY_ADMIN_TOKEN    = var.shopify_admin_token_secret_id
+    MARGVIA_SHOPIFY_WEBHOOK_SECRET = var.shopify_webhook_secret_secret_id
+    MARGVIA_SHOPIFY_LOCATION_ID    = var.shopify_location_id_secret_id
+  } : {}
+
+  project   = var.project_id
+  secret_id = each.value
 }
 
 # Telegram outbound channel (docs/telegram-channel.md): read-only references,

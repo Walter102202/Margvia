@@ -245,6 +245,24 @@ async def test_run_transaction_reads_own_writes_and_patch(store, fake_client):
     assert stored["budget"] == 100
 
 
+async def test_run_transaction_defers_put_and_patch_until_all_reads_complete(
+    store, fake_client
+):
+    await store.put("events", "evt_1", {"event_type": "goal.activated"})
+    await store.put("goals", "goal_1", {"status": "ACTIVE"})
+
+    async def txn_fn(txn):
+        await txn.put("detector_runs", "run_1", {"decision": "SUPPRESSED"})
+        await txn.patch("events", "evt_1", {"signal_worker": {"state_version": 1}})
+        return await txn.get("goals", "goal_1")
+
+    goal = await store.run_transaction(txn_fn)
+
+    assert goal["status"] == "ACTIVE"
+    assert fake_client.data["detector_runs"]["run_1"]["decision"] == "SUPPRESSED"
+    assert fake_client.data["events"]["evt_1"]["signal_worker"] == {"state_version": 1}
+
+
 async def test_run_transaction_reuses_explicit_reads_after_first_write(store, fake_client):
     await store.put("inventory", "sku1", {"on_hand": 10})
 
@@ -297,3 +315,137 @@ def test_explicit_project_wins_over_emulator_default(monkeypatch):
     settings = Settings(_env_file=None, google_cloud_project="margvia-demo")
     store = FirestoreDocumentStore(settings)
     assert store._client.project == "margvia-demo"
+
+
+# --- clear() -------------------------------------------------------------------
+#
+# A second fake, deliberately. FakeFirestoreClient above is a *query recorder*:
+# its stream() ignores filters so the translation tests can assert on what was
+# built. clear() is the opposite kind of contract — what actually gets deleted —
+# so it needs a fake that behaves like a database instead.
+
+
+class StoreSnapshot:
+    def __init__(self, ref: StoreDocRef, data: dict) -> None:
+        self.reference = ref
+        self._data = data
+
+    def to_dict(self) -> dict:
+        return copy.deepcopy(self._data)
+
+
+class StoreDocRef:
+    def __init__(self, collection: str, doc_id: str) -> None:
+        self.collection_id = collection
+        self.id = doc_id
+
+
+class StoreQuery:
+    def __init__(self, db: StoreDb, collection: str) -> None:
+        self._db = db
+        self._collection = collection
+        self._equals: list[tuple[str, Any]] = []
+        self._limit: int | None = None
+
+    def where(self, filter: Any = None) -> StoreQuery:  # noqa: A002 - firestore kwarg name
+        assert filter.op_string == "==", "the clear() path only ever filters on equality"
+        self._equals.append((filter.field_path, filter.value))
+        return self
+
+    def limit(self, n: int) -> StoreQuery:
+        self._limit = n
+        return self
+
+    def stream(self):
+        matches = [
+            StoreSnapshot(StoreDocRef(self._collection, doc_id), doc)
+            for doc_id, doc in self._db.data.get(self._collection, {}).items()
+            if all(doc.get(field) == value for field, value in self._equals)
+        ]
+        if self._limit is not None:
+            matches = matches[: self._limit]
+
+        async def _gen():
+            for snapshot in matches:
+                yield snapshot
+
+        return _gen()
+
+
+class StoreBatch:
+    def __init__(self, db: StoreDb) -> None:
+        self._db = db
+        self._deletes: list[StoreDocRef] = []
+
+    def delete(self, ref: StoreDocRef) -> None:
+        self._deletes.append(ref)
+
+    async def commit(self) -> None:
+        self._db.commits.append(len(self._deletes))
+        for ref in self._deletes:
+            self._db.data.get(ref.collection_id, {}).pop(ref.id, None)
+
+
+class StoreDb:
+    """Behaves like a database: honours equality filters and really deletes."""
+
+    def __init__(self, data: dict[str, dict[str, dict]] | None = None) -> None:
+        self.data = data or {}
+        self.commits: list[int] = []
+
+    def collection(self, name: str) -> StoreQuery:
+        return StoreQuery(self, name)
+
+    async def collections(self):
+        for name in list(self.data):
+            yield StoreQuery(self, name)
+
+    def batch(self) -> StoreBatch:
+        return StoreBatch(self)
+
+
+def store_over(db: StoreDb, settings, fixed_clock) -> FirestoreDocumentStore:
+    return FirestoreDocumentStore(settings, client=db, clock=fixed_clock)
+
+
+async def test_clear_deletes_only_this_stores_documents(settings, fixed_clock):
+    """The Lab reset runs behind a public route against a shared database, so
+    a document belonging to another store must survive it untouched."""
+    db = StoreDb(
+        {
+            "products": {
+                "p1": {"store_id": "demo_store"},
+                "p2": {"store_id": "demo_store"},
+                "other": {"store_id": "someone_else"},
+            },
+            "orders": {"o1": {"store_id": "demo_store"}},
+            "events": {"e1": {"store_id": "someone_else"}},
+        }
+    )
+
+    await store_over(db, settings, fixed_clock).clear()
+
+    assert db.data["products"] == {"other": {"store_id": "someone_else"}}
+    assert db.data["orders"] == {}
+    assert db.data["events"] == {"e1": {"store_id": "someone_else"}}
+
+
+async def test_clear_walks_a_collection_larger_than_one_batch(settings, fixed_clock):
+    """Firestore refuses a write batch over 500 operations, and the seeded demo
+    store is an order of magnitude past that (8k+ documents), so the walk has to
+    survive its own deletes rather than paginate a cursor they invalidate."""
+    db = StoreDb({"sessions": {f"s{i}": {"store_id": "demo_store"} for i in range(1201)}})
+
+    await store_over(db, settings, fixed_clock).clear()
+
+    assert db.data["sessions"] == {}
+    assert db.commits == [500, 500, 201]
+    assert max(db.commits) <= 500
+
+
+async def test_clear_on_an_empty_database_writes_nothing(settings, fixed_clock):
+    db = StoreDb({"products": {}, "orders": {}})
+
+    await store_over(db, settings, fixed_clock).clear()
+
+    assert db.commits == []

@@ -1158,9 +1158,10 @@ def build_model(backend: str) -> Any:
         )
     if backend == "vertex":
         os.environ.setdefault("GOOGLE_GENAI_USE_VERTEXAI", "1")
-        os.environ.setdefault(
-            "GOOGLE_CLOUD_LOCATION", os.environ.get("MARGVIA_GOOGLE_CLOUD_LOCATION", "us-central1")
-        )
+        # "global", not MARGVIA_GOOGLE_CLOUD_LOCATION: that variable is the Cloud
+        # Tasks/Run region, while gemini-3.7-flash is served only from the Vertex
+        # multi-region "global" endpoint (a regional location 404s).
+        os.environ.setdefault("GOOGLE_CLOUD_LOCATION", "global")
         if not os.environ.get("GOOGLE_CLOUD_PROJECT"):
             raise SystemExit(
                 "--backend vertex requires GOOGLE_CLOUD_PROJECT (and gcloud ADC); "

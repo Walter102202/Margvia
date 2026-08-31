@@ -8,6 +8,7 @@ from margvia_platform.ports import Platform
 from ..deps import get_platform, get_sandbox_service
 from ..domain.event_service import EventIngestError
 from ..domain.sandbox_service import InjectPerturbationIn, SandboxError, SandboxService
+from ..security import require_operator
 from .authority import require_simulated_store
 
 router = APIRouter(prefix="/v1/sandbox", tags=["sandbox"])
@@ -22,7 +23,7 @@ async def list_perturbations(sandbox: Sandbox) -> dict:
     return await sandbox.catalog()
 
 
-@router.post("/perturbations/{recipe_id}")
+@router.post("/perturbations/{recipe_id}", dependencies=[Depends(require_operator)])
 async def inject_perturbation(
     recipe_id: str,
     body: InjectPerturbationIn,

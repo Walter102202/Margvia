@@ -269,7 +269,9 @@ async def load_run_context(
                     inventory,
                     snapshot.as_of,
                     authority=(
-                        "shopify" if platform.settings.shopify_enabled else "simulated"
+                        "shopify"
+                        if platform.settings.shopify_authoritative
+                        else "simulated"
                     ),
                 )
                 available = projection.available

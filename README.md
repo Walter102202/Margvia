@@ -163,35 +163,48 @@ The model is stateless (one ADK session per bounded run); the action ledger is t
 
 ## Connecting Google Cloud
 
-Everything GCP-facing is implemented and unit-tested with fakes; connecting a real project is configuration only:
+The reproducible cloud path is:
 
-1. Create a project + billing, `gcloud auth application-default login`.
-2. `terraform apply` (infra as code).
-3. Build & push the four images, deploy Cloud Run.
-4. Flip the environment matrix (`MARGVIA_STORE=firestore`, `MARGVIA_BUS=pubsub`, `MARGVIA_MODEL_BACKEND=vertex`, …).
-5. Vertex smoke test + eval suite on `--backend vertex`.
+1. Authenticate with `gcloud auth application-default login`, select the billed
+   project, and create the versioned remote-state bucket.
+2. Create the internal, operator and four Shopify Secret Manager entries using
+   [the no-history commands](infra/deploy/deploy.md#21-runtime-secrets).
+3. Initialize Terraform with that bucket and bootstrap Artifact Registry:
+   `terraform apply -target=google_artifact_registry_repository.margvia`.
+4. Tag the reviewed commit (`git rev-parse --short=12 HEAD`) and run
+   `infra/deploy/build-cloud.sh <PROJECT_ID> us-central1 margvia <TAG>`.
+5. Save a fresh plan with that same `image_tag`, `shopify_enabled=true` and
+   independently pinned `runtime_secret_versions`; review it, then
+   `terraform apply margvia.tfplan`.
+6. Read the URLs with `terraform output`; bootstrap configuration, sync the
+   Shopify catalog, import real order history, activate a Vertex-compiled goal,
+   and send one signed Shopify event through the deployed pipeline.
 
-The step-by-step runbook with the exact env flip table is **[docs/gcp-connection.md](docs/gcp-connection.md)**.
+Exact commands, authentication headers, verification and rollback are in
+**[infra/deploy/deploy.md](infra/deploy/deploy.md)**; the complete environment
+matrix is in **[docs/gcp-connection.md](docs/gcp-connection.md)**. The system
+architecture diagram is committed as rendered Mermaid in
+**[docs/architecture.md](docs/architecture.md)**.
 
 ## Hackathon submission checklist (PRD §32)
 
 | Item | Status |
 | --- | --- |
 | New repository created during the submission period | ✅ Done |
-| Gemini 3.7 Flash used through Vertex AI | ⏳ Pending GCP connection (model string + Vertex switch wired; local runtime runs use a real model through LiteLLM on the same ADK path) |
+| Gemini 3.7 Flash used through Vertex AI | ✅ Done (goal compilation, daily review and incident planning verified on the deployed ADK path) |
 | Google ADK used in the agent runtime | ✅ Done (google-adk graph is the real execution path locally too) |
-| Cloud Run deployment works | ⏳ Pending GCP connection (Dockerfiles + Terraform in the parallel infra task) |
-| Firestore / Pub/Sub / Cloud Tasks / Scheduler demonstrated | ⏳ Pending GCP connection (adapters implemented and unit-tested with fakes) |
+| Cloud Run deployment works | ✅ Done (four ready, scale-to-zero services; [hosted app](https://margvia-web-308392207203.us-central1.run.app/)) |
+| Firestore / Pub/Sub / Cloud Tasks / Scheduler demonstrated | ✅ Done (Shopify event pipeline, merchant instruction and scheduled daily review exercised on GCP) |
 | App supports English | ✅ Done (English-only UI, docs and data) |
-| Hosted URL provided | ⏳ Pending GCP connection |
+| Hosted URL provided | ✅ Done ([Cloud Run web app](https://margvia-web-308392207203.us-central1.run.app/)) |
 | Public repository provided, or judge access granted | ⏳ Pending (submission-time step) |
 | README contains local and cloud spin-up instructions | ✅ Done (this file + docs/gcp-connection.md) |
-| Architecture diagram committed, including observability layers | ⏳ Pending (Mermaid sources in docs/architecture.md; the committed image is owed — PRD §29) |
+| Architecture diagram committed, including observability layers | ✅ Done (rendered Mermaid topology, event flow, ADK graph and observability layers in docs/architecture.md) |
 | Data sources and synthetic data generation documented | ✅ Done (scenarios/seed_store/generate.py, deterministic seed 20260819) |
 | Four-minute maximum public YouTube/Vimeo video | ⏳ Pending (script ready: docs/demo-script.md) |
-| Video shows problem, value proposition, live execution and Google Cloud proof | ⏳ Pending GCP connection |
-| Video or demo shows Cloud Trace, action ledger and cost summary evidence | ⏳ Pending GCP connection (action ledger + cost summaries already visible locally) |
-| Devpost description reflects actual implemented behavior | ⏳ Pending (facts-only skeleton: docs/devpost-story.md) |
+| Video shows problem, value proposition, live execution and Google Cloud proof | ⏳ Pending recording (deployed proof is ready) |
+| Video or demo shows Cloud Trace, action ledger and cost summary evidence | ⏳ Pending recording (all three are live on GCP) |
+| Devpost description reflects actual implemented behavior | ✅ Done (facts-only draft: docs/devpost-story.md; repo/video links still need submission-time values) |
 | Submission remains unchanged during judging | ⏳ Pending (submission-time step) |
 
 ## Working on this repository

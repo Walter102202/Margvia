@@ -5,7 +5,11 @@ authentication behavior of the whole system.
 """
 
 import pytest
-from margvia_platform.security import internal_request_allowed, verify_shopify_webhook
+from margvia_platform.security import (
+    internal_request_allowed,
+    operator_request_allowed,
+    verify_shopify_webhook,
+)
 from margvia_platform.settings import Settings
 
 TOKEN = "shared-secret"
@@ -39,6 +43,30 @@ def test_internal_request_allowed(
     mode: str, internal_token: str | None, authorization: str | None, allowed: bool
 ) -> None:
     assert internal_request_allowed(make_settings(mode), internal_token, authorization) is allowed
+
+
+def test_internal_request_allowed_can_disable_the_gcp_bearer_branch() -> None:
+    """A public Commerce API must not trust the IAM-only bearer shortcut."""
+    assert (
+        internal_request_allowed(
+            make_settings("gcp"),
+            None,
+            "Bearer some-oidc-token",
+            allow_gcp_bearer=False,
+        )
+        is False
+    )
+
+
+def test_internal_request_allowed_never_authorizes_two_missing_tokens() -> None:
+    settings = Settings.model_construct(mode="local", internal_token=None)
+    assert internal_request_allowed(settings, None, None) is False
+
+
+def test_operator_request_allowed_fails_closed_when_gcp_token_is_not_configured() -> None:
+    settings = Settings(_env_file=None, mode="gcp", operator_token=None)
+    assert operator_request_allowed(settings, None) is False
+    assert operator_request_allowed(settings, "attacker-token") is False
 
 
 class TestVerifyShopifyWebhook:

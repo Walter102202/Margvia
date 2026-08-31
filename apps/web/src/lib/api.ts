@@ -79,6 +79,8 @@ export interface ScenarioEventList {
 }
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001";
+const OPERATOR_HEADER = "X-Margvia-Operator";
+const OPERATOR_TOKEN_SESSION_KEY = "margvia.operator-token";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -132,11 +134,47 @@ async function requestUrl<T>(
   return body as T;
 }
 
-const request = <T>(
+const request = async <T>(
   path: string,
   init: RequestInit = {},
   extraHeaders: Record<string, string> = {},
-): Promise<T> => requestUrl<T>(`${API_BASE}${path}`, path, init, extraHeaders);
+): Promise<T> => {
+  const method = (init.method ?? "GET").toUpperCase();
+  const isMutation = !["GET", "HEAD", "OPTIONS"].includes(method);
+  const isInternal = Object.keys(extraHeaders).some(
+    (name) => name.toLowerCase() === "x-margvia-internal",
+  );
+  let operatorHeaders: Record<string, string> = {};
+  if (
+    process.env.NEXT_PUBLIC_REQUIRE_OPERATOR_TOKEN === "true" &&
+    isMutation &&
+    !isInternal
+  ) {
+    if (typeof window === "undefined") {
+      throw new ApiError(401, "Operator access code required", path);
+    }
+    let token = window.sessionStorage.getItem(OPERATOR_TOKEN_SESSION_KEY)?.trim() ?? "";
+    if (!token) {
+      token = window.prompt("Enter the Margvia demo access code")?.trim() ?? "";
+    }
+    if (!token) {
+      throw new ApiError(401, "Operator access code required", path);
+    }
+    window.sessionStorage.setItem(OPERATOR_TOKEN_SESSION_KEY, token);
+    operatorHeaders = { [OPERATOR_HEADER]: token };
+  }
+  try {
+    return await requestUrl<T>(`${API_BASE}${path}`, path, init, {
+      ...operatorHeaders,
+      ...extraHeaders,
+    });
+  } catch (error) {
+    if (operatorHeaders[OPERATOR_HEADER] && error instanceof ApiError && error.status === 401) {
+      window.sessionStorage.removeItem(OPERATOR_TOKEN_SESSION_KEY);
+    }
+    throw error;
+  }
+};
 
 const post = <T>(path: string, body?: unknown): Promise<T> =>
   request<T>(path, { method: "POST", body: body !== undefined ? JSON.stringify(body) : "{}" });

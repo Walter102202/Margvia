@@ -41,6 +41,7 @@ from .conftest import (
 )
 
 AGENT_RUNTIME_URL = "http://agent-runtime"
+OPERATOR_TOKEN = "test-operator-token"
 
 
 # --- helpers ------------------------------------------------------------------------------------
@@ -82,6 +83,7 @@ def build_platform(mode: Literal["local", "gcp"]) -> Platform:
         telemetry="off",
         store_id=STORE_ID,
         internal_token=INTERNAL_TOKEN,
+        operator_token=OPERATOR_TOKEN,
         agent_runtime_url=AGENT_RUNTIME_URL,
     )
     return Platform(
@@ -137,7 +139,11 @@ def compile_client(header_recording_stub: FastAPI, tmp_path):
 
 
 async def compile_once(client: httpx.AsyncClient, text: str = "Maximize revenue this week"):
-    return await client.post("/v1/goals/compile", json={"source_text": text})
+    return await client.post(
+        "/v1/goals/compile",
+        json={"source_text": text},
+        headers={"X-Margvia-Operator": OPERATOR_TOKEN},
+    )
 
 
 # --- gcp mode attaches the bearer -----------------------------------------------------------------

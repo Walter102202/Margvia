@@ -8,6 +8,7 @@ from margvia_platform.ports import Platform
 from ..deps import get_platform, get_scenario_engine
 from ..domain.causal_feed_service import assemble_causal_feed
 from ..domain.scenario_engine import ScenarioEngine, ScenarioError
+from ..security import require_operator
 from .authority import require_simulated_store
 
 router = APIRouter(prefix="/v1/scenarios", tags=["scenario-lab"])
@@ -26,7 +27,7 @@ async def list_scenarios(engine: Engine) -> dict:
     return {"scenarios": scenarios, "count": len(scenarios)}
 
 
-@router.post("/{scenario_id}/reset")
+@router.post("/{scenario_id}/reset", dependencies=[Depends(require_operator)])
 async def reset_scenario(
     scenario_id: str,
     engine: Engine,
@@ -39,7 +40,7 @@ async def reset_scenario(
         raise _http(exc) from exc
 
 
-@router.post("/{scenario_id}/run")
+@router.post("/{scenario_id}/run", dependencies=[Depends(require_operator)])
 async def run_scenario(
     scenario_id: str,
     engine: Engine,
@@ -55,7 +56,7 @@ async def run_scenario(
         raise _http(exc) from exc
 
 
-@router.post("/{scenario_id}/step")
+@router.post("/{scenario_id}/step", dependencies=[Depends(require_operator)])
 async def step_scenario(
     scenario_id: str,
     engine: Engine,
@@ -71,7 +72,7 @@ async def step_scenario(
         raise _http(exc) from exc
 
 
-@router.post("/{scenario_id}/pause")
+@router.post("/{scenario_id}/pause", dependencies=[Depends(require_operator)])
 async def pause_scenario(scenario_id: str, engine: Engine) -> dict:
     try:
         return engine.with_clock(await engine.pause(scenario_id))
@@ -79,7 +80,7 @@ async def pause_scenario(scenario_id: str, engine: Engine) -> dict:
         raise _http(exc) from exc
 
 
-@router.post("/{scenario_id}/continue")
+@router.post("/{scenario_id}/continue", dependencies=[Depends(require_operator)])
 async def continue_scenario(
     scenario_id: str,
     engine: Engine,

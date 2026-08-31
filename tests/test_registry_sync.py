@@ -427,3 +427,35 @@ def test_both_merchant_surfaces_count_a_change_the_same_way():
     assert console_count == brief_count == 2
     assert sentence is not None
     assert sentence.startswith("Since activation Margvia made two changes; latest: ")
+def test_vertex_location_is_a_multi_region_endpoint_not_the_deploy_region():
+    """Two different "locations" ride in the same Cloud Run service and mean
+    opposite things. MARGVIA_GOOGLE_CLOUD_LOCATION is the Cloud Tasks queue
+    path and must be the deploy region; GOOGLE_CLOUD_LOCATION is the Vertex
+    client's endpoint, and `gemini-3.7-flash` is published on the multi-region
+    endpoints (global/us/eu), not on individual regions -- us-central1 answers
+    404 on the first generateContent call.
+
+    Collapsing the two onto var.region reads as a tidy-up and breaks every ADK
+    stage on the first live run, with nothing local reproducing it: the fake
+    backend never calls Vertex.
+    """
+    run = (REPO_ROOT / "infra/terraform/run.tf").read_text(encoding="utf-8")
+    variables = (REPO_ROOT / "infra/terraform/variables.tf").read_text(encoding="utf-8")
+
+    shared = _terraform_block(run, "margvia_gcp_env = {")
+    assert "MARGVIA_GOOGLE_CLOUD_LOCATION       = var.region" in shared
+
+    agent_runtime = _terraform_block(run, 'resource "google_cloud_run_v2_service" "agent_runtime"')
+    # Read the value paired with that exact env name rather than a text block:
+    # `env {}` closes at a shallower indent than its own fields, so a block
+    # scan here would overrun into the next resource and pass by accident.
+    paired = re.search(
+        r'name\s*=\s*"GOOGLE_CLOUD_LOCATION"\s*\n\s*value\s*=\s*(\S+)', agent_runtime
+    )
+    assert paired is not None, "agent_runtime must set GOOGLE_CLOUD_LOCATION"
+    assert paired.group(1) == "var.vertex_location", paired.group(1)
+
+    vertex_location = _terraform_block(variables, 'variable "vertex_location"')
+    assert 'default     = "global"' in vertex_location
+    # A regional value must fail at plan time, not on the first live model call.
+    assert 'contains(["global", "us", "eu"], var.vertex_location)' in vertex_location

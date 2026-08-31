@@ -11,6 +11,27 @@ variable "region" {
   default     = "us-central1"
 }
 
+variable "vertex_location" {
+  description = <<-EOT
+    Vertex AI location for the google-genai/ADK backend (GOOGLE_CLOUD_LOCATION on
+    agent_runtime only). This is deliberately NOT var.region: the primary model
+    (gemini-3.7-flash) is published on the multi-region endpoints "global", "us"
+    and "eu", not on individual regions -- us-central1 answers 404 on the first
+    generateContent call. Every other Google location (Cloud Run, Pub/Sub, Cloud
+    Tasks, Scheduler, Artifact Registry, MARGVIA_GOOGLE_CLOUD_LOCATION) stays on
+    var.region.
+  EOT
+  type        = string
+  default     = "global"
+
+  validation {
+    # A regional value here fails only on the first live model call, long after
+    # apply reports success. Fail at plan time instead.
+    condition     = contains(["global", "us", "eu"], var.vertex_location)
+    error_message = "vertex_location must be a Vertex multi-region endpoint: global, us or eu (a region such as us-central1 404s for gemini-3.7-flash)."
+  }
+}
+
 variable "firestore_location_id" {
   description = "Firestore database location (regional keeps latency and cost low for the demo)."
   type        = string
@@ -54,6 +75,85 @@ variable "internal_token_secret_id" {
   EOT
   type        = string
   default     = "margvia-internal-token"
+}
+
+variable "runtime_secret_versions" {
+  description = <<-EOT
+    Independently pinned Secret Manager versions for the internal token,
+    operator token and Shopify connection. Override only the secret being
+    rotated; every omitted field retains "latest" for local/default plans.
+    Production deploys should pin every enabled field so each rotation produces
+    a reviewable Cloud Run revision without coupling unrelated secrets.
+  EOT
+  type = object({
+    internal_token         = optional(string, "latest")
+    operator_token         = optional(string, "latest")
+    shopify_shop_domain    = optional(string, "latest")
+    shopify_admin_token    = optional(string, "latest")
+    shopify_webhook_secret = optional(string, "latest")
+    shopify_location_id    = optional(string, "latest")
+  })
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for version in [
+        var.runtime_secret_versions.internal_token,
+        var.runtime_secret_versions.operator_token,
+        var.runtime_secret_versions.shopify_shop_domain,
+        var.runtime_secret_versions.shopify_admin_token,
+        var.runtime_secret_versions.shopify_webhook_secret,
+        var.runtime_secret_versions.shopify_location_id,
+      ] : length(trimspace(version)) > 0
+    ])
+    error_message = "Runtime secret versions must be non-empty Secret Manager versions."
+  }
+}
+
+variable "operator_token_secret_id" {
+  description = <<-EOT
+    Secret Manager secret id holding the MARGVIA_OPERATOR_TOKEN used by the
+    public commerce API. Created OUT OF BAND so its value never enters
+    Terraform state; only commerce_api can read it.
+  EOT
+  type        = string
+  default     = "margvia-operator-token"
+}
+
+# --- Shopify connection (docs/shopify-connection.md) -----------------------
+
+variable "shopify_enabled" {
+  description = <<-EOT
+    Enable the real Shopify bridge on commerce_api. Off by default so ordinary
+    plans do not resolve or mount store credentials; the judged GCP deploy opts
+    in explicitly with -var="shopify_enabled=true".
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "shopify_shop_domain_secret_id" {
+  description = "Secret Manager id holding MARGVIA_SHOPIFY_SHOP_DOMAIN."
+  type        = string
+  default     = "margvia-shopify-shop-domain"
+}
+
+variable "shopify_admin_token_secret_id" {
+  description = "Secret Manager id holding MARGVIA_SHOPIFY_ADMIN_TOKEN."
+  type        = string
+  default     = "margvia-shopify-admin-token"
+}
+
+variable "shopify_webhook_secret_secret_id" {
+  description = "Secret Manager id holding MARGVIA_SHOPIFY_WEBHOOK_SECRET."
+  type        = string
+  default     = "margvia-shopify-webhook-secret"
+}
+
+variable "shopify_location_id_secret_id" {
+  description = "Secret Manager id holding MARGVIA_SHOPIFY_LOCATION_ID."
+  type        = string
+  default     = "margvia-shopify-location-id"
 }
 
 # --- Telegram outbound decision channel (docs/telegram-channel.md) -----------

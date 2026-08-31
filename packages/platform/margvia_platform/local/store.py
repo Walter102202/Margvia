@@ -91,8 +91,13 @@ class InMemoryDocumentStore:
         doc["_updated_at"] = self._clock.now().isoformat()
         return doc
 
-    def clear(self) -> None:
-        """Remove every document from every collection (Scenario Lab reset)."""
+    async def clear(self) -> None:
+        """Remove every document from every collection (Scenario Lab reset).
+
+        Async only to match the port: the Firestore adapter has to delete over
+        the network, and one signature for both keeps the call site identical
+        in local and GCP mode.
+        """
         self._collections.clear()
 
     # -- DocumentStore port ----------------------------------------------

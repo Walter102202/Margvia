@@ -534,11 +534,6 @@ class ScenarioEngine:
         """
         definition = self.load_scenario(scenario_id)
         with business_span("scenario.reset", {"scenario_id": scenario_id}):
-            clear = getattr(self._store, "clear", None)
-            if clear is None:
-                raise ScenarioError(
-                    409, "scenario reset requires the in-memory store (local mode)"
-                )
             wiped = await self._current_goal()
             wiped_goal = (
                 {
@@ -552,7 +547,7 @@ class ScenarioEngine:
             for task in self._tasks.values():
                 task.cancel()
             self._tasks.clear()
-            clear()
+            await self._store.clear()
             counts = await self.load_seed()
             run_id = new_id("scn")
             # Day 0 opens at 08:00 UTC of today, whatever the wall clock reads

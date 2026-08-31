@@ -48,6 +48,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -98,6 +99,16 @@ class StepResult:
     seconds: float
     code: int
     output: str | None  # captured stdout+stderr of a buffered step; None when streamed
+
+
+def write_output(stream: TextIO, value: str) -> None:
+    """Write buffered tool output even when the console cannot encode Unicode."""
+    writer = stream.write
+    try:
+        writer(value)
+    except UnicodeEncodeError:
+        encoding = getattr(stream, "encoding", None) or "utf-8"
+        writer(value.encode(encoding, errors="replace").decode(encoding))
 
 
 def build_lanes(py: bool, web: bool, web_build: bool, *, pytest_workers: int) -> list[Lane] | None:
@@ -193,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
         for result in results:
             if result.output is not None:
                 print(f"\n=== {result.name}", flush=True)
-                sys.stdout.write(result.output)
+                write_output(sys.stdout, result.output)
                 sys.stdout.flush()
 
     print("\n--- check summary ---")

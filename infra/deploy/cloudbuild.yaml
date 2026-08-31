@@ -1,0 +1,81 @@
+# Build and push the four Margvia images without a local Docker daemon.
+#
+#   gcloud builds submit --config infra/deploy/cloudbuild.yaml \
+#     --substitutions _COMMERCE_API_URL=https://margvia-commerce-api-<num>.<region>.run.app .
+#
+# infra/deploy/build-cloud.sh wraps this and resolves the URL for you. The
+# three Python images build concurrently (waitFor: ['-']); the web image is the
+# long pole, so it starts first.
+
+substitutions:
+  _REGION: us-central1
+  _REPO: margvia
+  _TAG: latest
+  # _COMMERCE_API_URL is deliberately NOT defaulted here. NEXT_PUBLIC_* is
+  # inlined into the client bundle at build time and cannot be changed by a
+  # runtime env var, so a default would bake a wrong URL into a shipped image
+  # and every fetch in the deployed Console would silently go nowhere. With no
+  # default, submitting without the substitution fails at once instead.
+  # build-cloud.sh computes it: Cloud Run URLs are deterministic,
+  # https://<service>-<project-number>.<region>.run.app
+
+options:
+  machineType: E2_HIGHCPU_8
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: 3600s
+
+steps:
+  - id: web
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['-']
+    args:
+      - build
+      - -f
+      - infra/deploy/Dockerfile.web
+      - --build-arg
+      - NEXT_PUBLIC_API_URL=${_COMMERCE_API_URL}
+      - --build-arg
+      - NEXT_PUBLIC_REQUIRE_OPERATOR_TOKEN=true
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/web:${_TAG}
+      - .
+
+  - id: commerce-api
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['-']
+    args:
+      - build
+      - -f
+      - infra/deploy/Dockerfile.commerce_api
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/commerce-api:${_TAG}
+      - .
+
+  - id: signal-worker
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['-']
+    args:
+      - build
+      - -f
+      - infra/deploy/Dockerfile.signal_worker
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/signal-worker:${_TAG}
+      - .
+
+  - id: agent-runtime
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['-']
+    args:
+      - build
+      - -f
+      - infra/deploy/Dockerfile.agent_runtime
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/agent-runtime:${_TAG}
+      - .
+
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/commerce-api:${_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/signal-worker:${_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/agent-runtime:${_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/web:${_TAG}

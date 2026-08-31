@@ -10,6 +10,9 @@ node_modules/
 *.tsbuildinfo
 .terraform/
 *.tfstate*
+# Saved plans: binary, tied to one state serial, and they inline resolved
+# variable values (env vars, secret refs). Never commit one.
+*.tfplan
 .DS_Store
 /.worktrees/
 .superpowers/

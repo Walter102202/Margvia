@@ -23,6 +23,7 @@ from ..domain.storefront_purchase_service import (
     StorefrontPurchaseResult,
     StorefrontPurchaseService,
 )
+from ..security import require_operator
 
 router = APIRouter(prefix="/v1", tags=["storefront"])
 
@@ -90,6 +91,7 @@ Purchases = Annotated[
     "/storefront/purchases",
     response_model=StorefrontPurchaseResult,
     status_code=201,
+    dependencies=[Depends(require_operator)],
 )
 async def create_storefront_purchase(
     body: StorefrontPurchaseIn,

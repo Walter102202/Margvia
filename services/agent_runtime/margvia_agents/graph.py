@@ -189,6 +189,171 @@ def output_token_limit(
     return planner if stage_name == PLANNER_STAGE_NAME else default
 
 
+def google_genai_output_schema(output_schema: type[BaseModel]) -> dict[str, Any]:
+    """Return the strict model's schema in the subset Google GenAI accepts.
+
+    ``google-genai`` resolves Pydantic references before validating the schema
+    with :class:`google.genai.types.Schema`. The provider does not support
+    numeric ``exclusiveMinimum``/``exclusiveMaximum`` keywords or
+    discriminated-union ``oneOf``/``discriminator`` metadata, and requires an
+    ``anyOf`` node to contain no sibling fields. The closest supported inclusive
+    bounds and bare ``anyOf`` alternatives still guide structured generation;
+    the original Pydantic model remains the authoritative, strict validator.
+    """
+    schema = output_schema.model_json_schema()
+
+    definitions = schema.get("$defs")
+
+    def expose_typed_tool_parameters(
+        definition_name: str,
+        *,
+        excluded_tools: frozenset[str] = frozenset(),
+        policy_only_keys: dict[str, frozenset[str]] | None = None,
+    ) -> None:
+        """Replace a provider-only free-form parameter dict with gateway shapes."""
+        if not isinstance(definitions, dict):
+            return
+        target = definitions.get(definition_name)
+        properties = target.get("properties") if isinstance(target, dict) else None
+        parameters = properties.get("parameters") if isinstance(properties, dict) else None
+        if not (
+            isinstance(parameters, dict)
+            and parameters.get("additionalProperties") is True
+        ):
+            return
+
+        tool_schema = properties.get("tool")
+        tool_enum = tool_schema.get("enum") if isinstance(tool_schema, dict) else None
+        if isinstance(tool_enum, list) and excluded_tools:
+            tool_schema["enum"] = [tool for tool in tool_enum if tool not in excluded_tools]
+
+        from margvia_tools.params import PARAM_MODELS
+
+        alternatives: list[dict[str, str]] = []
+        for tool, model in PARAM_MODELS.items():
+            if tool in excluded_tools:
+                continue
+            definition = model.model_json_schema()
+            nested_definitions = definition.pop("$defs", {})
+            for name, nested in nested_definitions.items():
+                existing = definitions.get(name)
+                if existing is not None and existing != nested:
+                    raise ValueError(f"conflicting provider schema definition {name!r}")
+                definitions[name] = nested
+
+            for key in (policy_only_keys or {}).get(tool, frozenset()):
+                definition.setdefault("properties", {}).setdefault(
+                    key,
+                    {
+                        "description": "Proposal-only policy context; not sent to the gateway.",
+                        "title": key.replace("_", " ").title(),
+                        "type": "number",
+                    },
+                )
+
+            name = model.__name__
+            existing = definitions.get(name)
+            if existing is not None and existing != definition:
+                raise ValueError(f"conflicting provider schema definition {name!r}")
+            definitions[name] = definition
+            alternatives.append({"$ref": f"#/$defs/{name}"})
+
+        required = target.setdefault("required", [])
+        if "parameters" not in required:
+            required.append("parameters")
+        properties["parameters"] = {
+            "anyOf": alternatives,
+        }
+
+    # These runtime models intentionally retain a plain dict: their validators
+    # select the gateway model from ``tool`` and preserve the audited payload.
+    # A plain dict reaches Vertex with no named fields, so structured decoding
+    # can only produce ``parameters={}``. The provider gets the complete typed
+    # registry while Pydantic remains the authoritative validator after the call.
+    if isinstance(definitions, dict) and "PlannedStep" in definitions:
+        # Local import avoids a graph -> agents cycle during module load; this
+        # branch exists only in CandidatePlanSet's schema.
+        from .agents.schemas import POLICY_ONLY_PARAMETER_KEYS
+
+        expose_typed_tool_parameters(
+            "PlannedStep", policy_only_keys=POLICY_ONLY_PARAMETER_KEYS
+        )
+        # Gemini 3.7 rejects the otherwise valid nested planner schema when the
+        # bounded steps array wraps the typed parameter union. Removing this
+        # provider-only hint keeps every concrete tool shape while Pydantic and
+        # the prompt still enforce the authoritative 0-3 step contract.
+        planned_plan = definitions.get("PlannedPlan")
+        planned_properties = (
+            planned_plan.get("properties") if isinstance(planned_plan, dict) else None
+        )
+        steps = (
+            planned_properties.get("steps")
+            if isinstance(planned_properties, dict)
+            else None
+        )
+        if isinstance(steps, dict):
+            steps.pop("maxItems", None)
+    expose_typed_tool_parameters(
+        "ExecuteActionDirective", excluded_tools=frozenset({"rollback_action"})
+    )
+
+    def adapt(node: Any) -> None:
+        if isinstance(node, list):
+            for item in node:
+                adapt(item)
+            return
+        if not isinstance(node, dict):
+            return
+
+        if "exclusiveMinimum" in node:
+            boundary = node.pop("exclusiveMinimum")
+            node["minimum"] = max(node.get("minimum", boundary), boundary)
+        if "exclusiveMaximum" in node:
+            boundary = node.pop("exclusiveMaximum")
+            node["maximum"] = min(node.get("maximum", boundary), boundary)
+        if "oneOf" in node:
+            if "anyOf" in node:
+                raise ValueError("provider schema cannot combine oneOf and anyOf")
+            node["anyOf"] = node.pop("oneOf")
+        node.pop("discriminator", None)
+
+        for value in node.values():
+            adapt(value)
+
+        # Pydantic wraps an optional discriminated union as
+        # anyOf([{oneOf: model refs}, {type: null}]). google-genai's
+        # handle_null_fields flattens the sole non-null item by copying its
+        # nested anyOf and then accidentally deleting that same key. Flatten it
+        # here instead, preserving all non-null model alternatives. The field's
+        # absence represents None because Pydantic did not put it in ``required``.
+        any_of = node.get("anyOf")
+        if isinstance(any_of, list) and len(any_of) == 2:
+            null_items = [
+                item
+                for item in any_of
+                if isinstance(item, dict) and item.get("type") == "null"
+            ]
+            nested_items = [
+                item
+                for item in any_of
+                if isinstance(item, dict) and isinstance(item.get("anyOf"), list)
+            ]
+            if len(null_items) == 1 and len(nested_items) == 1:
+                nested = nested_items[0]
+                node["anyOf"] = nested["anyOf"]
+
+        # Vertex rejects any sibling whatsoever beside anyOf, even fields that
+        # google.genai.types.Schema accepts locally (title, default, nullable,
+        # type). Every alternative already carries its own concrete type.
+        if "anyOf" in node:
+            alternatives = node["anyOf"]
+            node.clear()
+            node["anyOf"] = alternatives
+
+    adapt(schema)
+    return schema
+
+
 class StageInvoker:
     """Runs one LLM stage at a time through the real ADK Runner.
 
@@ -239,7 +404,7 @@ class StageInvoker:
             name=spec.name,
             model=self._model,
             instruction=spec.instruction,
-            output_schema=spec.output_schema,
+            output_schema=google_genai_output_schema(spec.output_schema),
             include_contents="none",
             generate_content_config=config,
         )

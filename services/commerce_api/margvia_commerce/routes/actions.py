@@ -9,6 +9,7 @@ from margvia_platform.ports import Platform
 from margvia_tools.executor import ToolGateway
 
 from ..deps import get_gateway, get_platform
+from ..security import require_operator
 
 router = APIRouter(prefix="/v1/actions", tags=["actions"])
 
@@ -26,7 +27,7 @@ async def get_action(
     return doc
 
 
-@router.post("/{action_id}/rollback")
+@router.post("/{action_id}/rollback", dependencies=[Depends(require_operator)])
 async def rollback_action(
     action_id: str,
     platform: Annotated[Platform, Depends(get_platform)],

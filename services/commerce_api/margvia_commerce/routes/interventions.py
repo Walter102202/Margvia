@@ -21,7 +21,7 @@ from ..domain.intervention_service import (
     InterventionService,
     MerchantMessageCommand,
 )
-from ..security import require_internal
+from ..security import require_internal, require_operator
 
 router = APIRouter(prefix="/v1/incidents", tags=["merchant-intervention"])
 goal_router = APIRouter(prefix="/v1/goals", tags=["goal-amendments"])
@@ -36,7 +36,11 @@ GoalAmendments = Annotated[
 ]
 
 
-@router.post("/{incident_id}/messages", status_code=202)
+@router.post(
+    "/{incident_id}/messages",
+    status_code=202,
+    dependencies=[Depends(require_operator)],
+)
 async def submit_message(
     incident_id: str, body: MerchantMessageCommand, service: Interventions
 ) -> dict:
@@ -87,7 +91,10 @@ async def propose_goal_amendment(
         _raise_amendment_error(exc)
 
 
-@goal_router.post("/{goal_id}/amendments/{amendment_id}/confirm")
+@goal_router.post(
+    "/{goal_id}/amendments/{amendment_id}/confirm",
+    dependencies=[Depends(require_operator)],
+)
 async def confirm_goal_amendment(
     goal_id: str,
     amendment_id: str,
@@ -101,7 +108,10 @@ async def confirm_goal_amendment(
         _raise_amendment_error(exc)
 
 
-@goal_router.post("/{goal_id}/amendments/{amendment_id}/decline")
+@goal_router.post(
+    "/{goal_id}/amendments/{amendment_id}/decline",
+    dependencies=[Depends(require_operator)],
+)
 async def decline_goal_amendment(
     goal_id: str,
     amendment_id: str,

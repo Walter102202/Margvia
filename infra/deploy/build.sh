@@ -55,7 +55,9 @@ build_and_push() {
 build_and_push commerce-api Dockerfile.commerce_api
 build_and_push signal-worker Dockerfile.signal_worker
 build_and_push agent-runtime Dockerfile.agent_runtime
-build_and_push web Dockerfile.web --build-arg "NEXT_PUBLIC_API_URL=${COMMERCE_API_URL}"
+build_and_push web Dockerfile.web \
+  --build-arg "NEXT_PUBLIC_API_URL=${COMMERCE_API_URL}" \
+  --build-arg "NEXT_PUBLIC_REQUIRE_OPERATOR_TOKEN=true"
 
 echo "All four images pushed to ${REGISTRY} with tag ${TAG}."
 echo "Next: terraform apply (see infra/deploy/deploy.md)."

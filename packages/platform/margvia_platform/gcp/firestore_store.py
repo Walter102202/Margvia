@@ -23,6 +23,9 @@ T = TypeVar("T")
 
 _EMULATOR_DEFAULT_PROJECT = "margvia-local"
 
+#: Firestore's hard limit on operations in a single write batch.
+_CLEAR_BATCH = 500
+
 _ASCENDING = "ASCENDING"
 _DESCENDING = "DESCENDING"
 
@@ -54,6 +57,7 @@ class FirestoreDocumentStore:
             client = firestore.AsyncClient(project=project)
         self._client = client
         self._transaction_runner = transaction_runner
+        self._store_id = settings.store_id
         if clock is None:
             from ..local.clock import SystemClock
 
@@ -158,16 +162,57 @@ class FirestoreDocumentStore:
 
     async def run_transaction(self, fn: Callable[[Any], Awaitable[T]]) -> T:
         async def _native(transaction: Any) -> T:
-            return await fn(_FirestoreTxn(self, transaction))
+            txn = _FirestoreTxn(self, transaction)
+            result = await fn(txn)
+            txn.flush()
+            return result
 
         return await self._run_native(_native)
 
 
+    async def clear(self) -> None:
+        """Delete every document belonging to this store (Scenario Lab reset).
+
+        A Firestore database is not a per-process dict, and this runs behind a
+        public route, so the delete is bounded twice over.
+
+        The collections come from the database itself rather than a list in
+        this file: a hardcoded list drifts the moment someone adds a collection
+        and leaves a half-reset world that looks seeded but is not -- the worst
+        failure mode for a demo, because nothing errors. Within each collection
+        only documents carrying this store's ``store_id`` are touched; that is
+        also the complete set, because every Margvia document carries one (the
+        port's invariant, pinned by
+        ``tests/test_store_id_invariant.py``).
+
+        Deletes go in batches of ``_CLEAR_BATCH`` (Firestore's write-batch
+        limit) and re-query instead of paginating: the documents just deleted
+        are gone, so the same limited query walks each collection down to empty
+        without a cursor that the deletes would invalidate.
+        """
+        from google.cloud.firestore_v1.base_query import FieldFilter  # lazy: GCP mode only
+
+        async for collection in self._client.collections():
+            while True:
+                query = collection.where(
+                    filter=FieldFilter("store_id", "==", self._store_id)
+                ).limit(_CLEAR_BATCH)
+                snapshots = [snapshot async for snapshot in query.stream()]
+                if not snapshots:
+                    break
+                batch = self._client.batch()
+                for snapshot in snapshots:
+                    batch.delete(snapshot.reference)
+                await batch.commit()
+                if len(snapshots) < _CLEAR_BATCH:
+                    break
+
 class _FirestoreTxn:
     """Txn port bound to a native Firestore transaction.
 
-    Keeps a local write buffer so reads observe the transaction's own writes
-    (Firestore requires all reads before writes within a transaction).
+    Keeps a local write buffer so reads observe the transaction's own writes.
+    Native writes are flushed only after the callback completes because
+    Firestore requires every read to happen before the first write.
     """
 
     def __init__(self, store: FirestoreDocumentStore, transaction: Any) -> None:
@@ -191,6 +236,10 @@ class _FirestoreTxn:
     async def get(self, collection: str, doc_id: str) -> dict | None:
         return await self._read(collection, doc_id)
 
+    def flush(self) -> None:
+        for (collection, doc_id), doc in self._buffer.items():
+            self._transaction.set(self._store._ref(collection, doc_id), doc)
+
     async def put(
         self, collection: str, doc_id: str, data: dict, *, expected_version: int | None = None
     ) -> int:
@@ -200,7 +249,6 @@ class _FirestoreTxn:
         )
         new_version = current_version + 1
         doc = {**data, "_version": new_version, "_updated_at": self._store._now_iso()}
-        self._transaction.set(self._store._ref(collection, doc_id), doc)
         self._buffer[(collection, doc_id)] = doc
         return new_version
 
@@ -215,6 +263,5 @@ class _FirestoreTxn:
         )
         new_version = current_version + 1
         doc = {**current, **fields, "_version": new_version, "_updated_at": self._store._now_iso()}
-        self._transaction.set(self._store._ref(collection, doc_id), doc)
         self._buffer[(collection, doc_id)] = doc
         return new_version

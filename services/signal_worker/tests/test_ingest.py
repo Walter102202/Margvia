@@ -17,6 +17,7 @@ from .conftest import (
     NOW,
     STORE_ID,
     campaign_doc,
+    inventory_doc,
     line,
     make_event,
     make_goal,
@@ -59,6 +60,29 @@ async def test_process_persists_snapshot_history_and_pointer(platform):
     history = await platform.store.get("business_snapshots", result.snapshot_id)
     assert history is not None
     assert history["snapshot_id"].startswith("snap_")
+
+
+async def test_shopify_authoritative_setting_does_not_credit_local_inbound(platform):
+    platform.settings = platform.settings.model_copy(
+        update={"shopify_authoritative": True}
+    )
+    await seed(
+        platform.store,
+        "inventory",
+        [
+            inventory_doc(
+                "sku_a",
+                on_hand=10,
+                inbound=[{"eta": NOW.date(), "quantity": 5}],
+            )
+        ],
+        "sku",
+    )
+
+    await handle(platform, make_event("cart.updated"))
+
+    pointer = await platform.store.get("business_snapshots", pointer_doc_id(STORE_ID))
+    assert pointer["stock"]["sku_a"]["available"] == 10
 
 
 async def test_state_version_increments_across_events(platform):

@@ -65,7 +65,10 @@ function Build-AndPush {
 Build-AndPush -Image "commerce-api" -Dockerfile "Dockerfile.commerce_api"
 Build-AndPush -Image "signal-worker" -Dockerfile "Dockerfile.signal_worker"
 Build-AndPush -Image "agent-runtime" -Dockerfile "Dockerfile.agent_runtime"
-Build-AndPush -Image "web" -Dockerfile "Dockerfile.web" -ExtraArgs @("--build-arg", "NEXT_PUBLIC_API_URL=$CommerceApiUrl")
+Build-AndPush -Image "web" -Dockerfile "Dockerfile.web" -ExtraArgs @(
+    "--build-arg", "NEXT_PUBLIC_API_URL=$CommerceApiUrl",
+    "--build-arg", "NEXT_PUBLIC_REQUIRE_OPERATOR_TOKEN=true"
+)
 
 Write-Host "All four images pushed to $Registry with tag $Tag."
 Write-Host "Next: terraform apply (see infra/deploy/deploy.md)."

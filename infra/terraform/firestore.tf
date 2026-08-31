@@ -22,6 +22,25 @@ resource "google_firestore_database" "margvia" {
 locals {
   # name => { collection, fields = [[field_path, order], ...] }
   firestore_composite_indexes = {
+    # ---- Found by auditing every order_by call site on GCP day ------------
+    # These two queries work in local mode and only Firestore enforces the
+    # index, so nothing local can catch them: the store just answers.
+    #
+    # commerce_api GET /v1/detector-runs (routes/detector_runs.py:25): one
+    # equality plus order_by on a different field needs its own composite --
+    # the 3-field detector_runs index below cannot serve it, because Firestore
+    # will not skip detector_name in the middle. Without this the Console
+    # dashboard 500s on load and on every tick.
+    detector_runs_store_evaluated = {
+      collection = "detector_runs"
+      fields     = [["store_id", "ASCENDING"], ["evaluated_at", "DESCENDING"]]
+    }
+    # commerce_api Scenario Lab sandbox palette (sandbox_service.py:340).
+    # The campaigns collection had no composite index at all.
+    campaigns_store_status_campaign = {
+      collection = "campaigns"
+      fields     = [["store_id", "ASCENDING"], ["status", "ASCENDING"], ["campaign_id", "ASCENDING"]]
+    }
     # ---- PRD section 20 "Required indexes" -------------------------------
     # Open incidents by store_id + status + priority.
     incidents_store_status_priority = {

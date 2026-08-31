@@ -18,25 +18,108 @@ provider `hashicorp/google` v7.x.
 - `gcloud` authenticated: `gcloud auth login` and
   `gcloud auth application-default login`, then
   `gcloud config set project <PROJECT_ID>`.
-- Terraform >= 1.9, Docker (buildx), and this repository.
+- Terraform >= 1.11 (the contract tests use `override_during`), Docker
+  (buildx), and this repository.
 - Roles for the deployer: Owner on the demo project is simplest. The billing
   budget additionally needs Billing Account Costs Manager (or set
   `enable_billing_budget = false`, its default).
 
-## 2. Create the internal token secret (out of band, once)
+## 2. Out-of-band prerequisites (once per project)
 
-The shared `MARGVIA_INTERNAL_TOKEN` secret is deliberately **not** created by
-Terraform so its value never enters Terraform state; `run.tf` only references
-it via a data source and mounts it as an env var.
+Terraform deliberately does not own the secret payloads, the state bucket, or
+the Cloud Build bootstrap grants. Each is here for a reason, and
+`terraform destroy` will not remove any of them — see §12.
+
+### 2.1 Runtime secrets
+
+Secret values are created **out of band** so they
+never enter Terraform state. `run.tf` resolves only their Secret Manager ids
+and mounts the values into `commerce_api`; the internal token is also mounted
+into the two private Python services. The Shopify connection needs a custom app
+on a development store with the inbound read scopes plus the outbound scopes in
+[`docs/shopify-tools.md`](../../docs/shopify-tools.md): `read_products`,
+`read_orders`, `read_inventory`, `write_products`, `write_inventory`,
+`write_inventory_transfers`, `write_discounts`, and `write_marketing_events`.
 
 ```bash
 gcloud services enable secretmanager.googleapis.com
-python -c "import secrets; print(secrets.token_urlsafe(32))" | \
-  gcloud secrets create margvia-internal-token --data-file=-
+
+# Create a secret if absent, then add the value read from stdin as a new version.
+put_secret() {
+  local name="$1"
+  gcloud secrets describe "$name" >/dev/null 2>&1 || \
+    gcloud secrets create "$name" --replication-policy=automatic
+  gcloud secrets versions add "$name" --data-file=-
+}
+
+python -c "import secrets; print(secrets.token_urlsafe(32), end='')" | \
+  put_secret margvia-internal-token
+
+# Keep this code: the hosted UI asks for it before any state-changing action.
+OPERATOR_TOKEN="$(python -c "import secrets; print(secrets.token_urlsafe(32), end='')")"
+printf %s "$OPERATOR_TOKEN" | put_secret margvia-operator-token
+echo "Margvia demo access code: $OPERATOR_TOKEN"
+unset OPERATOR_TOKEN
+
+# Enter each Shopify value without putting it in shell history.
+read -r -p "Shop domain (example.myshopify.com): " VALUE
+printf %s "$VALUE" | put_secret margvia-shopify-shop-domain; unset VALUE
+read -r -s -p "Shopify Admin API token: " VALUE; echo
+printf %s "$VALUE" | put_secret margvia-shopify-admin-token; unset VALUE
+read -r -s -p "Shopify webhook signing secret: " VALUE; echo
+printf %s "$VALUE" | put_secret margvia-shopify-webhook-secret; unset VALUE
+read -r -p "Shopify location GID: " VALUE
+printf %s "$VALUE" | put_secret margvia-shopify-location-id; unset VALUE
 ```
 
-(If you pick a different secret id, set `internal_token_secret_id` in your
-tfvars.)
+If any id differs, set the corresponding `*_secret_id` Terraform variable.
+Retain the operator code in the submission team's password manager and share it
+privately with judges; it is deliberately not baked into the web image.
+
+### 2.2 Terraform state bucket
+
+State must not live next to the checkout:
+a local `terraform.tfstate` is one `git worktree remove` away from orphaning
+every deployed resource, with no way to destroy or amend it except by hand.
+A state bucket cannot be created by the configuration it stores, so it is
+bootstrapped here. Versioning is what makes a corrupted or half-written state
+recoverable:
+
+```bash
+gcloud storage buckets create gs://<PROJECT_ID>-tfstate-<PROJECT_NUMBER> \
+  --location=<REGION> --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets update gs://<PROJECT_ID>-tfstate-<PROJECT_NUMBER> --versioning
+```
+
+`versions.tf` declares a **partial** `backend "gcs"` (prefix only), so the
+bucket name is supplied at init time and the repository stays project-agnostic.
+
+### 2.3 Cloud Build identity
+
+Only needed if you build with
+`build-cloud.sh` (§4) instead of local Docker. On projects created after the
+2024 service-account change, `gcloud builds submit` runs as the **Compute
+Engine default** service account, which starts with no relevant permissions:
+the submit fails with `403 … does not have storage.objects.get` before a build
+is even registered. It needs read on the staging bucket, write to Artifact
+Registry, and a log sink:
+
+```bash
+SA=<PROJECT_NUMBER>-compute@developer.gserviceaccount.com
+gcloud projects add-iam-policy-binding <PROJECT_ID> \
+  --member="serviceAccount:$SA" --role=roles/artifactregistry.writer
+gcloud projects add-iam-policy-binding <PROJECT_ID> \
+  --member="serviceAccount:$SA" --role=roles/logging.logWriter
+gcloud storage buckets add-iam-policy-binding gs://<PROJECT_ID>_cloudbuild \
+  --member="serviceAccount:$SA" --role=roles/storage.objectViewer
+```
+
+`objectViewer`, not `objectAdmin`: the source tarball is uploaded by *your*
+credentials, so the build identity only ever reads it, and
+`logging: CLOUD_LOGGING_ONLY` in `cloudbuild.yaml` means it never writes logs
+to that bucket either. Google's own recommendation is a dedicated build service
+account rather than the Compute default; that is the right hardening if this
+stops being a demo deployment.
 
 ## 3. Terraform — phase 1 (APIs + image repository)
 
@@ -46,21 +129,32 @@ repository (and the APIs it depends on) first:
 
 ```bash
 cd infra/terraform
-terraform init
+terraform init -backend-config="bucket=<PROJECT_ID>-tfstate-<PROJECT_NUMBER>"
 terraform apply -target=google_artifact_registry_repository.margvia \
   -var "project_id=<PROJECT_ID>"
 ```
 
+`init` pulls two providers: `hashicorp/google` and `hashicorp/google-beta`. The
+beta provider carries exactly one resource here —
+`google_project_service_identity` for Pub/Sub (`iam.tf`), which has no GA
+equivalent — and it exists because enabling `pubsub.googleapis.com` does not
+guarantee the service agent is provisioned by the time the dead-letter IAM
+bindings reference it.
+
 ## 4. Build and push the four images
 
+Build from the exact reviewed commit and use that commit as an immutable image
+tag. Do not deploy `latest`: it cannot prove which source the video exercised.
 From the repo root (either script; they are equivalent):
 
 ```bash
-./infra/deploy/build.sh <PROJECT_ID>            # bash
+TAG="$(git rev-parse --short=12 HEAD)"
+./infra/deploy/build.sh <PROJECT_ID> us-central1 margvia "$TAG"
 ```
 
 ```powershell
-.\infra\deploy\build.ps1 -ProjectId <PROJECT_ID>  # PowerShell
+$Tag = (git rev-parse --short=12 HEAD)
+.\infra\deploy\build.ps1 -ProjectId <PROJECT_ID> -Tag $Tag
 ```
 
 Both scripts:
@@ -74,16 +168,39 @@ Both scripts:
 - build all images for `linux/amd64` and push to
   `<region>-docker.pkg.dev/<PROJECT_ID>/margvia/{commerce-api,signal-worker,agent-runtime,web}:latest`.
 
-Alternative without local Docker: `gcloud builds submit` with a small Cloud
-Build config per image (each Dockerfile is under `infra/deploy/`, build
-context is the repo root).
+### Without a local Docker daemon
+
+`infra/deploy/build-cloud.sh` is the exact equivalent run on Cloud Build —
+same registry, same four tags, same `NEXT_PUBLIC_API_URL` resolution:
+
+```bash
+TAG="$(git rev-parse --short=12 HEAD)"
+./infra/deploy/build-cloud.sh <PROJECT_ID> us-central1 margvia "$TAG"
+```
+
+It uploads the repo root once (filtered by `.gcloudignore`, which unlike
+`.dockerignore` must *keep* `infra/` — Cloud Build reads the Dockerfiles from
+the uploaded source) and runs `infra/deploy/cloudbuild.yaml`, which builds all
+four images concurrently on an `E2_HIGHCPU_8` worker and pushes them via the
+config's `images:` list. Needs `cloudbuild.googleapis.com` enabled and the
+three grants in §2.3 — without them the submit fails with a `403` on the
+staging bucket before a build is even registered.
 
 ## 5. Terraform — phase 2 (everything)
 
+Save the plan and apply exactly that, rather than letting apply re-plan: this
+is the step that creates 90-odd resources at once, and a saved plan is what
+makes the apply reviewable and repeatable.
+
 ```bash
 cd infra/terraform
-terraform apply -var "project_id=<PROJECT_ID>" \
-  -var "alert_notification_email=you@example.com"   # optional
+terraform plan -var "project_id=<PROJECT_ID>" \
+  -var "image_tag=<REVIEWED_SHA_TAG>" \
+  -var "shopify_enabled=true" \
+  -var 'runtime_secret_versions={internal_token="<VERSION>",operator_token="<VERSION>",shopify_shop_domain="<VERSION>",shopify_admin_token="<VERSION>",shopify_webhook_secret="<VERSION>",shopify_location_id="<VERSION>"}' \
+  -var "alert_notification_email=you@example.com" \
+  -out=margvia.tfplan                              # email optional
+terraform apply margvia.tfplan
 ```
 
 This creates: Firestore native `(default)` database plus every composite index
@@ -116,7 +233,7 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 | `MARGVIA_SIGNAL_WORKER_URL` | `http://localhost:8002` | Cloud Run URL | local bus only; harmless in GCP |
 | `MARGVIA_AGENT_RUNTIME_URL` | `http://localhost:8003` | Cloud Run URL | commerce_api compile proxy, task targets |
 | `MARGVIA_GOOGLE_CLOUD_PROJECT` | unset | project id | GCP adapters (Firestore/PubSub/Tasks) |
-| `MARGVIA_GOOGLE_CLOUD_LOCATION` | `us-central1` | region | Cloud Tasks queue path |
+| `MARGVIA_GOOGLE_CLOUD_LOCATION` | `us-central1` | region | Cloud Tasks queue path (**not** the Vertex location — see `GOOGLE_CLOUD_LOCATION` below) |
 | `MARGVIA_TOPIC_COMMERCE_EVENTS` | `commerce-events` | same | commerce_api publisher |
 | `MARGVIA_TOPIC_BUSINESS_SIGNALS` | `business-signals` | same | signal_worker publisher |
 | `MARGVIA_TOPIC_AGENT_RUN_EVENTS` | `agent-run-events` | same | reserved (no publisher yet) |
@@ -124,22 +241,29 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 | `MARGVIA_QUEUE_RETRY` | `retry-tasks` | same | agent_runtime |
 | `MARGVIA_TASKS_SERVICE_ACCOUNT_EMAIL` | unset | `margvia-agent-runtime@<PROJECT_ID>.iam.gserviceaccount.com` (set by `run.tf`) | agent_runtime — service account named in the task OIDC token |
 | `MARGVIA_INTERNAL_TOKEN` | `local-dev-token` | Secret Manager ref | all internal routes |
+| `MARGVIA_OPERATOR_TOKEN` | unset | Secret Manager ref | commerce_api only — exact token required for public mutations |
+| `MARGVIA_SCHEDULER_SERVICE_ACCOUNT_EMAIL` | unset | `margvia-scheduler@<PROJECT_ID>.iam.gserviceaccount.com` | commerce_api only — allowlist for the verified Scheduler ID token |
+| `MARGVIA_SHOPIFY_AUTHORITATIVE` | `false` | `true` when `shopify_enabled=true` | all — inventory/source-of-truth behavior without distributing credentials |
+| `MARGVIA_SHOPIFY_ENABLED` + four connection values | `false` / unset | `true` + Secret Manager refs | commerce_api only — webhook, Admin API and catalog bridge |
 | `MARGVIA_FULL_CONTENT_CAPTURE` | `false` | `false` (must stay false; settings validator rejects `true` outside local mode) | agent_runtime |
 | `MARGVIA_PRODUCER_VERSION` | `local-dev` | image tag | commerce_api event envelopes |
 | `MARGVIA_CORS_ORIGINS` | `http://localhost:3000` | web URL | commerce_api CORS |
 | `MARGVIA_SCENARIOS_DIR` | `<repo>/scenarios` | `/app/scenarios` (baked into the image) | commerce_api Scenario Lab |
 | `GOOGLE_GENAI_USE_VERTEXAI` | unset | `1` | ADK/genai Vertex backend |
-| `GOOGLE_CLOUD_PROJECT` / `GOOGLE_CLOUD_LOCATION` | unset | project / region | ADK/genai Vertex backend |
+| `GOOGLE_CLOUD_PROJECT` | unset | project id | ADK/genai Vertex backend |
+| `GOOGLE_CLOUD_LOCATION` | unset | `global` (Terraform `var.vertex_location`) | ADK/genai Vertex backend. **Deliberately not the region**: `gemini-3.7-flash` is served only from the Vertex multi-region `global` endpoint, and a regional location answers `404 NOT_FOUND` on the first `generateContent` call. `google-genai` special-cases `global` onto `https://aiplatform.googleapis.com/`. Every other location stays on `var.region` |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8001` | commerce_api URL (**build arg**, not runtime) | web |
+| `NEXT_PUBLIC_REQUIRE_OPERATOR_TOKEN` | `false` | `true` (**build arg**) | web — prompts once and keeps the code in session storage only |
 
 ## 7. Service-to-service auth matrix
 
 | Caller -> Callee | Transport identity | App-level check |
 | --- | --- | --- |
-| Browser -> web / commerce_api | none (public ingress) | merchant routes are public demo surface |
+| Browser -> web / commerce_api reads | none (public ingress) | read-only judged demo surface |
+| Browser -> commerce_api mutation | none (public ingress) | exact `X-Margvia-Operator`; Shopify webhook uses its independent HMAC instead |
 | Pub/Sub -> signal_worker `/internal/events/push` | OIDC as `margvia-pubsub-push` (run.invoker) | bearer accepted in `MARGVIA_MODE=gcp` (gap 1, closed in code) |
 | Pub/Sub -> agent_runtime `/internal/agent-runs/push` | OIDC as `margvia-pubsub-push` (run.invoker) | bearer accepted in `MARGVIA_MODE=gcp` |
-| Scheduler -> commerce_api `/internal/reviews/daily-due` (daily review) | OIDC as `margvia-scheduler` (run.invoker; commerce ingress is public, grant kept for private flips) | bearer accepted in gcp mode |
+| Scheduler -> commerce_api `/internal/reviews/daily-due` (daily review) | OIDC as `margvia-scheduler` (run.invoker) | Google signature, issuer, commerce audience and exact Scheduler email verified in-app |
 | Scheduler -> agent_runtime `/internal/agent-runs` (optional horizon check) | OIDC as `margvia-scheduler` (run.invoker) | bearer accepted in gcp mode |
 | Cloud Tasks -> agent_runtime `/internal/verifications/{id}/run` | OIDC as `margvia-agent-runtime` (run.invoker) | also carries `X-Margvia-Internal` (the enqueuer attaches it in every mode) |
 | agent_runtime -> commerce_api `/internal/*` | `X-Margvia-Internal` shared secret (commerce ingress is public; run.invoker granted anyway) | exact token match |
@@ -148,8 +272,9 @@ Source of truth for the names: `packages/platform/margvia_platform/settings.py`
 ## 8. Known gaps to close on GCP day (small, deliberate, code-side)
 
 Four GCP-only auth/config seams were tracked here while the local-first build
-froze `services/`. All four are now closed in code; nothing on this list needs
-GCP-day action:
+froze `services/`; a fifth surfaced on GCP day when the runtime path — not the
+Terraform — was audited. All five are now closed in code; nothing on this list
+needs GCP-day action:
 
 1. **signal_worker push auth — closed (no GCP-day action).**
    `margvia_signals.app.require_internal` now mirrors agent_runtime's
@@ -191,6 +316,34 @@ GCP-day action:
 None of these change business logic; all are exercised paths locally (the
 full pytest battery covers the local equivalents).
 
+5. **Scenario Lab reset on Firestore — closed, but it was not on this list.**
+   Found by auditing the runtime path on GCP day itself, not tracked ahead of
+   time, and worth recording as the kind of gap the other four were not: the
+   apply would have succeeded and the stack would have come up *healthy and
+   empty*. `scenario_engine.reset` probed the store with
+   `getattr(self._store, "clear", None)` and answered `409 scenario reset
+   requires the in-memory store (local mode)` when it was absent — and
+   `clear()` existed only on `InMemoryDocumentStore`. Since the reset is the
+   only path that seeds the store, `POST /v1/scenarios/<id>/reset` would have
+   409'd on Cloud Run and left no products, no 60-day history, nothing for a
+   detector to fire on: a blank storefront and a blank Console, with every
+   service reporting healthy.
+
+   `clear()` is now a **port** method rather than a capability a service probes
+   for, so an adapter that cannot clear is a wiring-time type error instead of
+   a runtime 409. `FirestoreDocumentStore.clear()` deletes in 500-document
+   write batches, enumerating collections from the database rather than a list
+   in code (a hardcoded list drifts and half-resets in silence), and scoping
+   each delete to `store_id == <this store>` — the reset route is public, and a
+   public route must not be able to empty a whole Firestore database. That
+   scope is also complete because every Margvia document carries `store_id`;
+   `tests/test_store_id_invariant.py` pins that, since a document written
+   without one would quietly survive a reset.
+
+   That reset support is for a future Shopify-off Firestore deployment. The
+   judged Shopify-authoritative deployment still rejects Scenario Lab writes
+   by design and follows the real-store smoke sequence in §10.
+
 ## 9. Security note: the agent service account (PRD section 26)
 
 The PRD requires "Agent Runtime has no direct write access to commerce
@@ -206,47 +359,76 @@ collection-scoped.
 
 ## 10. Smoke tests (first time on GCP)
 
-Everything below was validated locally with the local adapters; the items
-marked (new) run against real GCP services for the first time.
+This deployment is intentionally **Shopify-authoritative**. Do not use Scenario
+Lab `reset`, `run`, `step`, or sandbox perturbations as its smoke test: those
+simulated-write routes correctly return `409 SHOPIFY_AUTHORITATIVE_MODE` while
+the real store owns commerce state. Seed only Margvia-owned configuration, then
+pull the real catalog and history before accepting webhooks.
 
 ```bash
 COMMERCE=$(terraform -chdir=infra/terraform output -raw commerce_api_url)
 WEB=$(terraform -chdir=infra/terraform output -raw web_url)
+INTERNAL_TOKEN=$(gcloud secrets versions access latest --secret=margvia-internal-token)
+OPERATOR_TOKEN=$(gcloud secrets versions access latest --secret=margvia-operator-token)
 
 # 1. Liveness
-curl "$COMMERCE/healthz"
+curl -fsS "$COMMERCE/healthz"
 
-# 2. Seed + scenario reset (Firestore writes — new)
-curl -X POST "$COMMERCE/v1/scenarios/inventory_risk/reset"
+# 2. Margvia-owned configuration only: no synthetic products or orders.
+curl -fsS -X POST "$COMMERCE/internal/history/bootstrap-configuration" \
+  -H "X-Margvia-Internal: $INTERNAL_TOKEN"
 
-# 3. Vertex smoke test (first real Gemini 3.7 Flash call — new):
-#    compile a goal; the response must be a GoalContract draft.
-DRAFT=$(curl -X POST "$COMMERCE/v1/goals/compile" -H "Content-Type: application/json" \
+# 3. Pull the connected location's catalog/inventory, then the last 60 days of
+#    paid Shopify orders. Preserve both JSON count responses as deploy evidence.
+curl -fsS -X POST "$COMMERCE/internal/shopify/sync-catalog" \
+  -H "X-Margvia-Internal: $INTERNAL_TOKEN"
+curl -fsS -X POST "$COMMERCE/internal/history/import-shopify-orders?days=60" \
+  -H "X-Margvia-Internal: $INTERNAL_TOKEN"
+
+# 4. First real Vertex call, then persist and activate the returned contract.
+DRAFT=$(curl -fsS -X POST "$COMMERCE/v1/goals/compile" \
+  -H "X-Margvia-Operator: $OPERATOR_TOKEN" \
+  -H "Content-Type: application/json" \
   -d '{"source_text": "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts."}')
 echo "$DRAFT"
+CREATED=$(curl -fsS -X POST "$COMMERCE/v1/goals" \
+  -H "X-Margvia-Operator: $OPERATOR_TOKEN" \
+  -H "Content-Type: application/json" -d "$DRAFT")
+GOAL_ID=$(echo "$CREATED" | python -c "import json,sys; print(json.load(sys.stdin)['goal_id'])")
+curl -fsS -X POST "$COMMERCE/v1/goals/$GOAL_ID/activate" \
+  -H "X-Margvia-Operator: $OPERATOR_TOKEN"
 
-# 4. Create + activate the goal. Scenario playback refuses to start without an
-#    active goal (409 NO_ACTIVE_GOAL) — without it every detector suppresses
-#    with GOAL_NOT_AFFECTED and step 5 would show an empty incident list.
-curl -X POST "$COMMERCE/v1/goals" -H "Content-Type: application/json" -d "$DRAFT"
-GOAL_ID=$(echo "$DRAFT" | python -c "import json,sys; print(json.load(sys.stdin)['goal_id'])")
-curl -X POST "$COMMERCE/v1/goals/$GOAL_ID/activate"
+# 5. In Shopify Admin, create a paid test order or change inventory at the
+#    configured location. The subscription target must be exactly:
+echo "$COMMERCE/v1/shopify/webhooks"
 
-# 5. Full pipeline (Pub/Sub push + detectors + agent run + Cloud Tasks — new)
-curl -X POST "$COMMERCE/v1/scenarios/inventory_risk/run"
-curl "$COMMERCE/v1/incidents"
+# After Shopify reports a 2xx delivery, this read must show provenance
+# SHOPIFY_REAL and detector evaluations for the same root event.
+curl -fsS "$COMMERCE/v1/shopify/activity?limit=20"
 
-# 6. Scheduler (fire the daily review immediately instead of waiting for cron)
-gcloud scheduler jobs run margvia-daily-review --location <region>
+# 6. Exercise the verified Scheduler identity after a goal exists.
+gcloud scheduler jobs run margvia-daily-review --location us-central1
 
-# 7. Cloud Trace: console -> Trace explorer; a bounded run appears as one
-#    trace (agent_run root span with margvia.* id attributes). The Console's
-#    plan detail page deep-links to
-#    https://console.cloud.google.com/traces/list?tid=<trace_id>.
+# 7. Open the hosted UI. On its first mutation enter OPERATOR_TOKEN; reads are
+#    public and the code is kept only for that browser session.
+echo "$WEB"
 ```
 
-Also run the eval suite against the real model once:
-`uv run python evals/runner.py --backend vertex`.
+The successful webhook is the end-to-end GCP proof: Commerce writes Firestore
+and publishes Pub/Sub; Signal Worker records detector evaluations; a material
+signal invokes Agent Runtime on Cloud Run and Vertex; any deferred verification
+uses Cloud Tasks. Preserve the matching Cloud Run logs, Firestore documents and
+Cloud Trace for the demo video. Also run the eval suite against the real model
+once: `uv run python evals/runner.py --backend vertex`.
+
+The reproducible seven-day Scenario Lab remains the **local, Shopify-off** demo:
+
+```bash
+MARGVIA_SHOPIFY_ENABLED=false MARGVIA_SHOPIFY_AUTHORITATIVE=false \
+  uv run python scripts/dev_all.py
+pnpm --dir apps/web dev
+# Open http://localhost:3000/lab and reset/run weekly_autopilot.
+```
 
 ## 11. Cost guardrails
 
@@ -258,3 +440,18 @@ Also run the eval suite against the real model once:
   `alert_notification_email` to activate the budget with 50/90/100% alerts.
 - Tear down with `terraform destroy` (the Firestore database is created with
   delete protection disabled on purpose — demo data only).
+
+## 12. Teardown — what `terraform destroy` does not undo
+
+`terraform destroy` is not the whole rollback. Several things survive it
+because they were deliberately never in the state (§2):
+
+| Survives destroy | Why | How to remove |
+| --- | --- | --- |
+| The 16 enabled APIs | `google_project_service` sets `disable_on_destroy = false` — disabling an API a sibling resource still uses breaks it loudly and slowly | `gcloud services disable <api>` |
+| The six `margvia-*` runtime secrets (internal, operator, four Shopify values) | created out of band so their values never enter state (§2.1) | `gcloud secrets delete <secret-id>` after recording anything needed for redeploy |
+| The state bucket and its objects | cannot be created by the configuration it stores (§2.2) | delete last, after `destroy` — it *is* the record of what to destroy |
+| The Cloud Build grants and `<PROJECT_ID>_cloudbuild` staging bucket | granted out of band (§2.3) | `gcloud projects remove-iam-policy-binding` ×2, then the bucket-level binding |
+
+Order matters: `terraform destroy` first, then the out-of-band items, then the
+state bucket. Deleting the state bucket first strands every resource it tracked.

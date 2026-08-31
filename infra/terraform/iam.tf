@@ -175,8 +175,25 @@ resource "google_pubsub_topic_iam_member" "signal_publishes_business_signals" {
 # by the subscriber: it needs publisher on the dead-letter topic and subscriber
 # on every subscription that forwards to it. Without both grants Pub/Sub
 # silently keeps redelivering instead of dead-lettering.
+#
+# The agent's address is derivable from the project number, but deriving it is
+# not the same as the principal existing: enabling pubsub.googleapis.com does
+# not guarantee the service agent has been provisioned by the time the IAM
+# bindings below are created, and a binding to a principal that does not exist
+# yet fails. google_project_service_identity materialises it explicitly, which
+# also gives the bindings a real dependency edge instead of a string.
+resource "google_project_service_identity" "pubsub" {
+  # Beta-only resource: the GA provider has no google_project_service_identity.
+  provider = google-beta
+
+  project = var.project_id
+  service = "pubsub.googleapis.com"
+
+  depends_on = [google_project_service.required]
+}
+
 locals {
-  pubsub_service_agent = "serviceAccount:service-${data.google_project.current.number}@gcp-sa-pubsub.iam.gserviceaccount.com"
+  pubsub_service_agent = "serviceAccount:${google_project_service_identity.pubsub.email}"
 }
 
 resource "google_pubsub_topic_iam_member" "pubsub_agent_publishes_dead_letter" {
@@ -205,6 +222,24 @@ resource "google_service_account_iam_member" "pubsub_agent_token_creator" {
   service_account_id = google_service_account.pubsub_push.name
   role               = "roles/iam.serviceAccountTokenCreator"
   member             = "serviceAccount:service-${data.google_project.current.number}@gcp-sa-pubsub.iam.gserviceaccount.com"
+}
+
+# Cloud Tasks itself mints the callback OIDC token at delivery time. Materialize
+# its primary service agent and let that agent use the callback identity; the
+# enqueuing callers' grants below are necessary but do not replace this one.
+resource "google_project_service_identity" "cloud_tasks" {
+  provider = google-beta
+
+  project = var.project_id
+  service = "cloudtasks.googleapis.com"
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_service_account_iam_member" "cloud_tasks_acts_as_agent_for_tasks" {
+  service_account_id = google_service_account.agent_runtime.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_project_service_identity.cloud_tasks.email}"
 }
 
 # Cloud Tasks OIDC: the enqueuing caller must be able to act as the SA named
@@ -324,6 +359,24 @@ resource "google_secret_manager_secret_iam_member" "internal_token_accessors" {
   secret_id = data.google_secret_manager_secret.internal_token.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${each.value}"
+}
+
+# Only commerce_api serves operator-authenticated routes and receives Shopify
+# webhooks/catalog credentials. Secret payloads remain out of Terraform state.
+resource "google_secret_manager_secret_iam_member" "operator_token_accessor" {
+  project   = var.project_id
+  secret_id = data.google_secret_manager_secret.operator_token.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.commerce_api.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "shopify_secret_accessors" {
+  for_each = data.google_secret_manager_secret.shopify
+
+  project   = var.project_id
+  secret_id = each.value.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.commerce_api.email}"
 }
 
 # Only agent_runtime sends outbound merchant messages (docs/telegram-channel.md).

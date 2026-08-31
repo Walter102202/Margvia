@@ -53,11 +53,20 @@ class Settings(BaseSettings):
     # margvia-agent-runtime@<PROJECT_ID>.iam.gserviceaccount.com and grants it
     # actAs on itself. Unset (None) in local mode; the local queue ignores it.
     tasks_service_account_email: str | None = None
+    # Identity Cloud Scheduler uses for its OIDC call into Commerce. Only
+    # Commerce consumes it; the shared Settings model keeps it optional.
+    scheduler_service_account_email: str | None = None
     internal_token: str = "local-dev-token"  # demo-only signed token, local mode (PRD §21)
+    # Required only for the world-reachable GCP demo. The web client presents
+    # it on public mutations; local development remains header-free (PRD §26).
+    operator_token: str | None = None
     full_content_capture: bool = False  # PRD §24.8; may only be true when mode == "local"
     # ---- Shopify real-store mode (flag-gated deviation from PRD non-goals; see
     # docs/shopify-connection.md). All default off: with these flags unset the
     # simulated-store demo path is bit-for-bit unchanged. ----
+    # Non-secret, deployment-wide statement of who owns inventory facts. The
+    # private worker/runtime need this without receiving Shopify credentials.
+    shopify_authoritative: bool = False
     shopify_enabled: bool = False  # inbound webhooks + catalog sync
     shopify_shop_domain: str | None = None  # e.g. margvia-dev.myshopify.com
     shopify_admin_token: str | None = None  # custom-app Admin API token; never commit

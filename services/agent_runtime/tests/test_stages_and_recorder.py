@@ -1,22 +1,35 @@
 """Stage specs (template metadata), seed derivation, and recorder guarantees."""
 
 import hashlib
+from copy import deepcopy
 from decimal import Decimal
 
 import httpx
 import pytest
+from google.adk.sessions import InMemorySessionService
+from google.genai import _transformers
+from google.genai.types import Schema
 from margvia_agents.agents import (
     action_planner,
     commerce_director,
     incident_directive_compiler,
+    morning_brief,
     objective_compiler,
     risk_auditor,
     verifier_summary,
 )
-from margvia_agents.agents.schemas import Diagnosis, PlannedPlan, PlannedVerification
+from margvia_agents.agents.schemas import (
+    CompiledHardConstraints,
+    CompiledRiskConstraints,
+    Diagnosis,
+    PlannedPlan,
+    PlannedVerification,
+)
+from margvia_agents.graph import StageInvoker
+from margvia_agents.llm.fake import FakeGeminiLlm
 from margvia_agents.runner import BoundedRunEngine
 from margvia_platform.ports import Platform
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from .conftest import AUTH, signal_trigger_payload
 
@@ -28,6 +41,21 @@ ALL_STAGES = [
     risk_auditor,
     verifier_summary,
 ]
+
+ADK_OUTPUT_SCHEMA_STAGES = [*ALL_STAGES, morning_brief]
+
+
+def _assert_vertex_any_of_shape(node) -> None:  # noqa: ANN001
+    if isinstance(node, list):
+        for item in node:
+            _assert_vertex_any_of_shape(item)
+        return
+    if not isinstance(node, dict):
+        return
+    if "anyOf" in node:
+        assert set(node) == {"anyOf"}
+    for value in node.values():
+        _assert_vertex_any_of_shape(value)
 
 
 def test_every_stage_embeds_its_marker_line() -> None:
@@ -74,6 +102,162 @@ def test_output_schemas_are_strict() -> None:
                 },
             }
         )
+
+
+@pytest.mark.parametrize(
+    "stage_module",
+    ADK_OUTPUT_SCHEMA_STAGES,
+    ids=lambda module: module.STAGE_NAME,
+)
+def test_every_adk_output_schema_crosses_google_genai_schema_boundary(stage_module) -> None:
+    """Every provider schema must survive google-genai's real conversion boundary."""
+    invoker = StageInvoker(FakeGeminiLlm(), InMemorySessionService())
+    runner = invoker._build_runner(stage_module.spec())
+    provider_schema = runner.agent.output_schema
+    if isinstance(provider_schema, type) and issubclass(provider_schema, BaseModel):
+        schema = provider_schema.model_json_schema()
+    else:
+        schema = deepcopy(provider_schema)
+
+    _transformers.process_schema(schema, None)
+    Schema.model_validate(schema)
+    _assert_vertex_any_of_shape(schema)
+
+
+def test_action_planner_provider_schema_exposes_typed_tool_parameters() -> None:
+    """Vertex must be able to generate the required payload for every tool step."""
+    invoker = StageInvoker(FakeGeminiLlm(), InMemorySessionService())
+    schema = deepcopy(invoker._build_runner(action_planner.spec()).agent.output_schema)
+    _transformers.process_schema(schema, None)
+
+    steps = schema["properties"]["plans"]["items"]["properties"]["steps"]
+    assert "maxItems" not in steps
+    planned_step = steps["items"]
+    assert "parameters" in planned_step["required"]
+    parameters = planned_step["properties"]["parameters"]
+    assert set(parameters) == {"anyOf"}
+    alternatives = parameters["anyOf"]
+    assert {alternative["title"] for alternative in alternatives} == {
+        "CreateBundleParams",
+        "CreateCampaignParams",
+        "PauseBundleParams",
+        "PauseCampaignParams",
+        "ReorderStorefrontParams",
+        "ReplaceBundleProductParams",
+        "RequestRestockParams",
+        "RollbackActionParams",
+        "SetFeaturedProductParams",
+        "UpdateCheckoutMessageParams",
+        "UpdateFreeShippingThresholdParams",
+        "UpdateProductDiscountParams",
+        "UpdateProductPriceParams",
+        "UpdateProductStatusParams",
+    }
+
+    by_title = {alternative["title"]: alternative for alternative in alternatives}
+    restock = by_title["RequestRestockParams"]
+    assert restock["required"] == ["sku", "units", "lead_time_days"]
+    assert set(restock["properties"]) == {"sku", "units", "lead_time_days"}
+
+    price = by_title["UpdateProductPriceParams"]
+    assert price["required"] == ["sku", "new_price"]
+    assert {"old_price", "price_pct_change"} <= set(price["properties"])
+    assert {"old_price", "price_pct_change"}.isdisjoint(price["required"])
+
+
+def test_incident_directive_provider_schema_preserves_typed_object_unions() -> None:
+    """Vertex requires anyOf to stand alone while each alternative stays typed."""
+    invoker = StageInvoker(FakeGeminiLlm(), InMemorySessionService())
+    schema = deepcopy(
+        invoker._build_runner(incident_directive_compiler.spec()).agent.output_schema
+    )
+    _transformers.process_schema(schema, None)
+
+    directive = schema["properties"]["directive"]
+    assert "directive" not in schema["required"]
+    assert set(directive) == {"anyOf"}
+    assert {alternative["title"] for alternative in directive["anyOf"]} == {
+        "AcceptAndCloseDirective",
+        "AmendGoalContractDirective",
+        "ExecuteActionDirective",
+        "RequestExplanationDirective",
+        "RequestReplanDirective",
+    }
+
+    by_title = {alternative["title"]: alternative for alternative in directive["anyOf"]}
+    change = by_title["AmendGoalContractDirective"]["properties"]["change"]
+    assert set(change) == {"anyOf"}
+    assert {alternative["title"] for alternative in change["anyOf"]} == {
+        "AddAllowedAction",
+        "RemoveAllowedAction",
+        "SetConstraintValue",
+    }
+
+    execute = by_title["ExecuteActionDirective"]
+    assert "parameters" in execute["required"]
+    assert "rollback_action" not in execute["properties"]["tool"]["enum"]
+    parameters = execute["properties"]["parameters"]
+    assert set(parameters) == {"anyOf"}
+    assert {alternative["title"] for alternative in parameters["anyOf"]} == {
+        "CreateBundleParams",
+        "CreateCampaignParams",
+        "PauseBundleParams",
+        "PauseCampaignParams",
+        "ReorderStorefrontParams",
+        "ReplaceBundleProductParams",
+        "RequestRestockParams",
+        "SetFeaturedProductParams",
+        "UpdateCheckoutMessageParams",
+        "UpdateFreeShippingThresholdParams",
+        "UpdateProductDiscountParams",
+        "UpdateProductPriceParams",
+        "UpdateProductStatusParams",
+    }
+    price = next(
+        alternative
+        for alternative in parameters["anyOf"]
+        if alternative["title"] == "UpdateProductPriceParams"
+    )
+    assert set(price["properties"]) == {"sku", "new_price"}
+
+
+@pytest.mark.parametrize(
+    ("model", "payload"),
+    [
+        (
+            CompiledHardConstraints,
+            {"minimum_gross_margin_pct": 0.0, "maximum_marketing_spend": 0.0},
+        ),
+        (
+            CompiledHardConstraints,
+            {"minimum_gross_margin_pct": 1.0, "maximum_marketing_spend": 0.0},
+        ),
+        (
+            CompiledRiskConstraints,
+            {
+                "maximum_price_change_pct_per_action": 0.0,
+                "maximum_discount_pct": 0.1,
+                "maximum_stockout_probability_after_action": 0.2,
+                "maximum_expected_downside": 100.0,
+                "minimum_plan_confidence": 0.6,
+            },
+        ),
+        (
+            PlannedVerification,
+            {
+                "primary_metric": "net_revenue",
+                "expected_direction": "increase",
+                "success_threshold": 0.0,
+                "window_type": "hours",
+                "window_value": 0.0,
+            },
+        ),
+    ],
+    ids=("zero-margin", "full-margin", "zero-price-change", "zero-window"),
+)
+def test_provider_schema_adaptation_does_not_relax_pydantic_bounds(model, payload) -> None:
+    with pytest.raises(ValidationError):
+        model.model_validate(payload)
 
 
 def test_planned_verification_rejects_unobservable_metric() -> None:

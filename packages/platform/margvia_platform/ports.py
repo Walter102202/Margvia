@@ -75,6 +75,17 @@ class DocumentStore(Protocol):
 
     async def run_transaction(self, fn: Callable[[Txn], Awaitable[T]]) -> T: ...
 
+    async def clear(self) -> None:
+        """Remove every document this store holds for the configured store.
+
+        The Scenario Lab reset rebuilds the demo world from seed, and it can
+        only do that if the old world is gone first. This is a port method, not
+        a capability a service may probe for with ``getattr``: an adapter that
+        cannot clear is an adapter the Lab cannot run on, and that should be a
+        type error at wiring time, not a 409 discovered in production.
+        """
+        ...
+
 
 class EventBus(Protocol):
     """Topic-based publish port (Pub/Sub-equivalent).

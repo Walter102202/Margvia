@@ -179,7 +179,7 @@ async def handle(
                 state_version=state_version,
                 now=now,
                 inventory_authority=(
-                    "shopify" if settings.shopify_enabled else "simulated"
+                    "shopify" if settings.shopify_authoritative else "simulated"
                 ),
             )
             snapshot_doc = snapshot.model_dump(mode="json")

@@ -8,6 +8,7 @@ the exit code is the first failure's, never a later step's success.
 from __future__ import annotations
 
 import importlib.util
+import io
 import sys
 from pathlib import Path
 
@@ -108,3 +109,13 @@ def test_main_is_green_when_every_lane_is_green(check, monkeypatch, capfd, concu
     out = capfd.readouterr().out
     assert out.count("  ok") == 2
     assert "lanes " + ("concurrent" if concurrent == "1" else "serial") in out
+
+
+def test_buffered_output_does_not_crash_on_a_windows_console_encoding(check) -> None:
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp1252", newline="")
+
+    check.write_output(stream, "vitest passed ✓\n")
+    stream.flush()
+
+    assert raw.getvalue().decode("cp1252") == "vitest passed ?\n"

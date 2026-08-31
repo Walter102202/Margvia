@@ -185,6 +185,36 @@ async def test_agent_catalog_uses_business_time_stock_projection(platform) -> No
     assert shampoo["available"] == 145
 
 
+async def test_agent_catalog_honors_shopify_authoritative_setting(platform) -> None:
+    snapshot = await platform.store.get("business_snapshots", f"current_{STORE_ID}")
+    await platform.store.patch(
+        "inventory",
+        "SKU-SHAMPOO",
+        {
+            "inbound": [
+                {
+                    "eta": str(snapshot["as_of"])[:10],
+                    "quantity": 50,
+                }
+            ]
+        },
+    )
+    platform.settings = platform.settings.model_copy(
+        update={"shopify_authoritative": True}
+    )
+
+    ctx = await load_run_context(
+        platform,
+        store_id=STORE_ID,
+        goal_id=GOAL_ID,
+        signal_id=SIGNAL_ID,
+        incident_id=INCIDENT_ID,
+    )
+
+    shampoo = next(item for item in ctx.catalog if item["sku"] == "SKU-SHAMPOO")
+    assert shampoo["available"] == 95
+
+
 async def test_planner_sees_only_allowlisted_segment_ids_and_sizes(platform) -> None:
     store_doc = await platform.store.get("stores", STORE_ID)
     await platform.store.patch(
