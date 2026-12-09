@@ -105,7 +105,7 @@ Co-Authored-By: <agent or person> <email>
 
 ### 3.6 How this is enforced (honestly)
 
-This is now enforced server-side. The account holds GitHub Pro, so branch protection works on this private repository: `main` requires a pull request and an approving review from a code owner (`.github/CODEOWNERS`), and refuses force-pushes and deletion. GitHub itself declines a direct push to `main` — it is no longer a matter of everyone remembering.
+This is now enforced server-side. Branch protection is on: `main` requires a pull request, passing CI checks and an approving review from a code owner (`.github/CODEOWNERS`), and refuses force-pushes and deletion. GitHub itself declines a direct push to `main` — it is no longer a matter of everyone remembering.
 
 The `.githooks/pre-push` hook stays as the first line of defence: it fails locally and instantly, before a rejected push wastes a round trip.
 
