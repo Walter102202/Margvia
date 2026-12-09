@@ -236,3 +236,7 @@ uv run python scripts/new_worktree.py feat/<short-name>    # branch + worktree f
 - [docs/architecture-diagram.png](docs/architecture-diagram.png) — the one-page architecture diagram submitted to Devpost (source: `docs/diagram/build_architecture_diagram.py`)
 
 All data is synthetic, deterministic-seeded, USD, one store (`demo_store`, 12 personal-care products, 3 categories, 60 days of history). The demo targets apply only to the reproducible synthetic scenario and are not claims about real-world performance.
+
+## License
+
+Licensed under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) — see [LICENSE](LICENSE). Commercial use is not permitted.
