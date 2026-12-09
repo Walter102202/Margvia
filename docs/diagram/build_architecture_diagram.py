@@ -252,7 +252,6 @@ text(48, 1056,
      "Local mode runs the identical code path with an in-memory store, an HTTP Pub/Sub-push bus and an "
      "asyncio queue: connecting Google Cloud was configuration, not development.",
      size=12.5, fill=MUTED)
-text(48, 1078, "Live: https://margvia-web-fzmgszmvqq-uc.a.run.app", size=12.5, fill=MUTED, weight=650)
 
 ARIA = (
     "Margvia architecture. Raw commerce events from the storefront and from Shopify webhooks are "
