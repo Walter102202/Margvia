@@ -1,7 +1,5 @@
 # Every change to this repository needs a review from one of its two maintainers.
 # Paired with branch protection on main (require a pull request + a code owner
-# review), this is what keeps merge rights with us even when other accounts hold
-# write access — hackathon judges, for instance, since a personal-account repo
-# cannot grant read-only collaborators.
+# review), this is what keeps merge rights with the maintainers.
 
 * @Walter102202 @satisfymath

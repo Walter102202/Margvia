@@ -2,6 +2,8 @@
 
 **Track:** Taskmaster — All Things Agentic Hackathon · **Model:** Gemini 3.7 Flash via Vertex AI · **Agent framework:** Google ADK
 
+**Status:** frozen at its hackathon submission (September 2026). The hosted demo used during judging is retired; the whole system runs locally — see [Local quickstart](#local-quickstart-no-gcp-required).
+
 Margvia is a 24/7 agentic commerce operator for small and medium online stores. The merchant defines **one** commercial objective with hard boundaries — for example:
 
 > "Maximize revenue this week while maintaining gross margin above 30%, spending no more than $300 on marketing, and avoiding stockouts."
@@ -30,54 +32,6 @@ vocabulary and Shopify's lives in one registry read by both directions
 against the live store: ten critical scenarios, including one that reads a price back out
 of Shopify to prove a decision landed there, and one that squeezes real stock and waits to
 see whether the agent acts on its own.
-
----
-
-## Try it on Google Cloud (hosted, no setup)
-
-The system is deployed on Cloud Run in `us-central1`. Nothing to install:
-
-**[Scenario Lab — margvia-web-308392207203.us-central1.run.app/lab](https://margvia-web-308392207203.us-central1.run.app/lab)**
-
-1. Scroll to **Weekly autopilot** and click **Prepare scenario**. This seeds the
-   60-day store history and creates *and activates* the seven-day goal — the only
-   human input in the whole run:
-
-   > Maximize revenue this week while maintaining gross margin above 30%,
-   > spending no more than $300 on marketing, and avoiding stockouts.
-
-2. Click **Run automatically**. Seven business days replay against the deployed
-   pipeline. **Expect roughly 15-20 minutes for the full week**: the deployed
-   `MARGVIA_TIME_SCALE` is 4000x, but the run paces itself to real Gemini
-   latency whenever the agent is actually deciding, so wall-clock time is
-   dominated by model calls, not by the compression factor. Use **Step through**
-   to advance one day at a time, or **Pause** to stop mid-run.
-
-3. You do not have to wait for the run to finish to see the point. Within the
-   first minutes the days advance on their own and decisions start appearing —
-   nobody is driving. Open **Console** to inspect them:
-
-   - **Decisions** lists every run, including the strategic ones (goal
-     activation, daily review) that no event triggered.
-   - Opening a decision shows the full chain: signal -> incident -> deterministic
-     simulation -> policy gate -> risk audit -> tool execution -> scheduled
-     verification.
-   - A completed week is expected to contain at least one **replan** and one
-     **rollback** — verification found a change did not work and the agent
-     reversed it without being asked.
-
-No approval is ever requested. The goal is the only thing a human supplies.
-
-The backend behind that URL runs `MARGVIA_MODE=gcp`: Firestore as the document
-store, Pub/Sub as the event bus, Cloud Tasks for scheduled verification, and
-Gemini 3.7 Flash through Vertex AI, across four Cloud Run services
-(web, `commerce_api`, `signal_worker`, `agent_runtime`).
-
-> **Shopify is off in the hosted demo.** The real-store integration is real and
-> documented ([docs/shopify-connection.md](docs/shopify-connection.md) inbound,
-> [docs/shopify-tools.md](docs/shopify-tools.md) outbound), but it sits behind
-> `MARGVIA_SHOPIFY_ENABLED`, disabled there so the seven-day run stays
-> deterministic and reproducible for anyone who opens the link.
 
 ---
 
@@ -236,15 +190,17 @@ architecture diagram is committed as rendered Mermaid in
 
 ## Hackathon submission checklist (PRD §32)
 
+_Status as recorded at submission time (2026-08-31), kept as a record._
+
 | Item | Status |
 | --- | --- |
 | New repository created during the submission period | ✅ Done |
 | Gemini 3.7 Flash used through Vertex AI | ✅ Done (goal compilation, daily review and incident planning verified on the deployed ADK path) |
 | Google ADK used in the agent runtime | ✅ Done (google-adk graph is the real execution path locally too) |
-| Cloud Run deployment works | ✅ Done (four ready, scale-to-zero services; [hosted app](https://margvia-web-308392207203.us-central1.run.app/)) |
+| Cloud Run deployment works | ✅ Done (four ready, scale-to-zero services; hosted demo retired after judging) |
 | Firestore / Pub/Sub / Cloud Tasks / Scheduler demonstrated | ✅ Done (Shopify event pipeline, merchant instruction and scheduled daily review exercised on GCP) |
 | App supports English | ✅ Done (English-only UI, docs and data) |
-| Hosted URL provided | ✅ Done ([Cloud Run web app](https://margvia-web-308392207203.us-central1.run.app/)) |
+| Hosted URL provided | ✅ Done (retired after judging) |
 | Public repository provided, or judge access granted | ⏳ Pending (submission-time step) |
 | README contains local and cloud spin-up instructions | ✅ Done (this file + docs/gcp-connection.md) |
 | Architecture diagram committed, including observability layers | ✅ Done ([docs/architecture-diagram.png](docs/architecture-diagram.png) — the one-page submission diagram. Regenerating it is two steps on purpose: `docs/diagram/build_architecture_diagram.py` rewrites the SVG and HTML, then the PNG is re-exported as a 2x screenshot of that HTML, so the repository needs no headless-browser dependency ([docs/architecture.md](docs/architecture.md) has the procedure, plus the detailed Mermaid topology, event flow, ADK graph and observability layers) |
